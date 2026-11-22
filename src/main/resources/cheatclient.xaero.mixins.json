@@ -1,0 +1,12 @@
+{
+  "required": false,
+  "minVersion": "0.8",
+  "package": "com.he.cheatclient.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "client": [
+    "XaeroCoreMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

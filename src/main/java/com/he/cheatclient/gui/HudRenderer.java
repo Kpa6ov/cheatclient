@@ -1,0 +1,83 @@
+package com.he.cheatclient.gui;
+
+import com.he.cheatclient.CheatClient;
+import com.he.cheatclient.module.Module;
+import com.he.cheatclient.module.misc.Multiacc;
+import com.he.cheatclient.module.render.HUD;
+import com.he.cheatclient.module.render.PlayerESP;
+import com.he.cheatclient.module.render.Tracers;
+import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.gui.DrawContext;
+
+import java.util.Comparator;
+import java.util.List;
+
+public final class HudRenderer {
+    private HudRenderer() {
+    }
+
+    public static void render(DrawContext context) {
+        UiFont.setScale(1f);
+        MinecraftClient client = MinecraftClient.getInstance();
+        if (client.player == null || client.options.hudHidden) {
+            return;
+        }
+
+        Tracers tracers = CheatClient.MODULES.get(Tracers.class);
+        if (tracers != null && tracers.isEnabled()) {
+            tracers.renderHud(context);
+        }
+
+        PlayerESP esp = CheatClient.MODULES.get(PlayerESP.class);
+        if (esp != null && esp.isEnabled()) {
+            esp.renderHud(context);
+        }
+
+        Multiacc multiacc = CheatClient.MODULES.get(Multiacc.class);
+        if (multiacc != null && multiacc.isEnabled()) {
+            int y = 16;
+            List<String> roster = multiacc.accounts.get();
+            for (int index = 0; index < roster.size(); index++) {
+                String name = roster.get(index);
+                var session = multiacc.manager().find(name);
+                boolean active = session != null && session == multiacc.manager().active();
+                int color = multiacc.colorOf(session);
+                String label = (index + 1) + " " + (session == null ? name : session.name) + (active ? " *" : "");
+                UiFont.BODY.drawShadow(context, client.textRenderer, label, 4, y, color);
+                y += 10;
+            }
+        }
+
+        HUD hud = CheatClient.MODULES.get(HUD.class);
+        if (hud == null || !hud.isEnabled()) {
+            return;
+        }
+
+        int color = hud.color.get();
+        int screenWidth = client.getWindow().getScaledWidth();
+
+        if (hud.watermark.get()) {
+            String text = "cheatclient";
+            int width = UiFont.TAB.width(client.textRenderer, text) + 8;
+            context.fill(2, 2, width, 14, 0xA0000000);
+            context.fill(2, 2, 4, 14, color);
+            UiFont.TAB.drawShadow(context, client.textRenderer, text, 6, 3, color);
+        }
+
+        if (hud.arrayList.get()) {
+            List<Module> modules = CheatClient.MODULES.all().stream()
+                    .filter(Module::isEnabled)
+                    .sorted(Comparator.comparingInt((Module module) -> UiFont.BODY.width(client.textRenderer, module.name)).reversed())
+                    .toList();
+
+            int y = 4;
+            for (Module module : modules) {
+                int textWidth = UiFont.BODY.width(client.textRenderer, module.name);
+                int x = screenWidth - textWidth - 4;
+                context.fill(x - 2, y - 1, screenWidth, y + 9, 0x50000000);
+                UiFont.BODY.drawShadow(context, client.textRenderer, module.name, x, y, color);
+                y += 10;
+            }
+        }
+    }
+}

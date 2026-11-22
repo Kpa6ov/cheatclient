@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "id": "cheatclient",
+  "version": "${version}",
+  "name": "CheatClient",
+  "description": "Client-side utility mod.",
+  "authors": ["He"],
+  "environment": "client",
+  "entrypoints": {
+    "client": ["com.he.cheatclient.CheatClient"]
+  },
+  "mixins": [
+    { "config": "cheatclient.mixins.json", "environment": "client" },
+    { "config": "cheatclient.xaero.mixins.json", "environment": "client" }
+  ],
+  "depends": {
+    "fabricloader": ">=0.16.0",
+    "minecraft": "~1.21",
+    "java": ">=21",
+    "fabric-api": "*"
+  }
+}

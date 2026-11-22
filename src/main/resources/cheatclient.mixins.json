@@ -1,0 +1,37 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "com.he.cheatclient.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "client": [
+    "AbstractBlockStateMixin",
+    "AbstractTextureAccessor",
+    "GlyphAtlasTextureMixin",
+    "BossBarHudAccessor",
+    "BossBarHudMixin",
+    "CameraMixin",
+    "ChatHudMixin",
+    "ClientCommonNetworkHandlerAccessor",
+    "ClientCommonNetworkHandlerMixin",
+    "ClientConfigurationNetworkHandlerMixin",
+    "ClientConnectionMixin",
+    "ClientPlayerInteractionManagerMixin",
+    "ClientPlayNetworkHandlerAccessor",
+    "ClientPlayNetworkHandlerMixin",
+    "ClientWorldRenderGuardMixin",
+    "EntityMixin",
+    "EntityTargetingMarginMixin",
+    "GameRendererMixin",
+    "HeldItemRendererMixin",
+    "KeyboardMixin",
+    "LightmapTextureManagerMixin",
+    "MinecraftClientAccessor",
+    "MinecraftClientMixin",
+    "PacketApplyBatcherEntryMixin",
+    "PlayerMoveC2SPacketMixin",
+    "RenderTickCounterMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}
