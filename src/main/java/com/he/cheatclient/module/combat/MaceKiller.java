@@ -30,12 +30,17 @@ public class MaceKiller extends Module {
     private static final double SMASH_FALL = 1.5;
 
     private final ModeSetting mode = add(new ModeSetting("Mode", "Legit", "Legit", "Force"));
-    private final NumberSetting minFall = add(new NumberSetting("MinFall", 2.0, 1.5, 10.0, 0.5));
+    private final NumberSetting minFall = add(new NumberSetting("MinFall", 1.5, 1.5, 10.0, 0.5));
     private final NumberSetting spoofFall = add(new NumberSetting("SpoofFall", 10.0, 1.5, 40.0, 0.5));
+    private final NumberSetting cone = add(new NumberSetting("Cone", 25, 5, 90, 5));
+    private final NumberSetting minCharge = add(new NumberSetting("MinCharge", 0.9, 0.5, 1.0, 0.05));
     private final BoolSetting autoSwitch = add(new BoolSetting("AutoSwitch", true));
     private final BoolSetting pauseOnUse = add(new BoolSetting("PauseOnUse", true));
     private final BoolSetting players = add(new BoolSetting("Players", true));
     private final BoolSetting mobs = add(new BoolSetting("Mobs", false));
+
+    /** One smash per fall; without it the swing repeats every tick of the drop. */
+    private boolean swungThisFall;
 
     public MaceKiller() {
         super("MaceKiller", "Mace smash from real or faked fall distance", Category.COMBAT);
@@ -55,14 +60,29 @@ public class MaceKiller extends Module {
         if (!player.isAlive() || player.isSpectator()) {
             return;
         }
+        if (player.isOnGround()) {
+            swungThisFall = false;
+            return;
+        }
+        if (swungThisFall) {
+            return;
+        }
         if (pauseOnUse.get() && player.isUsingItem()) {
             return;
         }
-        if (player.isOnGround() || player.fallDistance <= minFall.get()) {
+        if (player.fallDistance <= minFall.get()) {
             return;
         }
-        LivingEntity target = targetInSight();
+        LivingEntity target = targetNear();
         if (target == null) {
+            return;
+        }
+        // Charge is a preference, not a veto: half-charged still hurts, and a missed
+        // fall costs the whole smash. Hit now when the swing is full, otherwise only
+        // when this tick is the last chance before the fall ends or the target leaves.
+        boolean charged = player.getAttackCooldownProgress(0.5f) >= minCharge.get();
+        boolean lastChance = willLandNextTick(player) || leavesReachNextTick(target);
+        if (!charged && !lastChance) {
             return;
         }
         int slot = maceSlot();
@@ -72,13 +92,25 @@ public class MaceKiller extends Module {
         if (slot != player.getInventory().getSelectedSlot()) {
             selectSlot(slot);
         }
-        // Both ways the fall can end this tick: the landing takes the fall distance,
-        // or the target drifts out of the reach of the next position.
-        if (!willLandNextTick(player) && !leavesReachNextTick(target)) {
-            return;
-        }
+        // The server judges the smash by the look it has when the attack lands, so the
+        // angle is sent first. Waiting for the exact landing tick made this miss every
+        // moving target: the window is one tick and the aim has to be perfect in it.
+        sendLook(target);
         mc.interactionManager.attackEntity(player, target);
         player.swingHand(Hand.MAIN_HAND);
+        swungThisFall = true;
+    }
+
+    /** Sends the rotation toward the target right before the smash. */
+    private void sendLook(LivingEntity target) {
+        if (mc.player == null || mc.player.networkHandler == null) {
+            return;
+        }
+        float[] angles = com.he.cheatclient.util.RotationUtil.angles(mc.player.getEyePos(),
+                target.getBoundingBox().getCenter());
+        mc.player.networkHandler.sendPacket(new PlayerMoveC2SPacket.LookAndOnGround(
+                angles[0], angles[1], mc.player.isOnGround(), mc.player.horizontalCollision));
+        KillAura.onLookSent(angles[0], angles[1]);
     }
 
     /** Runs before the attack packet; Force mode fakes the fall for any mace swing. */
@@ -114,7 +146,7 @@ public class MaceKiller extends Module {
         if (module.pauseOnUse.get() && player.isUsingItem()) {
             return false;
         }
-        return module.maceSlot() >= 0 && module.targetInSight() != null;
+        return module.maceSlot() >= 0 && module.targetNear() != null;
     }
 
     /** True when this tick's fall ends on a block, so the next tick has no fall left. */
@@ -186,21 +218,20 @@ public class MaceKiller extends Module {
         return -1;
     }
 
-    private LivingEntity targetInSight() {
-        float yaw = KillAura.sentYaw();
-        if (Float.isNaN(yaw)) {
-            return null;
-        }
-        Vec3d eye = mc.player.getEyePos();
-        Vec3d end = eye.add(Vec3d.fromPolar(KillAura.sentPitch(), yaw).multiply(REACH + 1.0));
+    /**
+     * Nearest reachable target inside the cone. A pixel-exact raycast is too strict
+     * for a one-tick smash window: a moving player crosses the ray between ticks.
+     */
+    private LivingEntity targetNear() {
         Box area = mc.player.getBoundingBox().expand(REACH);
         LivingEntity best = null;
         double bestDistance = Double.MAX_VALUE;
+        double maxAngle = cone.get();
         for (LivingEntity entity : mc.world.getEntitiesByClass(LivingEntity.class, area, this::isValid)) {
             if (reachTo(entity) > REACH) {
                 continue;
             }
-            if (entity.getBoundingBox().raycast(eye, end).isEmpty()) {
+            if (angleTo(entity) > maxAngle) {
                 continue;
             }
             if (!hasLineOfSight(entity)) {
@@ -213,6 +244,16 @@ public class MaceKiller extends Module {
             }
         }
         return best;
+    }
+
+    private double angleTo(LivingEntity entity) {
+        Vec3d eye = mc.player.getEyePos();
+        Vec3d center = entity.getBoundingBox().getCenter();
+        Vec3d look = mc.player.getRotationVec(1.0f);
+        double along = Math.max(0.0, center.subtract(eye).dotProduct(look));
+        Vec3d point = eye.add(look.multiply(along));
+        Vec3d delta = center.subtract(point);
+        return Math.toDegrees(Math.atan2(delta.length(), Math.max(0.001, along)));
     }
 
     private boolean hasLineOfSight(LivingEntity entity) {

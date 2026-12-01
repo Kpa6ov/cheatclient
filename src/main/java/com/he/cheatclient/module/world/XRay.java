@@ -84,7 +84,7 @@ public class XRay extends Module {
         }
 
         int color = highlightColor.get();
-        try (GizmoDrawing.CollectorScope scope = mc.newGizmoScope()) {
+        try (GizmoDrawing.CollectorScope scope = context.worldRenderer().startDrawingGizmos()) {
             for (BlockPos pos : highlights) {
                 GizmoDrawing.box(new Box(pos), DrawStyle.stroked(color, 1.5f)).ignoreOcclusion();
             }

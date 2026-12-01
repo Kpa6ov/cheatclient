@@ -2,6 +2,9 @@ package com.he.cheatclient.gui;
 
 import com.he.cheatclient.CheatClient;
 import com.he.cheatclient.module.Module;
+import com.he.cheatclient.module.extras.HitMarker;
+import com.he.cheatclient.module.extras.Nametags;
+import com.he.cheatclient.module.extras.TargetHUD;
 import com.he.cheatclient.module.misc.Multiacc;
 import com.he.cheatclient.module.render.HUD;
 import com.he.cheatclient.module.render.PlayerESP;
@@ -48,36 +51,49 @@ public final class HudRenderer {
             }
         }
 
+        Nametags nametags = CheatClient.MODULES.get(Nametags.class);
+        if (nametags != null && nametags.isEnabled()) {
+            nametags.renderHud(context);
+        }
+
+        TargetHUD targetHud = CheatClient.MODULES.get(TargetHUD.class);
+        if (targetHud != null && targetHud.isEnabled()) {
+            targetHud.renderHud(context);
+        }
+
         HUD hud = CheatClient.MODULES.get(HUD.class);
-        if (hud == null || !hud.isEnabled()) {
-            return;
-        }
+        if (hud != null && hud.isEnabled()) {
+            int color = hud.color.get();
+            int screenWidth = client.getWindow().getScaledWidth();
 
-        int color = hud.color.get();
-        int screenWidth = client.getWindow().getScaledWidth();
-
-        if (hud.watermark.get()) {
-            String text = "cheatclient";
-            int width = UiFont.TAB.width(client.textRenderer, text) + 8;
-            context.fill(2, 2, width, 14, 0xA0000000);
-            context.fill(2, 2, 4, 14, color);
-            UiFont.TAB.drawShadow(context, client.textRenderer, text, 6, 3, color);
-        }
-
-        if (hud.arrayList.get()) {
-            List<Module> modules = CheatClient.MODULES.all().stream()
-                    .filter(Module::isEnabled)
-                    .sorted(Comparator.comparingInt((Module module) -> UiFont.BODY.width(client.textRenderer, module.name)).reversed())
-                    .toList();
-
-            int y = 4;
-            for (Module module : modules) {
-                int textWidth = UiFont.BODY.width(client.textRenderer, module.name);
-                int x = screenWidth - textWidth - 4;
-                context.fill(x - 2, y - 1, screenWidth, y + 9, 0x50000000);
-                UiFont.BODY.drawShadow(context, client.textRenderer, module.name, x, y, color);
-                y += 10;
+            if (hud.watermark.get()) {
+                String text = "cheatclient";
+                int width = UiFont.TAB.width(client.textRenderer, text) + 8;
+                context.fill(2, 2, width, 14, 0xA0000000);
+                context.fill(2, 2, 4, 14, color);
+                UiFont.TAB.drawShadow(context, client.textRenderer, text, 6, 3, color);
             }
+
+            if (hud.arrayList.get()) {
+                List<Module> modules = CheatClient.MODULES.all().stream()
+                        .filter(Module::isEnabled)
+                        .sorted(Comparator.comparingInt((Module module) -> UiFont.BODY.width(client.textRenderer, module.name)).reversed())
+                        .toList();
+
+                int y = 4;
+                for (Module module : modules) {
+                    int textWidth = UiFont.BODY.width(client.textRenderer, module.name);
+                    int x = screenWidth - textWidth - 4;
+                    context.fill(x - 2, y - 1, screenWidth, y + 9, 0x50000000);
+                    UiFont.BODY.drawShadow(context, client.textRenderer, module.name, x, y, color);
+                    y += 10;
+                }
+            }
+        }
+
+        HitMarker hitMarker = CheatClient.MODULES.get(HitMarker.class);
+        if (hitMarker != null && hitMarker.isEnabled()) {
+            hitMarker.renderHud(context);
         }
     }
 }

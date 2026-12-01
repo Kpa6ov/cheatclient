@@ -7,6 +7,8 @@ import com.he.cheatclient.setting.ModeSetting;
 import com.he.cheatclient.setting.NumberSetting;
 import com.he.cheatclient.setting.Setting;
 import com.he.cheatclient.setting.StringListSetting;
+import com.he.cheatclient.setting.TextSetting;
+import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.font.TextRenderer;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.input.KeyInput;
@@ -39,9 +41,31 @@ final class SettingRow {
     private boolean numberDrag;
     private int dragChannel = -1;
     private boolean listening;
+    private boolean editing;
+    private final StringBuilder editBuffer = new StringBuilder();
+    private boolean editReplaceAll;
+    private static SettingRow activeEditor;
 
     SettingRow(Setting<?> setting) {
         this.setting = setting;
+    }
+
+    Setting<?> setting() {
+        return setting;
+    }
+
+    /** Top edge of this row, used to place a group header above it. */
+    int top() {
+        return y;
+    }
+
+    /** Hint for the row under the cursor, or null when the cursor is elsewhere. */
+    SettingHints.Hint hintAt(double mouseX, double mouseY) {
+        if (editing || !inside(mouseX, mouseY, x, y, w, baseH)) {
+            return null;
+        }
+        String text = SettingHints.of(setting.name);
+        return text == null ? null : new SettingHints.Hint(setting.name, text);
     }
 
     void layout(int x, int y, int w, GuiMetrics m) {
@@ -65,6 +89,15 @@ final class SettingRow {
 
     private int channelHeight() {
         return Math.max(m.dp(11), m.rowH - m.dp(2));
+    }
+
+    /**
+     * Numbers and RGBA values keep the compact 30 dp column so sliders stay
+     * put; words (mode names, keybinds, string lists) may use the free row
+     * width up to the label.
+     */
+    private int textValueW() {
+        return Math.max(valueW, w - labelW - m.dp(9));
     }
 
     int height(GuiMetrics m) {
@@ -98,13 +131,27 @@ final class SettingRow {
         if (setting instanceof NumberSetting number) {
             UiFont.BODY.drawBaseline(context, textRenderer, label, x, textBaseline, Theme.TEXT_DIM);
             drawSlider(context, trackX, trackY, trackW, number.ratio());
-            String value = UiFont.BODY.trim(textRenderer, numberValue(number), valueW);
-            drawRight(context, textRenderer, value, x + w, textBaseline, Theme.TEXT);
+            if (editing) {
+                // The value itself breathes: a soft sine pulse on the text colour.
+                // No caret, no underline, no background flash — the row stays put.
+                int valueRight = x + w;
+                double phase = (System.currentTimeMillis() % 900L) / 900.0;
+                float pulse = (float) (0.5 + 0.5 * Math.sin(phase * Math.PI * 2.0));
+                int alpha = 150 + Math.round(105f * pulse);
+                String typed = editBuffer.toString();
+                String shown = UiFont.BODY.trim(textRenderer, typed, valueW);
+                drawRight(context, textRenderer, shown, valueRight, textBaseline,
+                        Theme.alpha(Theme.ACCENT, alpha));
+            } else {
+                String value = UiFont.BODY.trim(textRenderer, numberValue(number), valueW);
+                drawRight(context, textRenderer, value, x + w, textBaseline,
+                        hovered && mouseX >= trackX + trackW ? Theme.ACCENT : Theme.TEXT);
+            }
             return;
         }
         if (setting instanceof ModeSetting mode) {
             UiFont.BODY.drawBaseline(context, textRenderer, label, x, textBaseline, Theme.TEXT_DIM);
-            String value = UiFont.BODY.trim(textRenderer, mode.displayValue(), valueW);
+            String value = UiFont.BODY.trim(textRenderer, mode.displayValue(), textValueW());
             drawRight(context, textRenderer, value, x + w, textBaseline,
                     hovered ? Theme.ACCENT : Theme.TEXT);
             return;
@@ -112,7 +159,7 @@ final class SettingRow {
         if (setting instanceof KeybindSetting bind) {
             UiFont.BODY.drawBaseline(context, textRenderer, label, x, textBaseline, Theme.TEXT_DIM);
             String value = UiFont.BODY.trim(textRenderer,
-                    listening ? "..." : bind.displayValue(), valueW);
+                    listening ? "..." : bind.displayValue(), textValueW());
             drawRight(context, textRenderer, value, x + w, textBaseline,
                     listening ? Theme.ACCENT : Theme.TEXT);
             return;
@@ -136,8 +183,11 @@ final class SettingRow {
         String value = setting instanceof StringListSetting list
                 ? list.get().size() + " записей"
                 : setting.displayValue();
-        value = UiFont.BODY.trim(textRenderer, value, valueW);
-        drawRight(context, textRenderer, value, x + w, textBaseline, Theme.TEXT_DIM);
+        value = UiFont.BODY.trim(textRenderer, value, textValueW());
+        drawRight(context, textRenderer, value, x + w, textBaseline,
+                hovered && (setting instanceof TextSetting
+                        || setting instanceof StringListSetting list && list.editable())
+                        ? Theme.ACCENT : Theme.TEXT_DIM);
     }
 
     private void renderChannels(DrawContext context, TextRenderer textRenderer, ColorSetting color, int mouseX, int mouseY) {
@@ -176,6 +226,22 @@ final class SettingRow {
         if (mouseY >= y + baseH) {
             return true;
         }
+        if (setting instanceof StringListSetting list) {
+            if (button == 0 && list.editable()) {
+                MinecraftClient client = MinecraftClient.getInstance();
+                client.setScreen(new StringListScreen(client.currentScreen, list));
+                Theme.uiSound();
+            }
+            return true;
+        }
+        if (setting instanceof TextSetting text) {
+            if (button == 0) {
+                MinecraftClient client = MinecraftClient.getInstance();
+                client.setScreen(new TextInputScreen(client.currentScreen, text));
+                Theme.uiSound();
+            }
+            return true;
+        }
         if (setting instanceof BoolSetting bool) {
             if (button == 0) {
                 bool.toggle();
@@ -185,6 +251,13 @@ final class SettingRow {
         }
         if (setting instanceof NumberSetting number) {
             if (button == 0) {
+                if (mouseX >= trackX + trackW) {
+                    beginEdit(number);
+                    return true;
+                }
+                if (editing) {
+                    editing = false;
+                }
                 numberDrag = true;
                 setNumber(number, mouseX);
             }
@@ -235,16 +308,33 @@ final class SettingRow {
         dragChannel = -1;
     }
 
-    boolean mouseScrolled(double mouseX, double mouseY, double amount) {
-        if (setting instanceof NumberSetting number && inside(mouseX, mouseY, x, y, w, baseH)) {
-            double step = number.step >= 1 ? 1 : number.step > 0 ? number.step : (number.max - number.min) / 100.0;
-            number.set(number.get() + step * Math.signum(amount));
-            return true;
-        }
-        return false;
+    boolean visible() {
+        return setting.visible();
     }
 
     boolean keyPressed(KeyInput input) {
+        if (editing) {
+            int key = input.key();
+            if (key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER) {
+                commitEdit();
+                return true;
+            }
+            if (key == GLFW.GLFW_KEY_ESCAPE) {
+                editing = false;
+                if (activeEditor == this) {
+                    activeEditor = null;
+                }
+                return true;
+            }
+            if (key == GLFW.GLFW_KEY_BACKSPACE) {
+                if (editBuffer.length() > 0) {
+                    editBuffer.setLength(editBuffer.length() - 1);
+                }
+                editReplaceAll = false;
+                return true;
+            }
+            return true;
+        }
         if (!listening || !(setting instanceof KeybindSetting bind)) {
             return false;
         }
@@ -260,10 +350,83 @@ final class SettingRow {
         return true;
     }
 
+    private void beginEdit(NumberSetting number) {
+        // Only one row may edit at a time; the previous one closes without saving.
+        SettingRow active = activeEditor;
+        if (active != null && active != this) {
+            active.cancelEdit();
+        }
+        activeEditor = this;
+        editing = true;
+        editReplaceAll = true;
+        editBuffer.setLength(0);
+        editBuffer.append(numberValue(number));
+        Theme.uiSound();
+    }
+
+    /** Closes the editor and drops whatever was typed. */
+    private void cancelEdit() {
+        editing = false;
+        Theme.uiSound();
+    }
+
+    /** Typed digits go straight into the row; the first one clears the old value. */
+    boolean charTyped(net.minecraft.client.input.CharInput input) {
+        if (!editing) {
+            return false;
+        }
+        String typed = input.asString();
+        if (typed.isEmpty()) {
+            return true;
+        }
+        char c = typed.charAt(0);
+        if (c == ',') {
+            c = '.';
+        }
+        if (!Character.isDigit(c) && c != '.' && c != '-') {
+            return true;
+        }
+        if (editReplaceAll) {
+            editBuffer.setLength(0);
+            editReplaceAll = false;
+        }
+        editBuffer.append(c);
+        return true;
+    }
+
+    private void commitEdit() {
+        if (setting instanceof NumberSetting number) {
+            try {
+                String raw = editBuffer.toString().trim();
+                if (!raw.isEmpty() && !raw.equals("-") && !raw.equals(".")) {
+                    number.set(Double.parseDouble(raw));
+                    if (com.he.cheatclient.CheatClient.CONFIG != null) {
+                        com.he.cheatclient.CheatClient.CONFIG.save();
+                    }
+                }
+            } catch (NumberFormatException ignored) {
+                // Garbage keeps the previous value rather than writing NaN.
+            }
+        }
+        editing = false;
+        if (activeEditor == this) {
+            activeEditor = null;
+        }
+        Theme.uiSound();
+    }
+
+    boolean isEditing() {
+        return editing;
+    }
+
     void cancelInteractions() {
         listening = false;
         numberDrag = false;
         dragChannel = -1;
+        editing = false;
+        if (activeEditor == this) {
+            activeEditor = null;
+        }
     }
 
     boolean isListening() {

@@ -15,6 +15,7 @@ import java.util.Locale;
 final class ModuleCard {
     private final Module module;
     private final List<SettingRow> rows = new ArrayList<>();
+    private final java.util.Map<SettingRow, String> rowGroups = new java.util.HashMap<>();
 
     private int x;
     private int y;
@@ -22,12 +23,17 @@ final class ModuleCard {
     private int h;
     private int pad;
     private int headH;
+    private int panelRowsTop;
     private int nameX;
     private int toggleX;
     private int toggleY;
     private int toggleW;
     private int toggleH;
     private int descY;
+    private int descTextW;
+    private boolean descTruncated;
+    private boolean descHovered;
+    private String fullDescription = "";
     private int settingsTop;
     private boolean expanded;
     private final Anim hover = new Anim(0f, 120f);
@@ -59,6 +65,166 @@ final class ModuleCard {
         return h;
     }
 
+    boolean contains(double mouseX, double mouseY) {
+        return inside(mouseX, mouseY, x, y, w, h);
+    }
+
+    boolean expanded() {
+        return expanded;
+    }
+
+    /** Closes the card; only one module keeps its settings open at a time. */
+    void collapse() {
+        expanded = false;
+    }
+
+    /** Lays the settings out inside the right-hand panel and returns their height. */
+    int layoutRowsAt(GuiMetrics metrics, int x, int y, int w) {
+        this.m = metrics;
+        int pad = metrics.cardPad;
+        int rowX = x + pad + metrics.dp(23);
+        int rowW = Math.max(metrics.dp(40), w - (rowX - x) - pad - metrics.dp(3));
+        int cursor = y;
+        String currentGroup = null;
+        rowGroups.clear();
+        for (SettingRow row : rows) {
+            if (!row.visible()) {
+                continue;
+            }
+            String group = groupOf(row.setting().name);
+            if (group != null && !group.equals(currentGroup)) {
+                cursor += groupHeaderHeight();
+                currentGroup = group;
+                rowGroups.put(row, group);
+            }
+            row.layout(rowX, cursor, rowW, metrics);
+            cursor += row.height(metrics) + metrics.rowGap;
+        }
+        panelRowsTop = y;
+        return cursor - y;
+    }
+
+    /** Draws the settings rows only, used by the right-hand panel. */
+    void renderRows(DrawContext context, int mouseX, int mouseY, TextRenderer textRenderer) {
+        for (SettingRow row : rows) {
+            if (!row.visible()) {
+                continue;
+            }
+            String group = rowGroups.get(row);
+            if (group != null) {
+                int headerY = row.top() - groupHeaderHeight();
+                UiFont.SMALL_BOLD.draw(context, textRenderer, group,
+                        x + pad + m.dp(23), headerY + m.dp(2), Theme.TEXT_DIM);
+                context.fill(x + pad + m.dp(23)
+                                + UiFont.SMALL_BOLD.width(textRenderer, group) + m.dp(6),
+                        headerY + m.dp(6), x + w - pad, headerY + m.dp(7),
+                        Theme.alpha(Theme.BORDER, 190));
+            }
+            row.render(context, mouseX, mouseY, textRenderer);
+        }
+    }
+
+    int settingsTop() {
+        return settingsTop;
+    }
+
+    /** Routes a click to the rows when they live in the side panel. */
+    boolean clickRows(double mouseX, double mouseY, int button) {
+        for (SettingRow row : rows) {
+            if (row.visible() && row.mouseClicked(mouseX, mouseY, button)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    boolean dragRows(double mouseX, double mouseY) {
+        for (SettingRow row : rows) {
+            if (row.visible() && row.mouseDragged(mouseX, mouseY)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** First setting hint under the cursor; used by the tooltip layer. */
+    SettingHints.Hint hintAt(double mouseX, double mouseY) {
+        for (SettingRow row : rows) {
+            if (!row.visible()) {
+                continue;
+            }
+            SettingHints.Hint hint = row.hintAt(mouseX, mouseY);
+            if (hint != null) {
+                return hint;
+            }
+        }
+        return null;
+    }
+
+    void releaseRows() {
+        for (SettingRow row : rows) {
+            row.mouseReleased();
+        }
+    }
+
+    void keyRows(net.minecraft.client.input.KeyInput input) {
+        for (SettingRow row : rows) {
+            if (row.visible() && row.keyPressed(input)) {
+                return;
+            }
+        }
+    }
+
+    void charRows(net.minecraft.client.input.CharInput input) {
+        for (SettingRow row : rows) {
+            if (row.visible() && row.charTyped(input)) {
+                return;
+            }
+        }
+    }
+
+    private int groupHeaderHeight() {
+        return m.dp(15);
+    }
+
+    /**
+     * A short heading above a run of related settings, so a card with twenty rows
+     * reads as blocks instead of a wall of sliders.
+     */
+    private static String groupOf(String name) {
+        return switch (name) {
+            case "FOV", "Range", "Sort", "Priority Manual", "Ignore Walls" -> "TARGET";
+            case "Players", "Mobs", "Animals", "Villagers", "Hostiles", "Only Angry Hostiles",
+                 "Antibot", "Ignore Invisible", "Ignore Named", "Ignore Team",
+                 "Ignore Creative", "Ignore Naked", "Ignore Vanished" -> "FILTERS";
+            case "Attack Chance", "Min CPS", "Max CPS", "Randomize Delay", "Old Delay" -> "TIMING";
+            case "Silent Aim", "Trigger Lock", "Lock Angle" -> "AIM";
+            default -> null;
+        };
+    }
+
+    /** Collapsed layout for the list: the card keeps its closed height even when open. */
+    void layoutCollapsed(GuiMetrics metrics, int x, int y, int w) {
+        this.m = metrics;
+        this.x = x;
+        this.y = y;
+        this.w = w;
+        this.pad = metrics.cardPad;
+        int inset = pad + metrics.dp(1);
+        int topPad = Math.max(metrics.dp(1), pad - metrics.dp(1));
+        this.headH = metrics.headH;
+        this.nameX = x + inset + metrics.dp(2) + metrics.dp(8);
+        this.toggleW = metrics.dp(32);
+        this.toggleH = metrics.dp(17);
+        this.toggleX = x + w - inset - toggleW;
+        this.toggleY = y + topPad + (headH - toggleH) / 2;
+        this.descY = y + topPad + headH + metrics.dp(3);
+        this.settingsTop = descY + metrics.dp(10) + Math.max(metrics.dp(4), metrics.rowGap + metrics.dp(3));
+        this.h = descY + metrics.dp(11) + pad - y;
+        expand.snap(expanded ? 1f : 0f);
+        laidOut = true;
+    }
+
     void layout(GuiMetrics m, int x, int y, int w) {
         this.m = m;
         this.x = x;
@@ -80,7 +246,18 @@ final class ModuleCard {
         int rowX = x + pad + m.dp(23);
         int rowW = Math.max(m.dp(40), w - (rowX - x) - pad - m.dp(3));
         int cursor = settingsTop;
+        String currentGroup = null;
+        rowGroups.clear();
         for (SettingRow row : rows) {
+            if (!row.visible()) {
+                continue;
+            }
+            String group = groupOf(row.setting().name);
+            if (group != null && !group.equals(currentGroup)) {
+                cursor += groupHeaderHeight();
+                currentGroup = group;
+                rowGroups.put(row, group);
+            }
             row.layout(rowX, cursor, rowW, m);
             cursor += row.height(m) + m.rowGap;
         }
@@ -96,6 +273,15 @@ final class ModuleCard {
     }
 
     void render(DrawContext context, int mouseX, int mouseY, TextRenderer textRenderer) {
+        render(context, mouseX, mouseY, textRenderer, true);
+    }
+
+    /**
+     * {@code drawSettings} false keeps the card collapsed in the list while the
+     * settings live in the right-hand panel.
+     */
+    void render(DrawContext context, int mouseX, int mouseY, TextRenderer textRenderer,
+                boolean drawSettings) {
         boolean on = module.isEnabled();
         int chromeH = Math.max(2, Math.round(h / 2f) * 2);
         boolean headerHover = inside(mouseX, mouseY, x, y, w, pad + headH);
@@ -144,17 +330,42 @@ final class ModuleCard {
         drawToggle(context, toggleValue);
 
         String desc = description();
-        desc = UiFont.BODY.trim(textRenderer, desc, Math.max(m.dp(20), w - (nameX - x) - pad - m.dp(2)));
-        UiFont.BODY.drawBaseline(context, textRenderer, desc, nameX + m.dp(2),
-                descY + Math.round(UiFont.BODY.capHeight()), Theme.TEXT_DIM);
+        int descMax = Math.max(m.dp(20), w - (nameX - x) - pad - m.dp(2));
+        int descLineH = Math.max(m.dp(8), Math.round(UiFont.BODY.lineHeight()));
+        int descX = nameX + m.dp(2);
+        descTruncated = UiFont.BODY.width(textRenderer, desc) > descMax;
+        fullDescription = desc;
+        String visibleDesc = descTruncated ? UiFont.BODY.trim(textRenderer, desc, descMax) : desc;
+        descTextW = UiFont.BODY.width(textRenderer, visibleDesc);
+        descHovered = descTruncated && inside(mouseX, mouseY, descX, descY - m.dp(1),
+                Math.max(m.dp(4), descTextW), descLineH + m.dp(2));
+        UiFont.BODY.drawBaseline(context, textRenderer, visibleDesc, descX,
+                descY + Math.round(UiFont.BODY.capHeight()),
+                descHovered ? Theme.TEXT : Theme.TEXT_DIM);
+        if (descHovered) {
+            context.fill(descX, descY + descLineH - 1, descX + descTextW, descY + descLineH,
+                    Theme.alpha(Theme.ACCENT, 140));
+        }
 
-        float expandValue = expand.value();
+        float expandValue = drawSettings ? expand.value() : 0f;
         if (expandValue > 0.001f) {
             int clipTop = Math.max(settingsTop, y + 1);
             int clipBottom = y + h - 1;
             if (clipBottom > clipTop) {
                 context.enableScissor(x + 1, clipTop, x + w - 1, clipBottom);
                 for (SettingRow row : rows) {
+                    if (!row.visible()) {
+                        continue;
+                    }
+                    String group = rowGroups.get(row);
+                    if (group != null) {
+                        int headerY = row.top() - groupHeaderHeight();
+                        UiFont.SMALL_BOLD.draw(context, textRenderer, group,
+                                x + pad + m.dp(23), headerY + m.dp(2), Theme.TEXT_DIM);
+                        context.fill(x + pad + m.dp(23) + UiFont.SMALL_BOLD.width(textRenderer, group) + m.dp(6),
+                                headerY + m.dp(6), x + w - pad, headerY + m.dp(7),
+                                Theme.alpha(Theme.BORDER, 190));
+                    }
                     row.render(context, mouseX, mouseY, textRenderer);
                 }
                 context.disableScissor();
@@ -214,11 +425,24 @@ final class ModuleCard {
         return hint.substring(0, cut).trim();
     }
 
+    record DescTip(String title, String tag, String text, int x, int y, int cardTop, int lineH) {
+    }
+
+    /** Full description for the hover popover, only when the inline line is clipped. */
+    DescTip descriptionTip() {
+        if (!descHovered || fullDescription.isEmpty()) {
+            return null;
+        }
+        return new DescTip(module.name, module.tag.label.toUpperCase(Locale.ROOT), fullDescription,
+                nameX + m.dp(2), descY, y,
+                Math.max(m.dp(8), Math.round(UiFont.BODY.lineHeight())));
+    }
+
     boolean mouseClicked(double mouseX, double mouseY, int button) {
         if (!inside(mouseX, mouseY, x, y, w, h)) {
             return false;
         }
-        if (mouseY < y + pad + headH) {
+        if (mouseY < settingsTop) {
             if (button == 0) {
                 module.toggle();
                 Theme.uiSound();
@@ -230,7 +454,7 @@ final class ModuleCard {
         }
         if (expanded && expand.value() > 0.9f) {
             for (SettingRow row : rows) {
-                if (row.mouseClicked(mouseX, mouseY, button)) {
+                if (row.visible() && row.mouseClicked(mouseX, mouseY, button)) {
                     return true;
                 }
             }
@@ -243,7 +467,7 @@ final class ModuleCard {
             return false;
         }
         for (SettingRow row : rows) {
-            if (row.mouseDragged(mouseX, mouseY)) {
+            if (row.visible() && row.mouseDragged(mouseX, mouseY)) {
                 return true;
             }
         }
@@ -256,24 +480,25 @@ final class ModuleCard {
         }
     }
 
-    boolean mouseScrolled(double mouseX, double mouseY, double amount) {
+    boolean keyPressed(KeyInput input) {
         if (!expanded) {
             return false;
         }
         for (SettingRow row : rows) {
-            if (row.mouseScrolled(mouseX, mouseY, amount)) {
+            if (row.visible() && row.keyPressed(input)) {
                 return true;
             }
         }
         return false;
     }
 
-    boolean keyPressed(KeyInput input) {
+    /** Routes typed characters into an inline number editor, if one is open. */
+    boolean charTyped(net.minecraft.client.input.CharInput input) {
         if (!expanded) {
             return false;
         }
         for (SettingRow row : rows) {
-            if (row.keyPressed(input)) {
+            if (row.visible() && row.charTyped(input)) {
                 return true;
             }
         }

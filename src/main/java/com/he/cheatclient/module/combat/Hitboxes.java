@@ -51,7 +51,7 @@ public class Hitboxes extends Module {
         float delta = mc.getRenderTickCounter().getTickProgress(false);
         Box area = mc.player.getBoundingBox().expand(range.get());
 
-        try (GizmoDrawing.CollectorScope scope = mc.newGizmoScope()) {
+        try (GizmoDrawing.CollectorScope scope = context.worldRenderer().startDrawingGizmos()) {
             for (LivingEntity entity : mc.world.getEntitiesByClass(LivingEntity.class, area, this::isTarget)) {
                 Vec3d lerped = entity.getLerpedPos(delta);
                 Box box = entity.getBoundingBox().offset(lerped.subtract(entity.getEntityPos()))

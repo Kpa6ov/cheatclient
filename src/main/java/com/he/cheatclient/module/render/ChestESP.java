@@ -58,7 +58,7 @@ public class ChestESP extends Module {
         int argb = color.get();
         DrawStyle style = DrawStyle.filledAndStroked(argb, 2.0f, (argb & 0x00FFFFFF) | 0xFF000000);
 
-        try (GizmoDrawing.CollectorScope scope = mc.newGizmoScope()) {
+        try (GizmoDrawing.CollectorScope scope = context.worldRenderer().startDrawingGizmos()) {
             for (BlockEntity entity : containers) {
                 GizmoDrawing.box(new Box(entity.getPos()), style).ignoreOcclusion();
             }

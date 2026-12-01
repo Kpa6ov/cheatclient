@@ -24,10 +24,25 @@ public class AimAssist extends Module {
 
     public AimAssist() {
         super("AimAssist", "Gently pulls the crosshair toward targets", Category.COMBAT);
+
+        // With an active aura the target comes from KillAura, so the manual
+        // target filters have no effect and should not clutter the card.
+        fov.visibleWhen(this::manualTargeting);
+        range.visibleWhen(this::manualTargeting);
+        players.visibleWhen(this::manualTargeting);
+        mobs.visibleWhen(this::manualTargeting);
     }
 
+    private boolean manualTargeting() {
+        return KillAura.INSTANCE == null || !KillAura.INSTANCE.isEnabled();
+    }
+
+    /**
+     * Runs at tick start so the rotation is in the movement packet the server
+     * receives; KillAura then attacks at the end of the same tick.
+     */
     @Override
-    public void onTick() {
+    public void onTickStart() {
         if (mc.player == null || mc.world == null || mc.currentScreen != null) {
             return;
         }
@@ -45,6 +60,16 @@ public class AimAssist extends Module {
     }
 
     private LivingEntity findTarget() {
+        KillAura aura = KillAura.INSTANCE;
+        if (aura != null && aura.isEnabled()) {
+            // Aura owns target selection; AimAssist only carries the crosshair
+            // to that target. Do not pull somewhere the aura will not attack.
+            LivingEntity auraTarget = aura.currentTarget();
+            return auraTarget != null && auraTarget.isAlive() && !auraTarget.isRemoved()
+                    ? auraTarget
+                    : null;
+        }
+
         double maxAngle = fov.get();
         LivingEntity best = null;
         double bestAngle = maxAngle;

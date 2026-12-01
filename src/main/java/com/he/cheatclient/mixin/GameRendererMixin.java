@@ -1,8 +1,10 @@
 package com.he.cheatclient.mixin;
 
 import com.he.cheatclient.CheatClient;
+import com.he.cheatclient.module.extras.NoHurtCam;
 import com.he.cheatclient.util.Projection;
 import net.minecraft.client.render.Camera;
+import net.minecraft.client.util.math.MatrixStack;
 import net.minecraft.client.render.GameRenderer;
 import net.minecraft.client.render.RenderTickCounter;
 import org.spongepowered.asm.mixin.Mixin;
@@ -17,6 +19,17 @@ public class GameRendererMixin {
     private void cheatclient$onFrame(RenderTickCounter tickCounter, boolean tick, CallbackInfo info) {
         if (CheatClient.MODULES != null) {
             CheatClient.MODULES.onFrame();
+        }
+    }
+
+    @Inject(method = "tiltViewWhenHurt", at = @At("HEAD"), cancellable = true)
+    private void cheatclient$noHurtCam(MatrixStack matrices, float tickProgress, CallbackInfo info) {
+        if (CheatClient.MODULES == null) {
+            return;
+        }
+        NoHurtCam module = CheatClient.MODULES.get(NoHurtCam.class);
+        if (module != null && module.isEnabled()) {
+            info.cancel();
         }
     }
 

@@ -44,6 +44,8 @@ public final class Theme {
     public static int accentOverride = 0;
     /** Panel opacity, 0.70 - 1.0. */
     public static float opacity = 0.92f;
+    /** Whole-interface zoom for the ClickGUI, 0.80 - 1.30. */
+    public static float uiScale = 1.0f;
     public static boolean sounds = true;
 
     public static int BACKGROUND = 0xF00E0F12;
@@ -87,6 +89,10 @@ public final class Theme {
     public static void setOpacity(float value) {
         opacity = Math.max(0.70f, Math.min(1.0f, value));
         apply();
+    }
+
+    public static void setUiScale(float value) {
+        uiScale = Math.max(0.80f, Math.min(1.30f, value));
     }
 
     public static void apply() {

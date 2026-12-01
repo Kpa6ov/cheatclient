@@ -9,7 +9,7 @@ import net.minecraft.text.Text;
 /** Presets, custom accent, opacity and UI sounds. Changes apply live. */
 public class ThemeScreen extends Screen {
     private static final int W = 400;
-    private static final int H = 236;
+    private static final int H = 252;
 
     private static final int[] SWATCHES = {
             0xFF6BD98A, 0xFF5AD1C8, 0xFF5AC8E0, 0xFF5A8CE0, 0xFF7C7CF0, 0xFFA78BFA,
@@ -73,6 +73,7 @@ public class ThemeScreen extends Screen {
         renderSlider(context, "B", 136, brightness, Math.round(brightness * 100) + "%", false);
         renderOpacity(context);
         renderSounds(context, mouseX, mouseY);
+        renderUiScale(context);
 
         boolean resetHover = inside(mouseX, mouseY, x + 14, y + H - 32, 110, 20);
         drawButton(context, x + 14, y + H - 32, 110, 20, "По умолчанию", false, resetHover);
@@ -149,6 +150,22 @@ public class ThemeScreen extends Screen {
         }
         drawKnob(context, trackX, trackY, trackWidth, ratio);
         drawRight(context, Math.round(Theme.opacity * 100) + "%", x + W - 14, rowY + 2, Theme.TEXT);
+    }
+
+    private void renderUiScale(DrawContext context) {
+        int rowY = y + 188;
+        int trackX = x + 150;
+        int trackWidth = W - 208;
+        int trackY = rowY + 4;
+        UiFont.BODY.draw(context, textRenderer, "Масштаб интерфейса", x + 14, rowY + 2, Theme.TEXT_DIM);
+        Theme.rounded(context, trackX, trackY, trackWidth, 3, 1, Theme.SLIDER_BG);
+        float ratio = (Theme.uiScale - 0.80f) / 0.50f;
+        int filled = Math.round(trackWidth * ratio);
+        if (filled > 1) {
+            Theme.rounded(context, trackX, trackY, filled, 3, 1, Theme.ACCENT);
+        }
+        drawKnob(context, trackX, trackY, trackWidth, ratio);
+        drawRight(context, Math.round(Theme.uiScale * 100) + "%", x + W - 14, rowY + 2, Theme.TEXT);
     }
 
     private void renderSounds(DrawContext context, int mouseX, int mouseY) {
@@ -276,6 +293,7 @@ public class ThemeScreen extends Screen {
                 Theme.setAccent(Theme.hsbToRgb(hue, saturation, brightness));
             }
             case 3 -> Theme.setOpacity(0.70f + ratio(mouseX, x + 150, W - 208) * 0.30f);
+            case 4 -> Theme.setUiScale(0.80f + ratio(mouseX, x + 150, W - 208) * 0.50f);
             default -> {
             }
         }
@@ -297,6 +315,9 @@ public class ThemeScreen extends Screen {
         }
         if (inside(mouseX, mouseY, x + 150, y + 152, W - 208, 12)) {
             return 3;
+        }
+        if (inside(mouseX, mouseY, x + 150, y + 188, W - 208, 12)) {
+            return 4;
         }
         return -1;
     }

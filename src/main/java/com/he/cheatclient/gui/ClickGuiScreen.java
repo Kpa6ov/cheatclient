@@ -53,10 +53,35 @@ public class ClickGuiScreen extends Screen {
     private long scrollNanos = System.nanoTime();
     private float openEase;
     private Rect searchRect = new Rect(0, 0, 0, 0);
+    private Rect panelRect = new Rect(0, 0, 0, 0);
+    private Module hoveredModule;
+    private Module panelModule;
+    private float panelScroll;
+    private float panelMaxScroll;
+    private final List<ConfigRow> configRows = new ArrayList<>();
+    private String configName = "";
+    private boolean configNameFocused;
+    private boolean menuOpen;
+    private int menuX;
+    private int menuY;
+    private String menuTarget;
+    private ConfigMode configMode = ConfigMode.NONE;
+    private String configRenameFrom = "";
+    private String editingConfig = "";
+
+    private enum ConfigMode {
+        NONE,
+        CREATE,
+        RENAME
+    }
     private String toast = "";
     private long toastAt;
     private ModuleCard hudCard;
     private boolean hudInitialized;
+    private final Anim tooltipAnim = new Anim(0f, 120f);
+    private ModuleCard.DescTip lastTooltip;
+    private long tipHoverAt;
+    private String tipHoverKey = "";
 
     private int wx;
     private int wy;
@@ -92,17 +117,27 @@ public class ClickGuiScreen extends Screen {
             tabHover[i] = new Anim(0f, 120f);
             tabActive[i] = new Anim(0f, 150f);
         }
+        // Reopen on the last used tab/category instead of always Combat.
+        tab = tabByName(CheatClient.CONFIG == null ? null : CheatClient.CONFIG.guiTab());
+        category = categoryByName(CheatClient.CONFIG == null ? null : CheatClient.CONFIG.guiCategory());
     }
 
     @Override
     protected void init() {
         searchFocused = false;
+        resetTooltip();
+        // Saved category may have lost all its modules after a re-sort.
+        if (CheatClient.MODULES != null && CheatClient.MODULES.byCategory(category).isEmpty()) {
+            category = Category.COMBAT;
+        }
     }
 
     private void layout() {
         // shortcut: no "enlarge window" fallback below s*guiScale 0.8; all accepted windows stay above it.
-        float scale = Math.min(1f, Math.min((width - 8) / (float) BASE_W,
+        float fit = Math.min(1f, Math.min((width - 8) / (float) BASE_W,
                 (height - 8) / (float) BASE_H));
+        // User zoom rides on top of the fit factor but never exceeds the screen.
+        float scale = Math.min(fit, fit * Theme.uiScale);
         ww = Math.max(2, Math.round(BASE_W * scale));
         wh = Math.max(2, Math.round(BASE_H * scale));
         wx = (width - ww) / 2;
@@ -144,10 +179,64 @@ public class ClickGuiScreen extends Screen {
             case MODULES -> drawModules(context, mouseX, mouseY);
             case ACCOUNTS -> drawAccounts(context, mouseX, mouseY);
             case HUD -> drawHudTab(context, mouseX, mouseY);
+            case CONFIGS -> drawConfigs(context, mouseX, mouseY);
         }
         drawStatusbar(context);
         drawToast(context);
+        drawSettingHint(context, mouseX, mouseY);
+        drawConfigMenu(context, mouseX, mouseY);
         UiFont.setScale(1f);
+    }
+
+    /** Tooltip for the setting under the cursor, drawn last so nothing clips it. */
+    private void drawSettingHint(DrawContext context, int mouseX, int mouseY) {
+        if (tab != Tab.MODULES) {
+            return;
+        }
+        SettingHints.Hint hint = null;
+        if (panelModule != null) {
+            hint = card(panelModule).hintAt(mouseX, mouseY);
+        }
+        if (hint == null) {
+            for (Module module : shown) {
+                hint = card(module).hintAt(mouseX, mouseY);
+                if (hint != null) {
+                    break;
+                }
+            }
+        }
+        if (hint == null) {
+            return;
+        }
+        int pad = m.dp(7);
+        int maxW = Math.min(m.dp(300), ww - 2 * m.dp(16));
+        String body = hint.text();
+        int textW = Math.min(maxW - pad * 2, UiFont.SMALL.width(textRenderer, body));
+        List<String> lines = wrapDescription(body, textW);
+        int boxW = 0;
+        for (String line : lines) {
+            boxW = Math.max(boxW, UiFont.SMALL.width(textRenderer, line));
+        }
+        boxW = Math.max(boxW, UiFont.SMALL_BOLD.width(textRenderer, hint.name())) + pad * 2;
+        int lineH = Math.round(UiFont.SMALL.lineHeight());
+        int boxH = pad * 2 + lineH + m.dp(2) + lines.size() * lineH;
+        int boxX = mouseX + m.dp(12);
+        int boxY = mouseY + m.dp(12);
+        if (boxX + boxW > wx + ww - m.dp(6)) {
+            boxX = mouseX - boxW - m.dp(12);
+        }
+        if (boxY + boxH > statusY - m.dp(4)) {
+            boxY = mouseY - boxH - m.dp(10);
+        }
+        boxX = Math.max(wx + m.dp(6), boxX);
+        boxY = Math.max(wy + m.dp(6), boxY);
+        Theme.panel(context, boxX, boxY, boxW, boxH, m.radius(Theme.RADIUS - 2), Theme.SURFACE_ALT);
+        UiFont.SMALL_BOLD.draw(context, textRenderer, hint.name(), boxX + pad, boxY + pad, Theme.ACCENT);
+        int lineY = boxY + pad + lineH + m.dp(2);
+        for (String line : lines) {
+            UiFont.SMALL.draw(context, textRenderer, line, boxX + pad, lineY, Theme.TEXT_DIM);
+            lineY += lineH;
+        }
     }
 
     private void drawTitlebar(DrawContext context, int mouseX, int mouseY) {
@@ -274,6 +363,11 @@ public class ClickGuiScreen extends Screen {
         int textX = rowX + inset + dot + m.dp(9);
         int rowY = navTop;
         for (Category value : Category.values()) {
+            // A category with nothing in it is noise; Extras emptied out when its
+            // modules were sorted into real categories.
+            if (CheatClient.MODULES != null && CheatClient.MODULES.byCategory(value).isEmpty()) {
+                continue;
+            }
             boolean active = tab == Tab.MODULES && value == category && searchText.isEmpty();
             boolean hovered = inside(mouseX, mouseY, rowX, rowY, rowW, m.navH);
             int index = value.ordinal();
@@ -306,6 +400,7 @@ public class ClickGuiScreen extends Screen {
             hits.add(new Hit(new Rect(rowX, rowY, rowW, m.navH), () -> {
                 category = picked;
                 tab = Tab.MODULES;
+                rememberSelection();
                 searchText = "";
                 searchFocused = false;
                 resetScroll();
@@ -351,6 +446,7 @@ public class ClickGuiScreen extends Screen {
 
         hits.add(new Hit(new Rect(chipX, chipY, chipW, chipH), () -> {
             tab = Tab.ACCOUNTS;
+            rememberSelection();
             resetScroll();
             Theme.uiSound();
         }));
@@ -397,8 +493,10 @@ public class ClickGuiScreen extends Screen {
             Tab picked = value;
             hits.add(new Hit(new Rect(cursor, tabY, tabW, m.tabH), () -> {
                 tab = picked;
+                rememberSelection();
                 resetScroll();
                 searchFocused = false;
+                resetTooltip();
                 Theme.uiSound();
             }));
             cursor += tabW + m.dp(4);
@@ -407,6 +505,7 @@ public class ClickGuiScreen extends Screen {
         String hint = switch (tab) {
             case MODULES -> "ЛКМ — включить · ПКМ — настройки";
             case ACCOUNTS -> "ЛКМ — действия с аккаунтом";
+            case CONFIGS -> "ЛКМ — загрузить · × — удалить";
             case HUD -> "Настройки HUD и превью";
         };
         if (UiFont.BODY.width(textRenderer, hint) > contentX + contentW - contentPad - cursor - m.dp(8)) {
@@ -418,21 +517,314 @@ public class ClickGuiScreen extends Screen {
         }
     }
 
+    /**
+     * Right-hand column: settings of the opened module, or a hint for the hovered
+     * one when nothing is open. The column never changes size, so nothing jumps.
+     */
+    private void drawSidePanel(DrawContext context, int mouseX, int mouseY, List<Module> modules,
+                               int px, int py, int pw, int ph) {
+        panelRect = new Rect(px, py, pw, ph);
+        Theme.panel(context, px, py, pw, ph, m.radius(Theme.RADIUS - 2), Theme.SURFACE);
+
+        ModuleCard expandedCard = null;
+        Module expandedModule = null;
+        Module hovered = null;
+        for (Module module : modules) {
+            ModuleCard card = card(module);
+            if (card.expanded() && expandedCard == null) {
+                expandedCard = card;
+                expandedModule = module;
+            }
+            if (hovered == null && card.contains(mouseX, mouseY)) {
+                hovered = module;
+            }
+        }
+        hoveredModule = hovered;
+        if (panelModule != expandedModule) {
+            panelScroll = 0f;
+        }
+        panelModule = expandedModule;
+
+        int pad = m.dp(10);
+        int innerX = px + pad;
+        int innerW = Math.max(m.dp(60), pw - pad * 2);
+        int top = py + pad;
+
+        if (expandedCard != null) {
+            UiFont.NAME_BOLD.draw(context, textRenderer, expandedModule.name, innerX, top, Theme.TEXT);
+            top += Math.round(UiFont.NAME_BOLD.capHeight()) + m.dp(4);
+            String desc = UiFont.BODY.trim(textRenderer, expandedModule.description, innerW);
+            UiFont.SMALL.draw(context, textRenderer, desc, innerX, top, Theme.TEXT_DIM);
+            top += Math.round(UiFont.SMALL.capHeight()) + m.dp(8);
+            context.fill(innerX, top, innerX + innerW, top + 1, Theme.BORDER);
+            top += m.dp(8);
+            int visible = py + ph - m.dp(6) - top;
+            int height = expandedCard.layoutRowsAt(m, px, top - Math.round(panelScroll), pw);
+            panelMaxScroll = Math.max(0, height - visible);
+            panelScroll = Math.max(0f, Math.min(panelMaxScroll, panelScroll));
+            if (panelScroll > 0.5f) {
+                height = expandedCard.layoutRowsAt(m, px, top - Math.round(panelScroll), pw);
+            }
+            context.enableScissor(px + 1, top, px + pw - 1, py + ph - 1);
+            expandedCard.renderRows(context, mouseX, mouseY, textRenderer);
+            context.disableScissor();
+            if (panelMaxScroll > 0.5f) {
+                drawPanelScrollbar(context, px + pw - m.dp(4), top, py + ph - 1);
+            }
+            return;
+        }
+        panelScroll = 0f;
+        panelMaxScroll = 0f;
+
+        if (hovered == null) {
+            UiFont.SMALL.drawCentered(context, textRenderer, "наведись на модуль",
+                    px + pw / 2, py + ph / 2 - 4, Theme.TEXT_DIM);
+            return;
+        }
+
+        UiFont.NAME_BOLD.draw(context, textRenderer, hovered.name, innerX, top, Theme.ACCENT);
+        top += Math.round(UiFont.NAME_BOLD.capHeight()) + m.dp(4);
+        for (String line : wrapDescription(hovered.description, innerW)) {
+            UiFont.SMALL.draw(context, textRenderer, line, innerX, top, Theme.TEXT_DIM);
+            top += Math.round(UiFont.SMALL.lineHeight());
+        }
+        top += m.dp(6);
+        context.fill(innerX, top, innerX + innerW, top + 1, Theme.BORDER);
+        top += m.dp(8);
+        int shownCount = 0;
+        for (var setting : hovered.settings.all()) {
+            if (!setting.visible() || setting instanceof com.he.cheatclient.setting.KeybindSetting) {
+                continue;
+            }
+            if (shownCount >= 5) {
+                break;
+            }
+            UiFont.SMALL.draw(context, textRenderer, setting.name, innerX, top, Theme.TEXT_DIM);
+            String value = UiFont.SMALL.trim(textRenderer, setting.displayValue(), innerW / 2);
+            UiFont.SMALL.drawRight(context, textRenderer, value, innerX + innerW, top, Theme.TEXT);
+            top += Math.round(UiFont.SMALL.lineHeight()) + m.dp(3);
+            shownCount++;
+        }
+        top += m.dp(6);
+        UiFont.SMALL.draw(context, textRenderer, "ЛКМ — включить · ПКМ — открыть", innerX, top, Theme.TEXT_DIM);
+    }
+
+    private void drawPanelScrollbar(DrawContext context, int x, int top, int bottom) {
+        int trackH = bottom - top;
+        if (trackH <= 4) {
+            return;
+        }
+        int barH = Math.max(m.dp(14), Math.round(trackH * (trackH / (trackH + panelMaxScroll))));
+        int travel = Math.max(0, trackH - barH);
+        int barY = top + Math.round(travel * (panelScroll / Math.max(1f, panelMaxScroll)));
+        Theme.rounded(context, x, top, m.dp(2), trackH, m.radius(1), Theme.alpha(Theme.BORDER, 120));
+        Theme.rounded(context, x, barY, m.dp(2), barH, m.radius(1), Theme.alpha(Theme.ACCENT, 150));
+    }
+
+    /** Configs tab: named snapshots, right-click for the create/edit menu. */
+    private void drawConfigs(DrawContext context, int mouseX, int mouseY) {
+        drawSection(context, "КОНФИГИ", configMode == ConfigMode.NONE
+                ? "ПКМ — меню" : "введи имя");
+        if (CheatClient.CONFIG == null) {
+            return;
+        }
+        List<String> names = CheatClient.CONFIG.profiles();
+        int rowH = m.dp(28);
+        int fieldY = statusY - m.dp(40);
+        int y = listTop;
+        configRows.clear();
+        if (names.isEmpty()) {
+            UiFont.SMALL.draw(context, textRenderer, "конфигов нет — ПКМ и «Создать»",
+                    contentX + contentPad + m.dp(4), y + m.dp(6), Theme.TEXT_DIM);
+        }
+        for (String name : names) {
+            if (y + rowH > fieldY - m.dp(6)) {
+                break;
+            }
+            boolean hovered = inside(mouseX, mouseY, contentX + contentPad, y,
+                    contentW - 2 * contentPad, rowH - m.dp(2));
+            boolean active = name.equals(CheatClient.CONFIG.activeProfile());
+            boolean editing = name.equals(editingConfig);
+            if (hovered || active || editing) {
+                Theme.rounded(context, contentX + contentPad, y, contentW - 2 * contentPad,
+                        rowH - m.dp(2), m.radius(3),
+                        Theme.alpha(editing ? Theme.ACCENT : Theme.TEXT,
+                                editing ? 34 : active ? 24 : 14));
+            }
+            UiFont.BODY.draw(context, textRenderer, name, contentX + contentPad + m.dp(8),
+                    y + m.dp(6), editing || active ? Theme.ACCENT : Theme.TEXT);
+            if (editing) {
+                UiFont.SMALL.drawRight(context, textRenderer, "правится",
+                        contentX + contentW - contentPad - m.dp(10), y + m.dp(7), Theme.ACCENT);
+            }
+            configRows.add(new ConfigRow(name, y, rowH));
+            y += rowH;
+        }
+
+        int fieldW = Math.max(m.dp(120), contentW - 2 * contentPad - m.dp(90));
+        if (configMode == ConfigMode.NONE) {
+            UiFont.SMALL.draw(context, textRenderer,
+                    "ЛКМ — загрузить · ПКМ — настроить / переименовать / удалить",
+                    contentX + contentPad + m.dp(4), fieldY + m.dp(6), Theme.TEXT_DIM);
+            return;
+        }
+        Theme.rounded(context, contentX + contentPad, fieldY, fieldW, m.dp(20), m.radius(3),
+                Theme.SURFACE_ALT);
+        Theme.border(context, contentX + contentPad, fieldY, fieldW, m.dp(20), m.radius(3),
+                configNameFocused ? Theme.ACCENT : Theme.BORDER);
+        String shown = configName.isEmpty() && !configNameFocused
+                ? (configMode == ConfigMode.RENAME ? "новое имя" : "имя конфига") : configName;
+        UiFont.SMALL.draw(context, textRenderer, shown, contentX + contentPad + m.dp(6),
+                fieldY + m.dp(6), configName.isEmpty() ? Theme.TEXT_DIM : Theme.TEXT);
+        int saveX = contentX + contentPad + fieldW + m.dp(6);
+        boolean saveHovered = inside(mouseX, mouseY, saveX, fieldY, m.dp(80), m.dp(20));
+        Theme.rounded(context, saveX, fieldY, m.dp(80), m.dp(20), m.radius(3),
+                saveHovered ? Theme.mix(Theme.ACCENT, 0xFFFFFFFF, 0.12f) : Theme.ACCENT);
+        UiFont.SMALL.drawCentered(context, textRenderer, configMode == ConfigMode.RENAME
+                        ? "Переименовать" : "Создать", saveX + m.dp(40),
+                fieldY + m.dp(6), 0xFF0B0C0F);
+    }
+
+    private record ConfigRow(String name, int y, int h) {
+    }
+
+    private void openConfigMenu(String target, int mouseX, int mouseY) {
+        menuTarget = target;
+        menuX = Math.min(mouseX, wx + ww - m.dp(150));
+        menuY = Math.min(mouseY, statusY - m.dp(90));
+        menuOpen = true;
+    }
+
+    /** Right-click menu: create on empty space, actions on a config. */
+    private void drawConfigMenu(DrawContext context, int mouseX, int mouseY) {
+        if (!menuOpen || tab != Tab.CONFIGS) {
+            return;
+        }
+        List<String> items = new ArrayList<>();
+        List<Runnable> actions = new ArrayList<>();
+        if (menuTarget == null) {
+            items.add("Создать");
+            actions.add(() -> {
+                configMode = ConfigMode.CREATE;
+                configName = "";
+                configNameFocused = true;
+                menuOpen = false;
+            });
+        } else {
+            String name = menuTarget;
+            items.add("Загрузить");
+            actions.add(() -> {
+                showToast(CheatClient.CONFIG.loadProfile(name));
+                menuOpen = false;
+            });
+            items.add("Настроить");
+            actions.add(() -> {
+                showToast(CheatClient.CONFIG.loadProfile(name));
+                editingConfig = name;
+                tab = Tab.MODULES;
+                menuOpen = false;
+            });
+            items.add("Переименовать");
+            actions.add(() -> {
+                configMode = ConfigMode.RENAME;
+                configRenameFrom = name;
+                configName = name;
+                configNameFocused = true;
+                menuOpen = false;
+            });
+            items.add("Удалить");
+            actions.add(() -> {
+                showToast(CheatClient.CONFIG.deleteProfile(name));
+                if (name.equals(editingConfig)) {
+                    editingConfig = "";
+                }
+                menuOpen = false;
+            });
+        }
+
+        int itemH = m.dp(20);
+        int pad = m.dp(4);
+        int width = m.dp(120);
+        for (String item : items) {
+            width = Math.max(width, UiFont.SMALL.width(textRenderer, item) + m.dp(24));
+        }
+        int boxH = items.size() * itemH + pad * 2;
+        Theme.panel(context, menuX, menuY, width, boxH, m.radius(Theme.RADIUS - 2), Theme.SURFACE_ALT);
+        int itemY = menuY + pad;
+        for (int index = 0; index < items.size(); index++) {
+            String item = items.get(index);
+            boolean hovered = inside(mouseX, mouseY, menuX + pad, itemY,
+                    width - pad * 2, itemH);
+            if (hovered) {
+                Theme.rounded(context, menuX + pad, itemY, width - pad * 2, itemH,
+                        m.radius(2), Theme.alpha(Theme.ACCENT, 30));
+            }
+            int color = "Удалить".equals(item) ? Theme.DANGER : hovered ? Theme.ACCENT : Theme.TEXT;
+            UiFont.SMALL.draw(context, textRenderer, item, menuX + m.dp(10), itemY + m.dp(6), color);
+            hits.add(new Hit(new Rect(menuX + pad, itemY, width - pad * 2, itemH), actions.get(index)));
+            itemY += itemH;
+        }
+    }
+
+    /** Confirms the name field for create or rename. */
+    private void commitConfigName() {
+        if (CheatClient.CONFIG == null || configName.isBlank()) {
+            return;
+        }
+        if (configMode == ConfigMode.CREATE) {
+            showToast(CheatClient.CONFIG.saveProfile(configName));
+        } else if (configMode == ConfigMode.RENAME) {
+            String error = CheatClient.CONFIG.renameProfile(configRenameFrom, configName);
+            showToast(error == null ? "Переименован: " + configName : error);
+        }
+        configMode = ConfigMode.NONE;
+        configName = "";
+        configNameFocused = false;
+    }
+
+    /**
+     * While a config is being edited, this chip writes the live module state back
+     * into it — no need to leave the module tab.
+     */
+    private void drawEditingChip(DrawContext context) {
+        if (editingConfig.isEmpty() || CheatClient.CONFIG == null) {
+            return;
+        }
+        String label = "Записать: " + editingConfig;
+        int w = UiFont.SMALL.width(textRenderer, label) + m.dp(18);
+        int x = contentX + contentW - contentPad - w - m.dp(16);
+        int y = contentY + m.pad + m.dp(1);
+        Theme.rounded(context, x, y, w, m.dp(16), m.radius(3), Theme.alpha(Theme.ACCENT, 44));
+        UiFont.SMALL.draw(context, textRenderer, label, x + m.dp(9), y + m.dp(4), Theme.ACCENT);
+        hits.add(new Hit(new Rect(x, y, w, m.dp(16)), () -> {
+            showToast(CheatClient.CONFIG.saveProfile(editingConfig));
+            CheatClient.CONFIG.save();
+        }));
+        int closeX = x - m.dp(14);
+        UiFont.SMALL.draw(context, textRenderer, "×", closeX, y + m.dp(3), Theme.TEXT_DIM);
+        hits.add(new Hit(new Rect(closeX - m.dp(2), y, m.dp(14), m.dp(16)),
+                () -> editingConfig = ""));
+    }
+
     private void drawModules(DrawContext context, int mouseX, int mouseY) {
         List<Module> modules = filteredModules();
         String section = searchText.isEmpty() ? category.label.toUpperCase(Locale.ROOT) : "ПОИСК";
         String count = searchText.isEmpty() ? moduleCount(modules.size()) : modules.size() + " найдено";
         drawSection(context, section, count);
+        drawEditingChip(context);
 
         shown.clear();
         shown.addAll(modules);
+        int panelW = Math.min(m.dp(360), Math.max(m.dp(240), Math.round(contentW * 0.42f)));
+        int panelX = contentX + contentW - contentPad - panelW;
+        int listH0 = listBottom - listTop;
         int cardX = contentX + contentPad;
-        int cardW = Math.max(80, contentW - 2 * contentPad);
+        int cardW = Math.max(80, contentW - 2 * contentPad - panelW - m.dp(8));
         int gap = m.dp(3);
         int total = 0;
         for (Module module : modules) {
             ModuleCard card = card(module);
-            card.layout(m, 0, 0, cardW);
+            card.layoutCollapsed(m, 0, 0, cardW);
             total += card.height() + gap;
         }
         int listH = listBottom - listTop;
@@ -444,11 +836,13 @@ public class ClickGuiScreen extends Screen {
         context.enableScissor(contentX + 1, listTop, wx + ww - 1, listBottom);
         for (Module module : modules) {
             ModuleCard card = card(module);
-            card.layout(m, cardX, y, cardW);
-            card.render(context, mouseX, mouseY, textRenderer);
+            card.layoutCollapsed(m, cardX, y, cardW);
+            card.render(context, mouseX, mouseY, textRenderer, false);
             y += card.height() + gap;
         }
         context.disableScissor();
+
+        drawSidePanel(context, mouseX, mouseY, modules, panelX, listTop, panelW, listH0);
 
         if (modules.isEmpty()) {
             int emptyCenter = listTop + Math.max(m.dp(20), listH / 3)
@@ -459,6 +853,138 @@ public class ClickGuiScreen extends Screen {
                     contentX + contentW / 2, emptyCenter + m.dp(14), Theme.TEXT_DIM);
         }
         drawScrollbar(context);
+        updateDescriptionTip(context, mouseX, mouseY, modules);
+    }
+
+    private void updateDescriptionTip(DrawContext context, int mouseX, int mouseY, List<Module> modules) {
+        ModuleCard.DescTip found = null;
+        if (mouseY >= listTop && mouseY < listBottom) {
+            for (Module module : modules) {
+                ModuleCard.DescTip tip = card(module).descriptionTip();
+                if (tip != null && tip.y() + tip.lineH() > listTop) {
+                    found = tip;
+                    break;
+                }
+            }
+        }
+        if (found != null) {
+            String key = found.title() + '\u0000' + found.text();
+            if (!key.equals(tipHoverKey)) {
+                tipHoverKey = key;
+                tipHoverAt = System.currentTimeMillis();
+            }
+        } else {
+            tipHoverKey = "";
+        }
+        boolean show = found != null && System.currentTimeMillis() - tipHoverAt >= 200;
+        if (show) {
+            lastTooltip = found;
+        }
+        tooltipAnim.target(show ? 1f : 0f);
+        float alpha = tooltipAnim.value();
+        if (lastTooltip == null) {
+            return;
+        }
+        if (alpha <= 0.01f) {
+            lastTooltip = null;
+            return;
+        }
+        drawDescriptionTip(context, lastTooltip, alpha);
+    }
+
+    private void resetTooltip() {
+        lastTooltip = null;
+        tipHoverKey = "";
+        tipHoverAt = 0;
+        tooltipAnim.snap(0f);
+    }
+
+    private void drawDescriptionTip(DrawContext context, ModuleCard.DescTip tip, float alpha) {
+        int pad = m.dp(9);
+        int accentW = Math.max(1, m.dp(2));
+        int accentGap = m.dp(8);
+        int maxBoxW = Math.min(m.dp(380), ww - 2 * m.dp(24));
+        int textMax = Math.max(m.dp(80), maxBoxW - pad * 2 - accentW - accentGap);
+        List<String> lines = wrapDescription(tip.text(), textMax);
+
+        int lineH = Math.max(m.dp(10), Math.round(UiFont.BODY.lineHeight()));
+        int titleCap = Math.round(UiFont.TAB_BOLD.capHeight());
+        int titleH = titleCap + m.dp(2);
+        int titleGap = m.dp(5);
+        int bodyW = 0;
+        for (String line : lines) {
+            bodyW = Math.max(bodyW, UiFont.BODY.width(textRenderer, line));
+        }
+        int titleW = UiFont.TAB_BOLD.width(textRenderer, tip.title());
+        int tagW = UiFont.SMALL.width(textRenderer, tip.tag());
+        int contentW = Math.max(bodyW, titleW + m.dp(12) + tagW);
+        int boxW = Math.min(maxBoxW, contentW + pad * 2 + accentW + accentGap);
+        int boxH = pad * 2 + titleH + titleGap + lines.size() * lineH;
+
+        int boxX = GuiMetrics.clamp(tip.x(), wx + m.dp(10), wx + ww - m.dp(10) - boxW);
+        int gapY = m.dp(6);
+        int boxY = tip.y() + tip.lineH() + gapY;
+        if (boxY + boxH > statusY - m.dp(6)) {
+            boxY = tip.cardTop() - boxH - gapY;
+        }
+        boxY = GuiMetrics.clamp(boxY, wy + titleH + tabsH + m.dp(4),
+                statusY - m.dp(6) - boxH);
+
+        int radius = m.radius(Theme.RADIUS - 1);
+        int fill = 0xFF000000 | (Theme.SURFACE_ALT & 0xFFFFFF);
+        int border = Theme.mix(Theme.BORDER, Theme.ACCENT, 0.16f);
+        Theme.rounded(context, boxX - 2, boxY + 3, boxW + 4, boxH + 4, radius + 2,
+                Theme.alpha(0xFF000000, Math.round(0x26 * alpha)));
+        Theme.rounded(context, boxX - 1, boxY + 1, boxW + 2, boxH + 2, radius + 1,
+                Theme.alpha(0xFF000000, Math.round(0x3A * alpha)));
+        Theme.rounded(context, boxX, boxY, boxW, boxH, radius,
+                Theme.alpha(border, Math.round(255f * alpha)));
+        Theme.rounded(context, boxX + 1, boxY + 1, boxW - 2, boxH - 2,
+                Math.max(0, radius - 1), Theme.alpha(fill, Math.round(252f * alpha)));
+        Theme.gradient(context, boxX + m.dp(6), boxY + pad, accentW, boxH - pad * 2,
+                m.radius(1), Theme.ACCENT, Math.round(235f * alpha),
+                Math.round(50f * alpha), false);
+
+        int textX = boxX + pad + accentW + accentGap;
+        int titleBaseline = boxY + pad + titleCap;
+        UiFont.TAB_BOLD.drawBaseline(context, textRenderer, tip.title(), textX, titleBaseline,
+                Theme.alpha(Theme.TEXT, Math.round(255f * alpha)));
+        UiFont.SMALL.drawRightBaseline(context, textRenderer, tip.tag(), boxX + boxW - pad,
+                titleBaseline, Theme.alpha(Theme.TEXT_DIM, Math.round(210f * alpha)));
+
+        int bodyTop = boxY + pad + titleH + titleGap;
+        int bodyColor = 0xFF000000 | (Theme.mix(Theme.TEXT, Theme.TEXT_DIM, 0.35f) & 0xFFFFFF);
+        for (int i = 0; i < lines.size(); i++) {
+            UiFont.BODY.drawBaseline(context, textRenderer, lines.get(i), textX,
+                    bodyTop + i * lineH + Math.round(UiFont.BODY.capHeight()),
+                    Theme.alpha(bodyColor, Math.round(245f * alpha)));
+        }
+    }
+
+    private List<String> wrapDescription(String text, int maxWidth) {
+        List<String> lines = new ArrayList<>();
+        StringBuilder line = new StringBuilder();
+        for (String word : text.split("\\s+")) {
+            if (word.isEmpty()) {
+                continue;
+            }
+            String candidate = line.length() == 0 ? word : line + " " + word;
+            if (line.length() > 0 && UiFont.BODY.width(textRenderer, candidate) > maxWidth) {
+                lines.add(line.toString());
+                line.setLength(0);
+            }
+            if (line.length() > 0) {
+                line.append(' ');
+            }
+            line.append(word);
+        }
+        if (line.length() > 0) {
+            lines.add(line.toString());
+        }
+        if (lines.isEmpty()) {
+            lines.add("");
+        }
+        return lines;
     }
 
     private void drawAccounts(DrawContext context, int mouseX, int mouseY) {
@@ -596,7 +1122,7 @@ public class ClickGuiScreen extends Screen {
         int cardW = Math.max(80, contentW - 2 * contentPad);
         int previewH = m.dp(100);
         int gap = m.dp(6);
-        card.layout(m, 0, 0, cardW);
+        card.layoutCollapsed(m, 0, 0, cardW);
         int total = card.height() + gap + previewH;
         int listH = listBottom - listTop;
         maxScroll = Math.max(0, total - listH);
@@ -611,6 +1137,7 @@ public class ClickGuiScreen extends Screen {
         drawHudPreview(context, cardX, y, cardW, previewH, hud);
         context.disableScissor();
         drawScrollbar(context);
+        updateDescriptionTip(context, mouseX, mouseY, List.of(hud));
     }
 
     private void drawHudPreview(DrawContext context, int x, int y, int w, int h, HUD hud) {
@@ -733,6 +1260,11 @@ public class ClickGuiScreen extends Screen {
         int barY = listTop + (int) ((long) shown * (listH - barH) / maxScroll);
         Theme.rounded(context, wx + ww - m.dp(5), barY, m.dp(2), barH, m.radius(1),
                 Theme.alpha(Theme.TEXT_DIM, 95));
+    }
+
+    private void showToast(String message) {
+        toast = message == null ? "" : message;
+        toastAt = System.currentTimeMillis();
     }
 
     private void drawToast(DrawContext context) {
@@ -950,10 +1482,62 @@ public class ClickGuiScreen extends Screen {
                 return true;
             }
         }
+        // A click that missed every menu item closes the menu.
+        menuOpen = false;
+        if (tab == Tab.CONFIGS) {
+            int fieldY = statusY - m.dp(40);
+            int fieldW = Math.max(m.dp(120), contentW - 2 * contentPad - m.dp(90));
+            int saveX = contentX + contentPad + fieldW + m.dp(6);
+            if (configMode != ConfigMode.NONE) {
+                if (inside(mouseX, mouseY, contentX + contentPad, fieldY, fieldW, m.dp(20))) {
+                    configNameFocused = true;
+                    return true;
+                }
+                if (inside(mouseX, mouseY, saveX, fieldY, m.dp(80), m.dp(20))) {
+                    commitConfigName();
+                    return true;
+                }
+            }
+            for (ConfigRow row : configRows) {
+                if (!inside(mouseX, mouseY, contentX + contentPad, row.y(),
+                        contentW - 2 * contentPad, row.h() - m.dp(2))) {
+                    continue;
+                }
+                if (click.button() == 1) {
+                    openConfigMenu(row.name(), (int) mouseX, (int) mouseY);
+                    return true;
+                }
+                showToast(CheatClient.CONFIG.loadProfile(row.name()));
+                return true;
+            }
+            if (click.button() == 1 && inside(mouseX, mouseY, contentX + contentPad, listTop,
+                    contentW - 2 * contentPad, Math.max(0, fieldY - m.dp(6) - listTop))) {
+                openConfigMenu(null, (int) mouseX, (int) mouseY);
+                return true;
+            }
+            configNameFocused = false;
+            return super.mouseClicked(click, doubled);
+        }
         if (tab == Tab.MODULES) {
+            if (inside(mouseX, mouseY, panelRect.x(), panelRect.y(), panelRect.w(), panelRect.h())
+                    && panelModule != null
+                    && card(panelModule).clickRows(mouseX, mouseY, click.button())) {
+                return true;
+            }
             for (int i = shown.size() - 1; i >= 0; i--) {
                 if (mouseY >= listTop && mouseY < listBottom
                         && card(shown.get(i)).mouseClicked(mouseX, mouseY, click.button())) {
+                    // Settings live in one shared panel, so opening a second module has
+                    // to close the first — otherwise the panel keeps showing the old one.
+                    if (click.button() == 1) {
+                        Module opened = shown.get(i);
+                        for (Module module : shown) {
+                            if (module != opened) {
+                                card(module).collapse();
+                            }
+                        }
+                        panelScroll = 0f;
+                    }
                     return true;
                 }
             }
@@ -969,6 +1553,9 @@ public class ClickGuiScreen extends Screen {
         for (ModuleCard card : cards.values()) {
             card.mouseReleased();
         }
+        if (panelModule != null) {
+            card(panelModule).releaseRows();
+        }
         if (hudCard != null) {
             hudCard.mouseReleased();
         }
@@ -977,6 +1564,10 @@ public class ClickGuiScreen extends Screen {
 
     @Override
     public boolean mouseDragged(Click click, double deltaX, double deltaY) {
+        if (inside(click.x(), click.y(), panelRect.x(), panelRect.y(), panelRect.w(), panelRect.h())
+                && panelModule != null && card(panelModule).dragRows(click.x(), click.y())) {
+            return true;
+        }
         for (ModuleCard card : cards.values()) {
             if (card.mouseDragged(click.x(), click.y())) {
                 return true;
@@ -990,19 +1581,17 @@ public class ClickGuiScreen extends Screen {
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double horizontalAmount, double verticalAmount) {
+        // Wheel over the side panel scrolls its settings, not the module list.
+        if (inside(mouseX, mouseY, panelRect.x(), panelRect.y(), panelRect.w(), panelRect.h())
+                && panelMaxScroll > 0.5f) {
+            panelScroll = Math.max(0f, Math.min(panelMaxScroll, panelScroll - (float) verticalAmount * Math.max(m.dp(18), m.rowH * 2)));
+            return true;
+        }
         if (mouseX < contentX || mouseX >= wx + ww || mouseY < listTop || mouseY >= listBottom) {
             return super.mouseScrolled(mouseX, mouseY, horizontalAmount, verticalAmount);
         }
-        if (tab == Tab.MODULES) {
-            for (Module module : shown) {
-                if (card(module).mouseScrolled(mouseX, mouseY, verticalAmount)) {
-                    return true;
-                }
-            }
-        } else if (tab == Tab.HUD && hudCard != null
-                && hudCard.mouseScrolled(mouseX, mouseY, verticalAmount)) {
-            return true;
-        }
+        // Wheel always scrolls the list. Sliders are click/drag only, so hovering
+        // a label can never nudge a setting by accident.
         if (maxScroll <= 0) {
             return true;
         }
@@ -1016,6 +1605,29 @@ public class ClickGuiScreen extends Screen {
         int key = input.key();
         if (key == GLFW.GLFW_KEY_F2 || key == GLFW.GLFW_KEY_F11) {
             return super.keyPressed(input);
+        }
+        if (configNameFocused) {
+            if (key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER) {
+                commitConfigName();
+                return true;
+            }
+            if (key == GLFW.GLFW_KEY_ESCAPE) {
+                configNameFocused = false;
+                configMode = ConfigMode.NONE;
+                configName = "";
+                return true;
+            }
+            if (key == GLFW.GLFW_KEY_BACKSPACE) {
+                if (!configName.isEmpty()) {
+                    configName = configName.substring(0, configName.length() - 1);
+                }
+                return true;
+            }
+            return true;
+        }
+        if (menuOpen && key == GLFW.GLFW_KEY_ESCAPE) {
+            menuOpen = false;
+            return true;
         }
         if (searchFocused) {
             if (key == GLFW.GLFW_KEY_ESCAPE || key == GLFW.GLFW_KEY_ENTER) {
@@ -1065,7 +1677,27 @@ public class ClickGuiScreen extends Screen {
 
     @Override
     public boolean charTyped(CharInput input) {
+        if (configNameFocused) {
+            String typed = input.asString();
+            if (typed.length() == 1 && typed.charAt(0) >= 32 && typed.charAt(0) != 127
+                    && configName.length() < 32) {
+                configName += typed;
+            }
+            return true;
+        }
+        if (menuOpen) {
+            return true;
+        }
         if (!searchFocused) {
+            // An inline number editor in an expanded card eats the keystroke first.
+            for (ModuleCard card : cards.values()) {
+                if (card.charTyped(input)) {
+                    return true;
+                }
+            }
+            if (hudCard != null && hudCard.charTyped(input)) {
+                return true;
+            }
             return super.charTyped(input);
         }
         String typed = input.asString();
@@ -1079,6 +1711,7 @@ public class ClickGuiScreen extends Screen {
 
     @Override
     public void close() {
+        rememberSelection();
         CheatClient.CONFIG.save();
         client.setScreen(parent);
     }
@@ -1088,9 +1721,34 @@ public class ClickGuiScreen extends Screen {
         return false;
     }
 
+    private void rememberSelection() {
+        if (CheatClient.CONFIG != null) {
+            CheatClient.CONFIG.setGuiSelection(tab.name(), category.name());
+        }
+    }
+
+    private static Tab tabByName(String name) {
+        for (Tab value : Tab.values()) {
+            if (value.name().equals(name)) {
+                return value;
+            }
+        }
+        return Tab.MODULES;
+    }
+
+    private static Category categoryByName(String name) {
+        for (Category value : Category.values()) {
+            if (value.name().equals(name)) {
+                return value;
+            }
+        }
+        return Category.COMBAT;
+    }
+
     private enum Tab {
         MODULES("Модули"),
         ACCOUNTS("Аккаунты"),
+        CONFIGS("Конфиги"),
         HUD("HUD");
 
         private final String label;

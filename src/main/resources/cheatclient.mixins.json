@@ -11,10 +11,13 @@
     "BossBarHudMixin",
     "CameraMixin",
     "ChatHudMixin",
+    "ChatInputSuggestorMixin",
     "ClientCommonNetworkHandlerAccessor",
     "ClientCommonNetworkHandlerMixin",
     "ClientConfigurationNetworkHandlerMixin",
     "ClientConnectionMixin",
+    "ClientPlayerEntityInvoker",
+    "ClientPlayerEntityMixin",
     "ClientPlayerInteractionManagerMixin",
     "ClientPlayNetworkHandlerAccessor",
     "ClientPlayNetworkHandlerMixin",
@@ -27,9 +30,14 @@
     "LightmapTextureManagerMixin",
     "MinecraftClientAccessor",
     "MinecraftClientMixin",
+    "MouseMixin",
     "PacketApplyBatcherEntryMixin",
+    "PlayerEntityRendererMixin",
     "PlayerMoveC2SPacketMixin",
-    "RenderTickCounterMixin"
+    "RenderTickCounterMixin",
+    "ScreenAccessor",
+    "LivingEntityEffectMixin",
+    "WorldWeatherMixin"
   ],
   "injectors": {
     "defaultRequire": 1

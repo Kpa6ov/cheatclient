@@ -32,7 +32,8 @@ public class Multiacc extends Module {
     /** Online on the same server as the active account. */
     public static final int SAME_SERVER_COLOR = 0xFF6BD98A;
 
-    public final StringListSetting accounts = add(new StringListSetting("Accounts", List.of()));
+    public final StringListSetting accounts = add(
+            new StringListSetting("Accounts", List.of()).editable(false));
     public final TextSetting server = add(new TextSetting("Server", ""));
     public final KeybindSetting menuKey = add(new KeybindSetting("Menu Key", GLFW.GLFW_KEY_RIGHT_CONTROL));
     public final KeybindSetting chatKey = add(new KeybindSetting("Chat Key", GLFW.GLFW_KEY_RIGHT_ALT));
@@ -187,8 +188,28 @@ public class Multiacc extends Module {
     }
 
     public String status() {
-        String list = manager.list();
-        return list + " | roster: " + String.join(", ", accounts.get());
+        StringBuilder text = new StringBuilder();
+        List<GameSession> sessions = sessions();
+        if (sessions.isEmpty()) {
+            text.append("Accounts: none connected");
+        } else {
+            text.append("Accounts (").append(sessions.size()).append("):");
+            GameSession active = manager.active();
+            for (GameSession session : sessions) {
+                text.append("\n• ").append(session.name);
+                if (session == active) {
+                    text.append(" (active)");
+                } else if (session.playable()) {
+                    text.append(" (online)");
+                } else {
+                    text.append(" (loading)");
+                }
+            }
+        }
+        List<String> roster = accounts.get();
+        text.append("\nRoster (").append(roster.size()).append("): ");
+        text.append(roster.isEmpty() ? "empty" : String.join(", ", roster));
+        return text.toString();
     }
 
     public List<GameSession> sessions() {

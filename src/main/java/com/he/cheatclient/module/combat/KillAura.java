@@ -1,19 +1,26 @@
 package com.he.cheatclient.module.combat;
 
+import com.he.cheatclient.CheatClient;
 import com.he.cheatclient.module.Category;
 import com.he.cheatclient.module.Module;
 import com.he.cheatclient.setting.BoolSetting;
 import com.he.cheatclient.setting.ModeSetting;
 import com.he.cheatclient.setting.NumberSetting;
 import com.he.cheatclient.util.Friends;
-import com.he.cheatclient.util.AttackTimer;
 import com.he.cheatclient.util.RotationUtil;
-import com.he.cheatclient.util.TimerUtil;
+import com.he.cheatclient.util.SilentAim;
+import net.minecraft.client.gui.screen.ingame.InventoryScreen;
+import net.minecraft.entity.EquipmentSlot;
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.decoration.ArmorStandEntity;
+import net.minecraft.entity.mob.Angerable;
 import net.minecraft.entity.mob.MobEntity;
+import net.minecraft.entity.mob.Monster;
+import net.minecraft.entity.passive.AnimalEntity;
+import net.minecraft.entity.passive.MerchantEntity;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.entity.player.PlayerInventory;
+import net.minecraft.network.packet.c2s.play.PlayerMoveC2SPacket;
 import net.minecraft.registry.Registries;
 import net.minecraft.util.Hand;
 import net.minecraft.util.hit.EntityHitResult;
@@ -25,35 +32,71 @@ import net.minecraft.world.RaycastContext;
 
 import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.ThreadLocalRandom;
 
+/**
+ * Aura tuned to Catlean's knobs: FOV targeting, manual priority, CPS timing and
+ * the same target filter set. It never moves the camera; AimAssist owns aim.
+ */
 public class KillAura extends Module {
-    private final ModeSetting mode = add(new ModeSetting("Mode", "Normal", "Normal", "Legit"));
-    private final ModeSetting profile = add(new ModeSetting("Profile", "None", "None", "Vulcan", "Grim", "Polar", "Solar"));
-    private final ModeSetting rotate = add(new ModeSetting("Rotate", "Smooth", "Smooth", "None"));
-    private final NumberSetting turnSpeed = add(new NumberSetting("TurnSpeed", 25, 5, 90, 5));
-    private final NumberSetting range = add(new NumberSetting("Range", 3.0, 2.0, 6.0, 0.1));
-    private final NumberSetting fov = add(new NumberSetting("FOV", 360, 0, 360, 5));
-    private final NumberSetting cps = add(new NumberSetting("CPS", 8, 1, 20, 0.5));
+    public static KillAura INSTANCE;
+
+    private static final EquipmentSlot[] ARMOR_SLOTS = {
+            EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET
+    };
+
+    private final ModeSetting trigger = add(new ModeSetting("Trigger", "Auto", "Auto", "Click"));
+    private final NumberSetting range = add(new NumberSetting("Range", 3.0, 2.0, 6.0, 0.01));
+    private final BoolSetting ignoreWalls = add(new BoolSetting("Ignore Walls", true));
+    private final NumberSetting fov = add(new NumberSetting("FOV", 180, 1, 180, 1));
+    private final BoolSetting priorityManual = add(new BoolSetting("Priority Manual", true));
     private final BoolSetting oldDelay = add(new BoolSetting("Old Delay", false));
-    private final NumberSetting hitChance = add(new NumberSetting("HitChance", 100, 0, 100, 1));
-    private final NumberSetting reaction = add(new NumberSetting("Reaction", 120, 0, 500, 10));
-    private final NumberSetting rhythm = add(new NumberSetting("Rhythm", 30, 0, 60, 5));
-    private final ModeSetting sort = add(new ModeSetting("Sort", "Distance", "Distance", "Health", "Angle"));
-    private final BoolSetting shieldBreak = add(new BoolSetting("ShieldBreak", true));
-    private final BoolSetting pauseOnUse = add(new BoolSetting("PauseOnUse", true));
+    private final NumberSetting minCps = add(new NumberSetting("Min CPS", 9, 1, 20, 1));
+    private final NumberSetting maxCps = add(new NumberSetting("Max CPS", 11, 1, 20, 1));
+    private final ModeSetting randomizeDelay = add(new ModeSetting("Randomize Delay", "Off", "Off", "Default", "Vulcan"));
+    private final NumberSetting attackChance = add(new NumberSetting("Attack Chance", 100, 50, 100, 1));
+    private final BoolSetting shieldBreaker = add(new BoolSetting("Shield Breaker", true));
+    private final BoolSetting pauseWhileEating = add(new BoolSetting("Pause While Eating", false));
+    private final BoolSetting pauseInInventory = add(new BoolSetting("Pause In Inventory", true));
+    private final BoolSetting pauseInCreative = add(new BoolSetting("Pause In Creative", false));
+    private final ModeSetting whileShielding = add(new ModeSetting("While Shielding", "Unpress",
+            "Pause", "Ignore", "Unpress", "Legit"));
+    private final BoolSetting disableOnDeath = add(new BoolSetting("Disable On Death", false));
+    private final ModeSetting sort = add(new ModeSetting("Sort", "FOV", "FOV", "Distance", "Health"));
+    private final BoolSetting silentAim = add(new BoolSetting("Silent Aim", true));
+    private final BoolSetting triggerLock = add(new BoolSetting("Trigger Lock", true));
+    private final NumberSetting lockAngle = add(new NumberSetting("Lock Angle", 5, 1, 15, 1));
+    private final BoolSetting diag = add(new BoolSetting("Diagnostics", true));
     private final BoolSetting players = add(new BoolSetting("Players", true));
-    private final BoolSetting mobs = add(new BoolSetting("Mobs", false));
+    private final BoolSetting mobs = add(new BoolSetting("Mobs", true));
+    private final BoolSetting animals = add(new BoolSetting("Animals", true));
+    private final BoolSetting villagers = add(new BoolSetting("Villagers", true));
+    private final BoolSetting hostiles = add(new BoolSetting("Hostiles", true));
+    private final BoolSetting onlyAngryHostiles = add(new BoolSetting("Only Angry Hostiles", true));
+    private final BoolSetting antibot = add(new BoolSetting("Antibot", true));
+    private final BoolSetting ignoreInvisible = add(new BoolSetting("Ignore Invisible", false));
+    private final BoolSetting ignoreNamed = add(new BoolSetting("Ignore Named", false));
+    private final BoolSetting ignoreTeam = add(new BoolSetting("Ignore Team", false));
+    private final BoolSetting ignoreCreative = add(new BoolSetting("Ignore Creative", true));
+    private final BoolSetting ignoreNaked = add(new BoolSetting("Ignore Naked", false));
+    private final BoolSetting ignoreVanished = add(new BoolSetting("Ignore Vanished", true));
 
     private LivingEntity target;
-    private long lockUntil;
-    private float appliedYaw = Float.NaN;
-    private float appliedPitch = Float.NaN;
-    private int rotateTicks;
-    private final AttackTimer attackTimer = new AttackTimer();
+    private long clickPendingUntil;
+    private boolean clickHeld;
+    /** Player has been holding the target in a narrow cone long enough to own the aim. */
+    private boolean triggerMode;
+    private String lastScan = "-";
+    private String lastSeen = "-";
 
-    // Rotation the server actually knows: vanilla sends it with its own movement
-    // packet, so a killaura must aim with these values, not the just-set camera.
+    private int tickCounter;
+    private int attackDelayTicks;
+    private int attemptDelayTicks;
+    private boolean cooldownExtraPending = true;
+    private static boolean legacyMigrated;
+
+    // Last look vanilla actually sent; MaceKiller raycasts from this value.
     private static volatile float sentYaw = Float.NaN;
     private static volatile float sentPitch;
 
@@ -72,189 +115,427 @@ public class KillAura extends Module {
 
     public KillAura() {
         super("KillAura", "Attacks nearby entities", Category.COMBAT);
+        INSTANCE = this;
+
+        // Hide rows that have no effect in the selected mode.
+        oldDelay.visibleWhen(() -> !trigger.is("Click"));
+        minCps.visibleWhen(() -> !trigger.is("Click") && oldDelay.get());
+        maxCps.visibleWhen(() -> !trigger.is("Click") && oldDelay.get());
+        randomizeDelay.visibleWhen(() -> !trigger.is("Click") && !oldDelay.get());
+        onlyAngryHostiles.visibleWhen(hostiles::get);
+        antibot.visibleWhen(players::get);
+        ignoreCreative.visibleWhen(players::get);
+        ignoreNaked.visibleWhen(players::get);
     }
 
-    /** Before the movement packet: Vulcan's Kill Aura A flags attacks sent after it. */
+    /** Current selection; AimAssist uses the same entity instead of picking its own. */
+    public LivingEntity currentTarget() {
+        return target;
+    }
+
+    @Override
+    public void onEnable() {
+        CheatClient.LOGGER.info("[aura] enabled");
+        // The previous build used FOV 0 for crosshair-only targeting. The new
+        // 1-180 slider clamps that legacy value to 1, which would disable the
+        // aura; restore the wide default once.
+        if (!legacyMigrated) {
+            legacyMigrated = true;
+            if (fov.get() <= 1.0) {
+                fov.set(180.0);
+            }
+        }
+
+        tickCounter = 0;
+        attackDelayTicks = 0;
+        attemptDelayTicks = 0;
+        cooldownExtraPending = true;
+        clickPendingUntil = 0L;
+        clickHeld = false;
+    }
+
+    /** Target selection and the click edge. The camera is never touched. */
     @Override
     public void onTickStart() {
-        if (mc.player == null || mc.world == null || mc.currentScreen != null) {
-            target = null;
-            attackTimer.reset();
+        tickCounter++;
+
+        if (disableOnDeath.get() && mc.player != null && !mc.player.isAlive()) {
+            setEnabled(false);
             return;
         }
-        if (!mc.player.isAlive() || mc.player.isSpectator()) {
-            target = null;
-            attackTimer.reset();
+        if (!canRun()) {
+            clear();
             return;
         }
-        if (pauseOnUse.get() && mc.player.isUsingItem()) {
-            target = null;
-            attackTimer.reset();
-            return;
+        if (!mc.options.attackKey.isPressed()) {
+            clickHeld = false;
         }
 
         target = findTarget();
+        updateTriggerLock();
+        updateSilentAim();
+        if (diag.get() && tickCounter % 20 == 0) {
+            LivingEntity probe = target;
+            CheatClient.LOGGER.info("[aura] tick target={} scan={} seen={} dist={} camAngle={} viewAngle={} "
+                            + "spoofActive={} spoofErr={} trigger={} canAttack={} progress={} "
+                            + "delayTicks={} extraPending={}",
+                    probe == null ? "none" : probe.getName().getString(),
+                    lastScan,
+                    lastSeen,
+                    probe == null ? "-" : String.format(Locale.ROOT, "%.2f", reachTo(probe)),
+                    probe == null ? "-" : String.format(Locale.ROOT, "%.0f", angleTo(probe)),
+                    probe == null ? "-" : String.format(Locale.ROOT, "%.0f", viewAngle(probe)),
+                    SilentAim.active,
+                    probe == null ? "-" : String.format(Locale.ROOT, "%.0f",
+                            SilentAim.error(targetAngles(probe)[0], targetAngles(probe)[1])),
+                    triggerMode,
+                    probe == null ? "-" : (canAttack(probe) ? "yes" : "no"),
+                    String.format(Locale.ROOT, "%.2f",
+                            mc.player.getAttackCooldownProgress(0.5f)),
+                    attemptDelayTicks,
+                    cooldownExtraPending);
+        }
         if (target == null) {
-            attackTimer.ready(null, System.currentTimeMillis(), 0, false);
+            clickPendingUntil = 0L;
             return;
         }
-        if (!profile.is("None") && !hasLineOfSight(target)) {
-            attackTimer.ready(null, System.currentTimeMillis(), 0, false);
-            return;
-        }
-        rotateToward(target);
+        // Attack at tick start: the server's last movement packet is one tick old,
+        // which is exactly the 50 ms gap a reference client leaves. Attacking at the
+        // end of the tick puts the hit a few milliseconds after the movement packet
+        // and Vulcan Kill Aura (A) reads that as delay=50.
         attackIfReady();
     }
 
-    private void attackIfReady() {
-        long now = System.currentTimeMillis();
-        LivingEntity entity = target;
-        if (entity == null || mc.player == null || mc.world == null || mc.currentScreen != null) {
+    /** Kept for modules that expect an end-of-tick hook; the aura attacks earlier. */
+    @Override
+    public void onTick() {
+    }
+
+    @Override
+    public void onDisable() {
+        CheatClient.LOGGER.info("[aura] disabled (alive={})",
+                mc.player != null && mc.player.isAlive());
+        SilentAim.clear();
+        clear();
+    }
+
+    /** Called by the attack mixin when Click mode takes the vanilla click. */
+    public void onClick() {
+        if (!trigger.is("Click") || clickHeld || !canRun()) {
             return;
         }
-        if (pauseOnUse.get() && mc.player.isUsingItem()) {
-            attackTimer.reset();
+        // A click is a fresh look: reselect here so the FOV test uses the
+        // direction the player clicked with, not the one from tick start.
+        target = findTarget();
+        if (target == null) {
+            return;
+        }
+        clickHeld = true;
+        clickPendingUntil = System.currentTimeMillis() + 220L;
+    }
+
+    /**
+     * Click mode owns the click unless vanilla is mining: a block under the
+     * crosshair stays the player's, everything else becomes the aura's hit.
+     * An actual crosshair miss still reports a BlockHitResult with Type.MISS,
+     * so the check must read the type, never the result class.
+     */
+    public boolean ownsClick() {
+        if (!trigger.is("Click") || mc.player == null || mc.interactionManager == null
+                || mc.currentScreen != null) {
+            return false;
+        }
+        if (mc.crosshairTarget != null && mc.crosshairTarget.getType() == HitResult.Type.BLOCK) {
+            return false;
+        }
+        LivingEntity entity = target;
+        return entity != null && canAttack(entity);
+    }
+
+    private void clear() {
+        target = null;
+        attackDelayTicks = 0;
+        attemptDelayTicks = 0;
+        cooldownExtraPending = true;
+        clickPendingUntil = 0L;
+        clickHeld = false;
+    }
+
+    private boolean canRun() {
+        if (mc.player == null || mc.world == null || mc.interactionManager == null) {
+            return false;
+        }
+        if (mc.isPaused() || !mc.player.isAlive() || mc.player.isSpectator()) {
+            return false;
+        }
+        // Staff in vanish or creative cannot damage players; spamming attacks there
+        // is both useless and the loudest possible signal to the server's own plugin.
+        if (pauseInCreative.get() && mc.player.isCreative()) {
+            return false;
+        }
+        if (mc.currentScreen != null
+                && !(mc.currentScreen instanceof InventoryScreen && !pauseInInventory.get())) {
+            return false;
+        }
+        if (pauseWhileEating.get() && mc.player.isUsingItem() && !mc.player.isBlocking()) {
+            return false;
+        }
+        return !(mc.player.isBlocking() && whileShielding.is("Pause"));
+    }
+
+    private void attackIfReady() {
+        LivingEntity entity = target;
+        if (entity == null || !isValid(entity)) {
             return;
         }
         // Legit mace timing needs the last tick of the fall; a normal aura swing spends it early.
         if (MaceKiller.holdingMaceHit()) {
             return;
         }
-        long reactionDelay = Math.round(reaction.get()
-                * (0.7 + ThreadLocalRandom.current().nextDouble() * 0.6));
-        if (!attackTimer.ready(canAttack(entity) ? entity : null, now, reactionDelay,
-                oldDelay.get() || mc.player.getAttackCooldownProgress(0.5f) >= 1.0f)) {
+
+        if (trigger.is("Click")) {
+            if (System.currentTimeMillis() > clickPendingUntil) {
+                return;
+            }
+            if (!canAttack(entity)) {
+                return;
+            }
+            // Vanilla only requires the item's minimum charge for a click; waiting
+            // for a full charge would silently swallow clicks during the cooldown.
+            if (mc.player.isBelowMinimumAttackCharge(mc.player.getMainHandStack(), 0)) {
+                return;
+            }
+            if (ThreadLocalRandom.current().nextInt(100) >= attackChance.get()) {
+                clickPendingUntil = 0L;
+                return;
+            }
+            attack(entity);
+            clickPendingUntil = 0L;
             return;
         }
 
-        if (ThreadLocalRandom.current().nextInt(100) >= hitChance.get()) {
-            attackTimer.schedule(now, interval());
+        if (oldDelay.get()) {
+            if (attackDelayTicks > 0 && --attackDelayTicks > 0) {
+                return;
+            }
+            if (!canAttack(entity)) {
+                return;
+            }
+            if (ThreadLocalRandom.current().nextInt(100) >= attackChance.get()) {
+                attackDelayTicks = sampleOldDelayTicks();
+                return;
+            }
+            attack(entity);
+            attackDelayTicks = sampleOldDelayTicks();
             return;
         }
 
+        float progress = mc.player.getAttackCooldownProgress(0.5f);
+        if (attemptDelayTicks > 0) {
+            attemptDelayTicks--;
+            return;
+        }
+        if (progress < cooldownGate()) {
+            cooldownExtraPending = true;
+            return;
+        }
+        // Randomized cooldown attack timing is only meaningful on the modern
+        // cooldown path; Old Delay schedules itself from CPS instead.
+        if (cooldownExtraPending) {
+            cooldownExtraPending = false;
+            int extra = randomizeExtraTicks();
+            if (extra > 0) {
+                attemptDelayTicks = extra;
+                return;
+            }
+        }
+        if (!canAttack(entity)) {
+            return;
+        }
+        if (ThreadLocalRandom.current().nextInt(100) >= attackChance.get()) {
+            // The cooldown stays full until a real attack, so space retries out
+            // instead of re-rolling the chance every single tick.
+            attemptDelayTicks = 1 + ThreadLocalRandom.current().nextInt(3);
+            return;
+        }
         attack(entity);
-        attackTimer.schedule(now, interval());
-    }
-
-    @Override
-    public void onDisable() {
-        target = null;
-        appliedYaw = Float.NaN;
-        appliedPitch = Float.NaN;
-        attackTimer.reset();
     }
 
     private boolean canAttack(LivingEntity entity) {
-        if (!isValid(entity) || reachTo(entity) > effectiveReach()) {
+        if (!isValid(entity) || reachTo(entity) > range.get()) {
             return false;
         }
-        if (Criticals.shouldWaitForFall(mc)) {
+        // Click is an explicit hit request; do not hold it back for a crit window.
+        if (trigger.is("Auto") && Criticals.shouldWaitForFall(mc)) {
             return false;
         }
-        if (!profile.is("None") && !hasLineOfSight(entity)) {
+        if (!ignoreWalls.get() && !hasLineOfSight(entity)) {
             return false;
         }
-        if (mode.is("Legit") && !crosshairOn(entity)) {
+        if (viewAngle(entity) > fov.get()) {
             return false;
         }
-        // Grim judges every attack against the look direction it received, so the
-        // ray must be inside the box even in Normal mode with Rotate None.
-        return lookingAt(entity);
+        // Trigger Lock: the player owns the aim, so the hit goes out immediately and
+        // no spoofed rotation is generated for it.
+        if (triggerMode) {
+            return true;
+        }
+        // The server must already see the player facing the target when the hit packet
+        // leaves. Requiring a still rotation here deadlocked the aura on moving
+        // targets: the spoofed look moved every tick, so no hit ever qualified.
+        if (silentAim.get() && SilentAim.active) {
+            float[] angles = targetAngles(entity);
+            if (SilentAim.error(angles[0], angles[1]) > SilentAim.ATTACK_TOLERANCE) {
+                return false;
+            }
+        }
+        // Legit shielding keeps attacking but waits for the player to lower the shield.
+        if (mc.player.isBlocking() && whileShielding.is("Legit")) {
+            return false;
+        }
+        // Aura never rotates the camera: it attacks whatever target its filters
+        // selected. A click is an explicit request and works the same way.
+        return true;
     }
 
-    private void rotateToward(LivingEntity entity) {
-        if (rotate.is("None")) {
-            return;
-        }
-        float currentYaw = mc.player.getYaw();
-        float currentPitch = mc.player.getPitch();
-        float[] angles = RotationUtil.angles(mc.player.getEyePos(), aimPoint(entity));
-        float yawDiff = MathHelper.wrapDegrees(angles[0] - currentYaw);
-        float pitchDiff = angles[1] - currentPitch;
-
-        if (Math.abs(yawDiff) < 0.5f && Math.abs(pitchDiff) < 0.5f) {
-            appliedYaw = currentYaw;
-            appliedPitch = currentPitch;
-            return;
-        }
-
-        // The player's own mouse step since the rotation we applied last tick.
-        float mouseYaw = Float.isNaN(appliedYaw)
-                ? 0.0f : MathHelper.wrapDegrees(currentYaw - appliedYaw);
-        float mousePitch = Float.isNaN(appliedPitch) ? 0.0f : currentPitch - appliedPitch;
-
-        float gcd = RotationUtil.gcd();
-        rotateTicks++;
-        // A constant speed reads as a robot and per-tick randomness reads as a twitch;
-        // a slow wave keeps the turn uneven without shaking the camera.
-        float limit = turnSpeed.get().floatValue()
-                * (0.85f + 0.15f * MathHelper.sin(rotateTicks * 0.09f));
-        float ease = 0.30f + 0.10f * MathHelper.sin(rotateTicks * 0.13f + 1.0f);
-        float yawStep = MathHelper.clamp(yawDiff * ease, -limit, limit);
-        float pitchStep = MathHelper.clamp(pitchDiff * ease, -limit, limit);
-
-        // Aim assist, not takeover: help the hand while it moves toward the target,
-        // add nothing on an axis it is pulling away from.
-        if (mouseYaw != 0.0f && Math.signum(mouseYaw) != Math.signum(yawDiff)) {
-            yawStep = 0.0f;
-        }
-        if (mousePitch != 0.0f && Math.signum(mousePitch) != Math.signum(pitchDiff)) {
-            pitchStep = 0.0f;
-        }
-
-        // Never step past the target: an overshoot is what makes the head bounce.
-        float yaw = currentYaw + RotationUtil.snapStep(
-                Math.copySign(Math.min(Math.abs(yawStep), Math.abs(yawDiff)), yawStep), gcd);
-        float pitch = MathHelper.clamp(currentPitch + RotationUtil.snapStep(
-                Math.copySign(Math.min(Math.abs(pitchStep), Math.abs(pitchDiff)), pitchStep), gcd),
-                -90.0f, 90.0f);
-        mc.player.setYaw(yaw);
-        mc.player.setPitch(pitch);
-        appliedYaw = yaw;
-        appliedPitch = pitch;
+    /** Catlean leaves a small slice of the cooldown unused unless randomized. */
+    private float cooldownGate() {
+        return switch (randomizeDelay.get()) {
+            case "Default" -> 1.0f;
+            case "Vulcan" -> 0.97f;
+            default -> 0.93f;
+        };
     }
 
-    /** Fixed chest point: stable across ticks, and always inside the hitbox. */
-    private Vec3d aimPoint(LivingEntity entity) {
-        Box box = entity.getBoundingBox();
-        return new Vec3d((box.minX + box.maxX) / 2.0, box.minY + (box.maxY - box.minY) * 0.65,
-                (box.minZ + box.maxZ) / 2.0);
+    /**
+     * Approximates Catlean's cooldown-path random delays: Default occasionally
+     * adds a tick, Vulcan uses a 5-tick pattern plus state-dependent extras.
+     */
+    private int randomizeExtraTicks() {
+        if (randomizeDelay.is("Default")) {
+            return tickCounter % 8 == 3 ? 1 : 0;
+        }
+        if (randomizeDelay.is("Vulcan")) {
+            int phase = tickCounter % 5;
+            int extra = 0;
+            if (phase == 1) {
+                extra = 1;
+            } else if (phase == 3) {
+                extra = 2;
+            }
+            if (mc.player.isUsingItem()) {
+                extra++;
+            }
+            if (mc.player.isOnGround() && phase == 4) {
+                extra++;
+            }
+            if (!mc.player.isOnGround() && phase == 2) {
+                extra = 0;
+            }
+            return Math.min(extra, 3);
+        }
+        return 0;
     }
 
-    private boolean lookingAt(LivingEntity entity) {
-        if (Float.isNaN(sentYaw)) {
-            return false;
-        }
-        Vec3d eye = mc.player.getEyePos();
-        Vec3d look = Vec3d.fromPolar(sentPitch, sentYaw);
-        return entity.getBoundingBox()
-                .raycast(eye, eye.add(look.multiply(effectiveReach() + 1.0)))
-                .isPresent();
-    }
+    /**
+     * Catlean old-delay timing: convert both CPS values to ticks, pick a random
+     * interval in that range, then add a 0-3 tick sine jitter and clamp it.
+     */
+    private int sampleOldDelayTicks() {
+        double fastCps = Math.max(1.0, Math.max(minCps.get(), maxCps.get()));
+        double slowCps = Math.max(1.0, Math.min(minCps.get(), maxCps.get()));
+        int shortest = Math.max(1, (int) Math.floor(20.0 / fastCps));
+        int longest = Math.max(shortest, (int) Math.floor(20.0 / slowCps));
 
-    /** 1.8 has no attack cooldown, so CPS sets the pace there; 1.9+ already waits for the weapon. */
-    private long interval() {
-        if (!oldDelay.get()) {
-            return 0L;
-        }
-        return TimerUtil.humanDelay(1000.0 / effectiveCps(), rhythm.get() / 100.0);
+        int delay = shortest + ThreadLocalRandom.current().nextInt(longest - shortest + 1);
+        int jitter = (int) (Math.sin(((System.currentTimeMillis() % 31743L) / 100.0) * Math.PI * 2.0) * 1.5 + 1.5);
+        return MathHelper.clamp(delay + jitter, shortest, longest);
     }
 
     private void attack(LivingEntity entity) {
-        int axe = shieldBreak.get() && profile.is("None") && entity.isBlocking() ? findAxeSlot() : -1;
+        boolean unpress = mc.player.isBlocking() && whileShielding.is("Unpress");
+        if (unpress) {
+            mc.interactionManager.stopUsingItem(mc.player);
+        }
+
+        int axe = shieldBreaker.get() && entity.isBlocking() ? findAxeSlot() : -1;
         if (axe < 0) {
             hit(entity);
+        } else {
+            int previous = mc.player.getInventory().getSelectedSlot();
+            selectSlot(axe);
+            hit(entity);
+            selectSlot(previous);
+        }
+
+        cooldownExtraPending = true;
+    }
+
+    /**
+     * Trigger Lock: the moment the target hitbox is under the crosshair, the aura
+     * stops steering and only attacks — as if FOV were zero. It switches instantly,
+     * with no hold timer: the whole point is that the player keeps their own aim
+     * and the aura does not fight it. Move the crosshair off the target and the
+     * aura takes the aim back.
+     */
+    private void updateTriggerLock() {
+        if (!triggerLock.get() || target == null) {
+            triggerMode = false;
             return;
         }
-        int previous = mc.player.getInventory().getSelectedSlot();
-        selectSlot(axe);
-        hit(entity);
-        selectSlot(previous);
+        boolean onCrosshair = mc.crosshairTarget instanceof EntityHitResult hit
+                && hit.getEntity() == target;
+        triggerMode = onCrosshair || angleTo(target) <= lockAngle.get();
+    }
+
+    /**
+     * Aura never turns the camera; AimAssist owns that. The server-side look is
+     * steered by SilentAim instead, inside the movement packet.
+     */
+    private void updateSilentAim() {
+        if (!silentAim.get() || triggerMode) {
+            SilentAim.clear();
+            return;
+        }
+        float gcd = RotationUtil.gcd();
+        if (target == null) {
+            SilentAim.release(mc.player.getYaw(), mc.player.getPitch(), gcd);
+            return;
+        }
+        float[] angles = targetAngles(target);
+        SilentAim.follow(angles[0], angles[1], mc.player.getYaw(), mc.player.getPitch(), gcd);
+    }
+
+    /**
+     * Aim at the centre of the hitbox, never at the intersection with the current
+     * look. AimUtil would return a point on the player's own ray when the target
+     * is close, so the spoofed look never moved and the hit left with the old
+     * angle вЂ” which is exactly what Vulcan Aim (Y) measures as "diff".
+     */
+    private float[] targetAngles(LivingEntity entity) {
+        return RotationUtil.angles(mc.player.getEyePos(), entity.getBoundingBox().getCenter());
     }
 
     /** Vanilla order is interaction packet, then arm swing. */
     private void hit(LivingEntity entity) {
-        Criticals.onAttack(profile.is("None"));
+        Criticals.onAttack(true);
+        if (diag.get()) {
+            float[] angles = targetAngles(entity);
+            CheatClient.LOGGER.info("[aura] {} dist={} angle={} spoofActive={} spoofErr={} "
+                            + "cam={}/{} spoof={}/{} gcd={} rewritten={} los={} walls={}",
+                    entity.getName().getString(),
+                    String.format(Locale.ROOT, "%.2f", reachTo(entity)),
+                    String.format(Locale.ROOT, "%.0f", angleTo(entity)),
+                    SilentAim.active,
+                    String.format(Locale.ROOT, "%.0f", SilentAim.error(angles[0], angles[1])),
+                    String.format(Locale.ROOT, "%.0f", mc.player.getYaw()),
+                    String.format(Locale.ROOT, "%.0f", mc.player.getPitch()),
+                    String.format(Locale.ROOT, "%.1f", SilentAim.yaw),
+                    String.format(Locale.ROOT, "%.1f", SilentAim.pitch),
+                    String.format(Locale.ROOT, "%.3f", RotationUtil.gcd()),
+                    SilentAim.rewritten,
+                    hasLineOfSight(entity), ignoreWalls.get());
+        }
         mc.interactionManager.attackEntity(mc.player, entity);
         mc.player.swingHand(Hand.MAIN_HAND);
     }
@@ -275,30 +556,9 @@ public class KillAura extends Module {
         mc.player.getInventory().setSelectedSlot(slot);
     }
 
-    private double effectiveReach() {
-        double reach = range.get();
-        if (mode.is("Legit") || !profile.is("None")) {
-            // Grim flags the first hit past 3.0; the margin covers the target moving
-            // between the client's view and the server's tick.
-            reach = Math.min(reach, 2.98);
-        }
-        return reach;
-    }
-
-    private double effectiveCps() {
-        if (profile.is("None")) {
-            return Math.max(1.0, cps.get());
-        }
-        return Math.max(1.0, Math.min(cps.get(), 10.0));
-    }
-
-    private boolean crosshairOn(LivingEntity entity) {
-        return mc.crosshairTarget instanceof EntityHitResult hit && hit.getEntity() == entity;
-    }
-
     private boolean hasLineOfSight(LivingEntity entity) {
         Vec3d eye = mc.player.getEyePos();
-        return mc.world.raycast(new RaycastContext(eye, aimPoint(entity),
+        return mc.world.raycast(new RaycastContext(eye, entity.getBoundingBox().getCenter(),
                 RaycastContext.ShapeType.COLLIDER, RaycastContext.FluidHandling.NONE, mc.player))
                 .getType() == HitResult.Type.MISS;
     }
@@ -312,45 +572,62 @@ public class KillAura extends Module {
         return Math.sqrt(dx * dx + dy * dy + dz * dz);
     }
 
-    /** Holds a target briefly so the aim does not flip between entities. */
+    /** Manual priority: a valid entity under the crosshair wins over sorting. */
     private LivingEntity findTarget() {
-        long now = System.currentTimeMillis();
-        if (fov.get() > 0.0 && target != null && now < lockUntil && target.isAlive()
-                && isValid(target) && reachTo(target) <= effectiveReach()) {
-            return target;
-        }
-        LivingEntity found = pickTarget();
-        if (found != target) {
-            target = found;
-            lockUntil = now + 400L + ThreadLocalRandom.current().nextInt(400);
-        }
-        return found;
-    }
+        double reach = range.get();
+        // FOV applies to the camera, for every target. Silent aim only fixes the
+        // angle the server sees; it must not widen what the player can reach.
+        double view = fov.get();
 
-    private LivingEntity pickTarget() {
-        double reach = effectiveReach();
-        if (fov.get() <= 0.0) {
-            return mc.crosshairTarget instanceof EntityHitResult hit
-                    && hit.getEntity() instanceof LivingEntity living
-                    && isValid(living) && reachTo(living) <= reach ? living : null;
+        if (priorityManual.get() && mc.crosshairTarget instanceof EntityHitResult hit
+                && hit.getEntity() instanceof LivingEntity manual
+                && isValid(manual) && reachTo(manual) <= reach && viewAngle(manual) <= view
+                && (ignoreWalls.get() || hasLineOfSight(manual))) {
+            return manual;
         }
 
         Box area = mc.player.getBoundingBox().expand(reach);
-        List<LivingEntity> candidates = mc.world.getEntitiesByClass(LivingEntity.class, area, this::isValid)
-                .stream()
-                .filter(entity -> reachTo(entity) <= reach)
-                .filter(entity -> angleTo(entity) <= fov.get())
-                .toList();
-        if (candidates.isEmpty()) {
-            return null;
-        }
-
+        List<LivingEntity> all = mc.world.getEntitiesByClass(LivingEntity.class, area, e -> true);
+        List<LivingEntity> candidates = mc.world.getEntitiesByClass(LivingEntity.class, area, this::isValid);
+        lastSeen = all.size() + "->" + candidates.size();
         Comparator<LivingEntity> comparator = switch (sort.index()) {
-            case 1 -> Comparator.comparingDouble(LivingEntity::getHealth);
-            case 2 -> Comparator.comparingDouble(this::angleTo);
-            default -> Comparator.comparingDouble(mc.player::distanceTo);
+            case 1 -> Comparator.comparingDouble(this::reachTo);
+            case 2 -> Comparator.comparingDouble(LivingEntity::getHealth);
+            default -> Comparator.comparingDouble(this::angleTo);
         };
-        return candidates.stream().min(comparator).orElse(null);
+
+        LivingEntity best = null;
+        int inReach = 0;
+        double bestAngle = 999.0;
+        for (LivingEntity candidate : candidates) {
+            if (reachTo(candidate) > reach) {
+                continue;
+            }
+            inReach++;
+            double candidateAngle = angleTo(candidate);
+            if (candidateAngle < bestAngle) {
+                bestAngle = candidateAngle;
+            }
+            // The current target is held by the spoofed look, a new one must be
+            // reachable by the camera; otherwise a silent aura drops its target.
+            double effective = viewAngle(candidate);
+            if (effective > view) {
+                continue;
+            }
+            if (!ignoreWalls.get() && !hasLineOfSight(candidate)) {
+                continue;
+            }
+            if (best == null || comparator.compare(candidate, best) < 0) {
+                best = candidate;
+            }
+        }
+        lastScan = inReach + "/" + String.format(Locale.ROOT, "%.0f", bestAngle);
+        return best;
+    }
+
+    /** Camera angle to the target; FOV is a camera rule and stays one. */
+    private double viewAngle(LivingEntity entity) {
+        return angleTo(entity);
     }
 
     private double angleTo(LivingEntity entity) {
@@ -360,12 +637,96 @@ public class KillAura extends Module {
     }
 
     private boolean isValid(LivingEntity entity) {
-        if (entity == mc.player || entity instanceof ArmorStandEntity || !entity.isAlive()) {
+        if (entity == mc.player || entity instanceof ArmorStandEntity
+                || !entity.isAlive() || entity.isRemoved() || entity.isSpectator()) {
             return false;
         }
-        if (entity instanceof PlayerEntity player) {
-            return players.get() && !Friends.contains(player.getName().getString());
+        if (ignoreInvisible.get() && entity.isInvisible()) {
+            return false;
         }
-        return mobs.get() && entity instanceof MobEntity;
+        if (ignoreNamed.get() && entity.hasCustomName()) {
+            return false;
+        }
+        if (ignoreTeam.get() && entity.isTeammate(mc.player)) {
+            return false;
+        }
+
+        if (entity instanceof PlayerEntity player) {
+            if (!players.get() || player.isSpectator()
+                    || Friends.contains(player.getName().getString())) {
+                return false;
+            }
+            // Absent from the player list means vanished staff: the server rejects
+            // those hits and logs them, which is exactly how the ban happens.
+            if (ignoreVanished.get() && vanished(player)) {
+                return false;
+            }
+            if (ignoreCreative.get() && player.isCreative()) {
+                return false;
+            }
+            if (ignoreNaked.get() && isNaked(player)) {
+                return false;
+            }
+            return !antibot.get() || !isBot(player);
+        }
+        if (entity instanceof MerchantEntity) {
+            return villagers.get();
+        }
+        if (entity instanceof AnimalEntity) {
+            return animals.get();
+        }
+        if (entity instanceof Monster) {
+            if (!hostiles.get()) {
+                return false;
+            }
+            if (onlyAngryHostiles.get() && entity instanceof Angerable angry
+                    && !angry.hasAngerTime() && !targetsPlayer(entity)) {
+                return false;
+            }
+            return true;
+        }
+        if (entity instanceof MobEntity) {
+            return mobs.get();
+        }
+        return false;
+    }
+
+    private boolean targetsPlayer(LivingEntity entity) {
+        return entity instanceof MobEntity mob && mob.getTarget() == mc.player;
+    }
+
+    private boolean isNaked(PlayerEntity player) {
+        for (EquipmentSlot slot : ARMOR_SLOTS) {
+            if (!player.getEquippedStack(slot).isEmpty()) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Vanish hides staff from the tab list while their entity stays in the world.
+     * A hit on such an entity is refused server side and logged as cheat use.
+     */
+    private boolean vanished(PlayerEntity player) {
+        return mc.getNetworkHandler() != null
+                && mc.getNetworkHandler().getPlayerListEntry(player.getUuid()) == null;
+    }
+
+    /**
+     * Catlean's Antibot default. NPCs spawned by plugins are usually UUID v2 or
+     * missing from the tab list; a couple of name patterns cover the rest.
+     */
+    private boolean isBot(PlayerEntity player) {
+        if (player.getUuid().version() == 2) {
+            return true;
+        }
+        String name = player.getName().getString().toLowerCase(Locale.ROOT);
+        if (name.startsWith("bot_") || name.startsWith("bot-")
+                || name.startsWith("[npc]") || name.contains("npc")) {
+            return true;
+        }
+        return mc.getNetworkHandler() != null
+                && mc.getNetworkHandler().getPlayerListEntry(player.getUuid()) == null;
     }
 }

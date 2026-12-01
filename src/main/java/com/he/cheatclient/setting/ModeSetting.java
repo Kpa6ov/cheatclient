@@ -6,7 +6,7 @@ import com.google.gson.JsonPrimitive;
 import java.util.Arrays;
 
 public class ModeSetting extends Setting<String> {
-    private final String[] modes;
+    private String[] modes;
 
     public ModeSetting(String name, String defaultValue, String... modes) {
         super(name, defaultValue);
@@ -15,6 +15,17 @@ public class ModeSetting extends Setting<String> {
 
     public String[] modes() {
         return modes;
+    }
+
+    /** Replaces the list for dynamic settings such as the profile selector. */
+    public void setModes(String... newModes) {
+        if (newModes == null || newModes.length == 0) {
+            return;
+        }
+        modes = newModes;
+        if (Arrays.asList(modes).indexOf(value) < 0) {
+            value = modes[0];
+        }
     }
 
     public int index() {
@@ -26,6 +37,9 @@ public class ModeSetting extends Setting<String> {
     }
 
     public void cycle() {
+        if (modes.length == 0) {
+            return;
+        }
         value = modes[(index() + 1) % modes.length];
     }
 

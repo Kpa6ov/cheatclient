@@ -12,7 +12,8 @@ public class KeybindSetting extends Setting<Integer> {
     }
 
     public boolean isBound() {
-        return value != GLFW.GLFW_KEY_UNKNOWN;
+        // GLFW_KEY_UNKNOWN is -1; 0 is not a valid keyboard key either.
+        return value > 0;
     }
 
     @Override

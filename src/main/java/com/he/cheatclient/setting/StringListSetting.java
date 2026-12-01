@@ -7,8 +7,20 @@ import java.util.ArrayList;
 import java.util.List;
 
 public class StringListSetting extends Setting<List<String>> {
+    private boolean editable = true;
+
     public StringListSetting(String name, List<String> defaultValues) {
         super(name, List.copyOf(defaultValues));
+    }
+
+    /** False for lists that have their own validated editor, such as Multiacc names. */
+    public StringListSetting editable(boolean value) {
+        editable = value;
+        return this;
+    }
+
+    public boolean editable() {
+        return editable;
     }
 
     @Override

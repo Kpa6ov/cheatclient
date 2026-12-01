@@ -2,6 +2,7 @@ package com.he.cheatclient.mixin;
 
 import com.he.cheatclient.CheatClient;
 import com.he.cheatclient.module.combat.AutoClicker;
+import com.he.cheatclient.module.combat.KillAura;
 import com.he.cheatclient.multi.MultiSessionManager;
 import com.he.cheatclient.util.StallLogger;
 import net.minecraft.client.MinecraftClient;
@@ -43,6 +44,12 @@ public class MinecraftClientMixin {
     @Inject(method = "doAttack", at = @At("HEAD"), cancellable = true)
     private void cheatclient$doAttack(CallbackInfoReturnable<Boolean> info) {
         if (CheatClient.MODULES == null) {
+            return;
+        }
+        KillAura killAura = CheatClient.MODULES.get(KillAura.class);
+        if (killAura != null && killAura.isEnabled() && killAura.ownsClick()) {
+            killAura.onClick();
+            info.setReturnValue(false);
             return;
         }
         AutoClicker autoClicker = CheatClient.MODULES.get(AutoClicker.class);

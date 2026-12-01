@@ -13,7 +13,6 @@ import net.minecraft.client.network.AbstractClientPlayerEntity;
 import net.minecraft.client.render.DrawStyle;
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.math.Box;
-import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.debug.gizmo.GizmoDrawing;
 
@@ -88,7 +87,7 @@ public class PlayerESP extends Module {
         }
         float delta = mc.getRenderTickCounter().getTickProgress(false);
 
-        try (GizmoDrawing.CollectorScope scope = mc.newGizmoScope()) {
+        try (GizmoDrawing.CollectorScope scope = context.worldRenderer().startDrawingGizmos()) {
             for (AbstractClientPlayerEntity player : mc.world.getPlayers()) {
                 if (player == mc.player) {
                     continue;
@@ -103,7 +102,7 @@ public class PlayerESP extends Module {
 
                 Vec3d lerped = player.getLerpedPos(delta);
                 Box worldBox = player.getBoundingBox().offset(lerped.subtract(player.getEntityPos()));
-                int color = colorFor(player, playerDistance);
+                int color = colorFor(player);
                 int fill = (color & 0x00FFFFFF) | 0x40000000;
                 DrawStyle style = box.get() && outline.get()
                         ? DrawStyle.filledAndStroked(fill, 2.0f, color)
@@ -136,13 +135,13 @@ public class PlayerESP extends Module {
                     worldBox.maxY + 0.35,
                     (worldBox.minZ + worldBox.maxZ) / 2.0));
             if (point != null) {
-                drawPanel(context, player, point[0], point[1], playerDistance);
+                drawPanel(context, player, point[0], point[1]);
             }
         }
     }
 
     private void drawPanel(DrawContext context, AbstractClientPlayerEntity player,
-                           float screenX, float screenY, double playerDistance) {
+                           float screenX, float screenY) {
         List<ItemStack> items = new ArrayList<>();
         if (!player.getMainHandStack().isEmpty()) {
             items.add(player.getMainHandStack());
@@ -172,7 +171,7 @@ public class PlayerESP extends Module {
 
         int left = Math.round(screenX - width / 2.0f);
         int top = Math.round(screenY - height);
-        int color = colorFor(player, playerDistance);
+        int color = colorFor(player);
 
         context.fill(left, top, left + width, top + height, 0xC0000000);
         context.fill(left, top, left + width, top + 1, color);
@@ -189,7 +188,7 @@ public class PlayerESP extends Module {
         }
     }
 
-    private int colorFor(AbstractClientPlayerEntity player, double distance) {
+    private int colorFor(AbstractClientPlayerEntity player) {
         if (Friends.contains(player.getName().getString())) {
             return friendColor.get();
         }
@@ -198,12 +197,21 @@ public class PlayerESP extends Module {
             return 0xFF000000 | (java.awt.Color.HSBtoRGB(hue, 1.0f, 1.0f) & 0xFFFFFF);
         }
         if (rangeTint.get()) {
-            float near = (float) MathHelper.clamp(1.0 - distance / strikeRange.get(), 0.0, 1.0);
-            int red = (int) (255 * (1.0f - near));
-            int green = (int) (255 * near);
-            return 0xFF000000 | (red << 16) | (green << 8);
+            // Hard switch on the real hitbox reach: green means the next click lands,
+            // red means it does not. A red-to-green gradient reads as "maybe".
+            return reachTo(player) <= strikeRange.get() ? 0xFF3DFF6E : 0xFFFF3B30;
         }
         return enemyColor.get();
+    }
+
+    /** Eye-to-hitbox distance, the same measure the server uses to accept a hit. */
+    private double reachTo(AbstractClientPlayerEntity player) {
+        Box box = player.getBoundingBox();
+        Vec3d eye = mc.player.getEyePos();
+        double dx = Math.max(box.minX - eye.x, Math.max(0.0, eye.x - box.maxX));
+        double dy = Math.max(box.minY - eye.y, Math.max(0.0, eye.y - box.maxY));
+        double dz = Math.max(box.minZ - eye.z, Math.max(0.0, eye.z - box.maxZ));
+        return Math.sqrt(dx * dx + dy * dy + dz * dz);
     }
 
     /** "sharpness 5, fire_aspect 2" becomes "SP V FA II". */

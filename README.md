@@ -39,6 +39,20 @@ gradlew runClient
 - Left drag a slider or colour channel: set the value
 - Left click a mode row: next preset, right click: previous
 - Left click a bind row: press a key to assign
+- `]` / `[`: next / previous config profile (rebindable in the Profiles module)
+
+## Config profiles
+
+`-cfg` commands are handled locally and never reach the server:
+
+- `-cfg save <name>` snapshots every module and setting into `config/cheatclient/profiles/<name>.json`
+- `-cfg load <name>` restores that snapshot; `-cfg next` / `-cfg prev` cycle through profiles
+- `-cfg bind <server> <profile>` auto-loads a profile when joining that address (`-cfg unbind`, `-cfg bindings`)
+- `-cfg list`, `-cfg delete <name>`, `-cfg auto on|off`, `-cfg status`
+
+The same controls are in the Profiles module: the Profile mode row selects a profile,
+Next/Previous switch it by key, and AutoLoad uses the server bindings. Profile files
+contain only module state, so friends, theme and panel positions stay global.
 
 ## Features
 
@@ -48,13 +62,13 @@ gradlew runClient
 - Movement: Sprint, Fly, Speed, NoFall, Step, Jesus, Spider.
 - Render: PlayerESP, ChestESP, StorageESP, Tracers, Freecam, Fullbright, HUD.
 - World: Scaffold, AutoTool, Nuker, FastPlace, Timer, XRay.
-- Misc: AntiAFK, AutoRespawn, ChatSpammer, NameProtect, PacketLogger.
+- Misc: AntiAFK, AutoRespawn, ChatSpammer, NameProtect, PacketLogger, Profiles.
 
 ## Module reference
 
 | Module | Category | What it does | Key settings |
 | --- | --- | --- | --- |
-| KillAura | Combat | Rotates to and attacks nearby entities | Range, CPS, Rotation, Sort, Swing, Players/Mobs |
+| KillAura | Combat | Rotates to and attacks nearby entities | Range, Trigger (Auto/Click), Profile, Rotate, Smoothness, CPS, Reaction, Sort |
 | AutoClicker | Combat | Attacks the crosshair target at a set rate | CPSMin, CPSMax, Hold/Click |
 | Reach | Combat | Raises block and entity interaction range | BlockReach, EntityReach |
 | Criticals | Combat | Pre-attack position spoof or legit jump | Packet/Legit, Cooldown |
@@ -84,6 +98,7 @@ gradlew runClient
 | ChatSpammer | Misc | Sends configured messages | Messages (config file), Delay, Random |
 | NameProtect | Misc | Replaces your name in entity labels | Name |
 | PacketLogger | Misc | Logs packets to config/cheatclient-packets.log | Direction, ToChat |
+| Profiles | Misc | Named module snapshots with per-server auto-load | Profile, Next, Previous, AutoLoad, Announce |
 
 ## Implementation notes
 
@@ -91,7 +106,9 @@ gradlew runClient
   registry. `EventBus` carries `PacketEvent`; Fabric callbacks carry tick, frame and
   world-render events.
 - Config lives at `config/cheatclient.json` and stores enable state, every setting,
-  and ClickGUI panel positions. List settings are edited in that file.
+  ClickGUI panel positions, server bindings and the active profile label. Named
+  snapshots live in `config/cheatclient/profiles/<name>.json`. List settings are
+  edited in those files.
 - Keybinds are per-module, stored as the `Bind` setting. RightShift is reserved
   for the GUI.
 - Rotations are real (the player yaw and pitch are driven), so aim follows the target.

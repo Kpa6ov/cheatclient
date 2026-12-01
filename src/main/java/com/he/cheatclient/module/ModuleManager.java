@@ -3,6 +3,7 @@ package com.he.cheatclient.module;
 import com.he.cheatclient.CheatClient;
 import com.he.cheatclient.event.PacketEvent;
 import com.he.cheatclient.gui.ClickGuiScreen;
+import com.he.cheatclient.gui.ClientChatScreen;
 import com.he.cheatclient.gui.MultiaccChatScreen;
 import com.he.cheatclient.gui.MultiaccScreen;
 import com.he.cheatclient.module.combat.AimAssist;
@@ -13,12 +14,32 @@ import com.he.cheatclient.module.combat.KillAura;
 import com.he.cheatclient.module.combat.MaceKiller;
 import com.he.cheatclient.module.combat.Reach;
 import com.he.cheatclient.module.combat.Velocity;
+import com.he.cheatclient.module.extras.AntiSpam;
+import com.he.cheatclient.module.extras.AutoArmor;
+import com.he.cheatclient.module.extras.AutoLog;
+import com.he.cheatclient.module.extras.AutoReconnect;
+import com.he.cheatclient.module.extras.AutoTotem;
+import com.he.cheatclient.module.extras.ChatFilter;
+import com.he.cheatclient.module.extras.ChatPrefix;
+import com.he.cheatclient.module.extras.ChatTimestamp;
+import com.he.cheatclient.module.extras.ClientChat;
+import com.he.cheatclient.module.render.NoBlind;
+import com.he.cheatclient.module.render.NoWeather;
+import com.he.cheatclient.module.extras.DeathCoords;
+import com.he.cheatclient.module.extras.HitMarker;
+import com.he.cheatclient.module.extras.InventoryMove;
+import com.he.cheatclient.module.extras.MiddleClickPearl;
+import com.he.cheatclient.module.extras.Nametags;
+import com.he.cheatclient.module.extras.NoHurtCam;
+import com.he.cheatclient.module.extras.NoSlow;
+import com.he.cheatclient.module.extras.TargetHUD;
 import com.he.cheatclient.module.misc.AntiAFK;
 import com.he.cheatclient.module.misc.AutoRespawn;
 import com.he.cheatclient.module.misc.ChatSpammer;
 import com.he.cheatclient.module.misc.Multiacc;
 import com.he.cheatclient.module.misc.NameProtect;
 import com.he.cheatclient.module.misc.PacketLogger;
+import com.he.cheatclient.module.misc.Profiles;
 import com.he.cheatclient.module.movement.Fly;
 import com.he.cheatclient.module.movement.Jesus;
 import com.he.cheatclient.module.movement.NoFall;
@@ -90,6 +111,27 @@ public final class ModuleManager {
         register(new NameProtect(), ModuleTag.VISION);
         register(new PacketLogger(), ModuleTag.UTILITY);
         register(new Multiacc(), ModuleTag.UTILITY);
+        register(new Profiles(), ModuleTag.UTILITY);
+
+        register(new AutoTotem(), ModuleTag.UTILITY);
+        register(new AutoArmor(), ModuleTag.DEFENSE);
+        register(new AutoLog(), ModuleTag.DEFENSE);
+        register(new NoSlow(), ModuleTag.MOVEMENT);
+        register(new MiddleClickPearl(), ModuleTag.UTILITY);
+        register(new TargetHUD(), ModuleTag.VISION);
+        register(new Nametags(), ModuleTag.VISION);
+        register(new NoHurtCam(), ModuleTag.VISION);
+        register(new HitMarker(), ModuleTag.VISION);
+        register(new AutoReconnect(), ModuleTag.UTILITY);
+        register(new InventoryMove(), ModuleTag.MOVEMENT);
+        register(new ChatFilter(), ModuleTag.UTILITY);
+        register(new ChatTimestamp(), ModuleTag.UTILITY);
+        register(new AntiSpam(), ModuleTag.UTILITY);
+        register(new ChatPrefix(), ModuleTag.UTILITY);
+        register(new DeathCoords(), ModuleTag.UTILITY);
+        register(new ClientChat(), ModuleTag.UTILITY);
+        register(new NoBlind(), ModuleTag.VISION);
+        register(new NoWeather(), ModuleTag.VISION);
 
         CheatClient.EVENTS.subscribe(PacketEvent.class, this::onPacket);
     }
@@ -162,7 +204,9 @@ public final class ModuleManager {
     }
 
     public void onKey(int key, int action, int modifiers) {
-        if (action != GLFW.GLFW_PRESS) {
+        // Media keys (volume knobs, mute buttons) arrive as GLFW_KEY_UNKNOWN (-1).
+        // They must never match an unbound module, otherwise every module toggles.
+        if (action != GLFW.GLFW_PRESS || key <= 0) {
             return;
         }
         MinecraftClient client = MinecraftClient.getInstance();
@@ -178,6 +222,10 @@ public final class ModuleManager {
             return;
         }
 
+        if (client.currentScreen == null && Profiles.handleKey(key)) {
+            return;
+        }
+
         Multiacc multiacc = get(Multiacc.class);
         if (multiacc != null && multiacc.isEnabled() && client.currentScreen == null
                 && (modifiers & GLFW.GLFW_MOD_ALT) != 0
@@ -189,7 +237,7 @@ public final class ModuleManager {
             }
             return;
         }
-        if (multiacc != null && multiacc.menuKey.get() == key) {
+        if (multiacc != null && multiacc.menuKey.isBound() && multiacc.menuKey.get() == key) {
             if (client.currentScreen instanceof MultiaccScreen screen) {
                 screen.close();
                 return;
@@ -199,7 +247,7 @@ public final class ModuleManager {
                 return;
             }
         }
-        if (multiacc != null && multiacc.chatKey.get() == key) {
+        if (multiacc != null && multiacc.chatKey.isBound() && multiacc.chatKey.get() == key) {
             if (client.currentScreen instanceof MultiaccChatScreen) {
                 client.setScreen(null);
                 return;
@@ -214,8 +262,15 @@ public final class ModuleManager {
             return;
         }
 
+        ClientChat clientChat = get(ClientChat.class);
+        if (clientChat != null && clientChat.isEnabled() && clientChat.openKey.isBound()
+                && clientChat.openKey.get() == key) {
+            client.setScreen(new ClientChatScreen());
+            return;
+        }
+
         for (Module module : modules) {
-            if (module.bind.get() == key) {
+            if (module.bind.isBound() && module.bind.get() == key) {
                 module.toggle();
             }
         }
