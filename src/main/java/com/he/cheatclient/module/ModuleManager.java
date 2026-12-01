@@ -23,6 +23,7 @@ import com.he.cheatclient.module.extras.ChatFilter;
 import com.he.cheatclient.module.extras.ChatPrefix;
 import com.he.cheatclient.module.extras.ChatTimestamp;
 import com.he.cheatclient.module.extras.ClientChat;
+import com.he.cheatclient.module.misc.AutoUpdate;
 import com.he.cheatclient.module.render.NoBlind;
 import com.he.cheatclient.module.render.NoWeather;
 import com.he.cheatclient.module.extras.DeathCoords;
@@ -123,6 +124,7 @@ public final class ModuleManager {
         register(new NoHurtCam(), ModuleTag.VISION);
         register(new HitMarker(), ModuleTag.VISION);
         register(new AutoReconnect(), ModuleTag.UTILITY);
+        register(new AutoUpdate(), ModuleTag.UTILITY);
         register(new InventoryMove(), ModuleTag.MOVEMENT);
         register(new ChatFilter(), ModuleTag.UTILITY);
         register(new ChatTimestamp(), ModuleTag.UTILITY);

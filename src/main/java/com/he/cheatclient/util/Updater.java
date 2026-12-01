@@ -1,0 +1,193 @@
+package com.he.cheatclient.util;
+
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import com.he.cheatclient.CheatClient;
+import net.fabricmc.loader.api.FabricLoader;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.security.MessageDigest;
+import java.time.Duration;
+import java.util.HexFormat;
+import java.util.function.Consumer;
+
+/**
+ * Self-update: reads a small manifest, downloads the matching jar and swaps it on
+ * exit. The jar cannot be replaced while the game runs, so a one-shot script waits
+ * for this process to disappear and then moves the file into place.
+ */
+public final class Updater {
+    /** Public manifest; must be reachable without a token. */
+    public static final String DEFAULT_MANIFEST =
+            "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/latest.json";
+
+    private static final HttpClient HTTP = HttpClient.newBuilder()
+            .connectTimeout(Duration.ofSeconds(10))
+            .followRedirects(HttpClient.Redirect.NORMAL)
+            .build();
+
+    private static volatile String latestVersion = "";
+    private static volatile String latestUrl = "";
+    private static volatile String latestSha = "";
+    private static volatile Path staged;
+    private static volatile boolean running;
+
+    private Updater() {
+    }
+
+    public static String currentVersion() {
+        return FabricLoader.getInstance().getModContainer(CheatClient.MOD_ID)
+                .map(container -> container.getMetadata().getVersion().getFriendlyString())
+                .orElse("0.0.0");
+    }
+
+    public static String latestVersion() {
+        return latestVersion;
+    }
+
+    public static boolean staged() {
+        return staged != null && Files.exists(staged);
+    }
+
+    /** Fetches the manifest off the render thread; reports through the callback. */
+    public static void check(String manifestUrl, Consumer<String> report) {
+        if (running) {
+            return;
+        }
+        running = true;
+        Thread thread = new Thread(() -> {
+            try {
+                String body = get(manifestUrl);
+                JsonObject root = JsonParser.parseString(body).getAsJsonObject();
+                String version = root.has("version") ? root.get("version").getAsString() : "";
+                String url = root.has("url") ? root.get("url").getAsString() : "";
+                String sha = root.has("sha256") ? root.get("sha256").getAsString() : "";
+                if (version.isEmpty() || url.isEmpty()) {
+                    report.accept("Автообновление: манифест пустой");
+                    return;
+                }
+                latestVersion = version;
+                latestUrl = url;
+                latestSha = sha;
+                if (!isNewer(version, currentVersion())) {
+                    report.accept("Обновлений нет: " + currentVersion());
+                    return;
+                }
+                report.accept("Доступно обновление " + version
+                        + " (сейчас " + currentVersion() + "). Введи -update install");
+            } catch (Exception exception) {
+                CheatClient.LOGGER.warn("Update check failed", exception);
+                report.accept("Не удалось проверить обновление: " + exception.getMessage());
+            } finally {
+                running = false;
+            }
+        }, "cheatclient-update-check");
+        thread.setDaemon(true);
+        thread.start();
+    }
+
+    /** Downloads and verifies the new jar; returns a human-readable result. */
+    public static String download() {
+        if (latestUrl.isEmpty()) {
+            return "Сначала -update";
+        }
+        try {
+            Path dir = FabricLoader.getInstance().getGameDir().resolve("mods").resolve(".cheatclient");
+            Files.createDirectories(dir);
+            Path target = dir.resolve("cheatclient-" + latestVersion + ".jar");
+            byte[] data = HTTP.send(HttpRequest.newBuilder(URI.create(latestUrl))
+                            .timeout(Duration.ofSeconds(60)).build(),
+                    HttpResponse.BodyHandlers.ofByteArray()).body();
+            if (data.length < 1024) {
+                return "Скачался пустой файл";
+            }
+            if (!latestSha.isEmpty()) {
+                String hash = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(data));
+                if (!hash.equalsIgnoreCase(latestSha)) {
+                    return "Хеш не совпал — скачивание отменено";
+                }
+            }
+            if (data[0] != 'P' || data[1] != 'K') {
+                return "Файл не похож на jar";
+            }
+            Files.write(target, data);
+            staged = target;
+            return "Скачано " + latestVersion + ", установится после выхода из игры";
+        } catch (Exception exception) {
+            CheatClient.LOGGER.warn("Update download failed", exception);
+            return "Ошибка скачивания: " + exception.getMessage();
+        }
+    }
+
+    /**
+     * Writes and starts a script that waits for this process to end, then replaces
+     * the mod jar. Called on shutdown.
+     */
+    public static void applyOnExit() {
+        Path stagedJar = staged;
+        if (stagedJar == null || !Files.exists(stagedJar)) {
+            return;
+        }
+        Path installed = installedJar();
+        if (installed == null) {
+            return;
+        }
+        try {
+            Path script = stagedJar.getParent().resolve("swap.cmd");
+            long pid = ProcessHandle.current().pid();
+            String text = String.join("\r\n",
+                    "@echo off",
+                    ":wait",
+                    "timeout /t 1 /nobreak >nul",
+                    "tasklist /FI \"PID eq " + pid + "\" | find \"" + pid + "\" >nul && goto wait",
+                    "move /Y \"" + stagedJar + "\" \"" + installed + "\"",
+                    "del \"%~f0\"");
+            Files.writeString(script, text);
+            new ProcessBuilder("cmd", "/c", "start", "/min", script.toString())
+                    .directory(script.getParent().toFile())
+                    .start();
+        } catch (IOException exception) {
+            CheatClient.LOGGER.warn("Update swap failed", exception);
+        }
+    }
+
+    private static Path installedJar() {
+        return FabricLoader.getInstance().getModContainer(CheatClient.MOD_ID)
+                .flatMap(container -> container.getOrigin().getPaths().stream().findFirst())
+                .orElse(null);
+    }
+
+    private static String get(String url) throws IOException, InterruptedException {
+        HttpResponse<String> response = HTTP.send(HttpRequest.newBuilder(URI.create(url))
+                .timeout(Duration.ofSeconds(15))
+                .header("User-Agent", "cheatclient-updater")
+                .build(), HttpResponse.BodyHandlers.ofString());
+        if (response.statusCode() != 200) {
+            throw new IOException("HTTP " + response.statusCode());
+        }
+        return response.body();
+    }
+
+    /** Numeric semver compare; "1.0.10" is newer than "1.0.9". */
+    static boolean isNewer(String candidate, String current) {
+        String[] a = candidate.replaceAll("[^0-9.]", "").split("\\.");
+        String[] b = current.replaceAll("[^0-9.]", "").split("\\.");
+        int length = Math.max(a.length, b.length);
+        for (int i = 0; i < length; i++) {
+            int left = i < a.length && !a[i].isEmpty() ? Integer.parseInt(a[i]) : 0;
+            int right = i < b.length && !b[i].isEmpty() ? Integer.parseInt(b[i]) : 0;
+            if (left != right) {
+                return left > right;
+            }
+        }
+        return false;
+    }
+}

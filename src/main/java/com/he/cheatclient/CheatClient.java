@@ -49,8 +49,18 @@ public class CheatClient implements ClientModInitializer {
         ClientTickEvents.START_CLIENT_TICK.register(client -> MODULES.onTickStart());
         WorldRenderEvents.AFTER_ENTITIES.register(MODULES::onRender);
         HudRenderCallback.EVENT.register((context, tickCounter) -> HudRenderer.render(context));
-        ClientLifecycleEvents.CLIENT_STOPPING.register(client -> CONFIG.save());
+        ClientLifecycleEvents.CLIENT_STOPPING.register(client -> {
+            CONFIG.save();
+            // A downloaded build replaces the jar only after this process is gone.
+            com.he.cheatclient.util.Updater.applyOnExit();
+        });
         com.he.cheatclient.gui.AutoReconnectButton.register();
+
+        com.he.cheatclient.module.misc.AutoUpdate update =
+                MODULES.get(com.he.cheatclient.module.misc.AutoUpdate.class);
+        if (update != null && update.isEnabled()) {
+            update.onClientStarted();
+        }
 
         LOGGER.info("{} loaded with {} modules", MOD_ID, MODULES.all().size());
     }

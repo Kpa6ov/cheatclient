@@ -69,10 +69,43 @@ public final class ChatCommands {
             case "-friend", "-f" -> friends(parts);
             case "-acc", "-multi", "-account" -> accounts(parts);
             case "-cfg", "-config", "-profile" -> configs(parts);
+            case "-update", "-up" -> updates(parts);
             case "-help" -> reply(HELP);
             default -> reply("Unknown command. Try -help");
         }
         return false;
+    }
+
+    private static void updates(String[] parts) {
+        String action = parts.length > 1 ? parts[1].toLowerCase(Locale.ROOT) : "";
+        switch (action) {
+            case "install" -> {
+                String result = com.he.cheatclient.util.Updater.download();
+                reply(result);
+                if (com.he.cheatclient.util.Updater.staged()) {
+                    com.he.cheatclient.module.misc.AutoUpdate module =
+                            CheatClient.MODULES == null ? null
+                                    : CheatClient.MODULES.get(com.he.cheatclient.module.misc.AutoUpdate.class);
+                    if (module != null && module.autoInstall()) {
+                        com.he.cheatclient.util.Updater.applyOnExit();
+                        reply("Установка запущена: файл сменится после закрытия игры");
+                    }
+                }
+            }
+            default -> {
+                reply("Версия: " + com.he.cheatclient.util.Updater.currentVersion()
+                        + " · проверяю обновление...");
+                com.he.cheatclient.module.misc.AutoUpdate module =
+                        CheatClient.MODULES == null ? null
+                                : CheatClient.MODULES.get(com.he.cheatclient.module.misc.AutoUpdate.class);
+                if (module != null) {
+                    module.checkNow();
+                } else {
+                    com.he.cheatclient.util.Updater.check(
+                            com.he.cheatclient.util.Updater.DEFAULT_MANIFEST, ChatCommands::reply);
+                }
+            }
+        }
     }
 
     private static void accounts(String[] parts) {
