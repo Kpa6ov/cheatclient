@@ -1,7 +1,7 @@
-﻿{
-    "version":  "1.0.1",
-    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.1.jar",
-    "sha256":  "cb1109f20381b3ca0c479fe905c457d41cf3ee90de28ae8f37a298d6a156691b",
-    "notes":  "AutoUpdate: манифест, скачивание, подмена jar при выходе",
-    "built":  "2026-12-02 02:47"
+{
+    "version":  "1.0.2",
+    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.2.jar",
+    "sha256":  "eed5d0c01af2a0d42839ade7bc929344b04f570896805f5bee20d527ac7792fa",
+    "notes":  "Updater: терпит BOM в манифесте; манифест пишется без BOM",
+    "built":  "2026-12-02 02:55"
 }
