@@ -1,10 +1,11 @@
 {
-    "version":  "1.0.10",
-    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.10.jar",
-    "sha256":  "4bc9b970bca11c7d4ea35caaa09d15ba2de58566e9a103015fc771ac90cd0365",
+    "version":  "1.0.11",
+    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.11.jar",
+    "sha256":  "a432bd55e5fd9e1b5517537a7ab1231a0e2a003032170130b1a51985f527ceba",
     "notes":  "",
     "changes":  [
-                    "HudStats: насыщение иконкой еды и золотым числом рядом с бронёй"
+                    "Насыщение золотыми сегментами прямо на ванильной полоске голода",
+                    "Переключатель Saturation Bar в HudStats"
                 ],
-    "built":  "2026-12-02 14:56"
+    "built":  "2026-12-02 15:09"
 }
