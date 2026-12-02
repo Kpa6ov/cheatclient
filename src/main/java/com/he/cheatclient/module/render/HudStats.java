@@ -1,5 +1,6 @@
 package com.he.cheatclient.module.render;
 
+import com.he.cheatclient.gui.HudStyle;
 import com.he.cheatclient.gui.Theme;
 import com.he.cheatclient.gui.UiFont;
 import com.he.cheatclient.setting.BoolSetting;
@@ -7,20 +8,36 @@ import com.he.cheatclient.setting.NumberSetting;
 import com.he.cheatclient.setting.StringListSetting;
 import com.he.cheatclient.setting.TextSetting;
 import net.minecraft.client.gui.DrawContext;
+import net.minecraft.entity.EquipmentSlot;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
 import net.minecraft.registry.Registries;
+import net.minecraft.util.Identifier;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
 /**
- * Armor, saturation and any items you want counted. The watched list is editable in
- * the ClickGUI: add wind charges, totems, snowballs — or drop a line to stop counting.
+ * Armor, saturation and any items you want counted, on one shared HUD pill. The
+ * watched list is editable in the ClickGUI: add wind charges, totems, snowballs —
+ * or drop a line to stop counting.
  */
 public class HudStats extends com.he.cheatclient.module.Module {
     private static HudStats INSTANCE;
+
+    /** Vanilla item sprites are 16x16, so a HudStyle.HEIGHT row cannot hold them. */
+    private static final int ICON = 16;
+    /** HudStyle.HEIGHT plus 8 px for the taller 16x16 sprites: 20 px tall pill. */
+    private static final int PANEL_HEIGHT = HudStyle.HEIGHT + 8;
+    /** An icon and its number are one unit; the number sits right next to the sprite. */
+    private static final int TEXT_GAP = 1;
+    /** Gap between two content units: armor, saturation, then every watched item. */
+    private static final int GAP = 2;
+    private static final int SATURATION_COLOR = 0xFFFFC24A;
+    private static final EquipmentSlot[] ARMOR_SLOTS = {
+            EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET
+    };
 
     private final BoolSetting armor = add(new BoolSetting("Armor", true));
     private final BoolSetting saturationBar = add(new BoolSetting("Saturation Bar", true));
@@ -31,8 +48,12 @@ public class HudStats extends com.he.cheatclient.module.Module {
             "minecraft:ender_pearl", "minecraft:golden_apple", "minecraft:potion",
             "minecraft:wind_charge")));
     private final TextSetting addItem = add(new TextSetting("Add Item", ""));
-    private final NumberSetting offsetX = add(new NumberSetting("Offset X", 0, -400, 400, 1));
-    private final NumberSetting offsetY = add(new NumberSetting("Offset Y", -60, -400, 400, 1));
+    private final NumberSetting offsetX = add(new NumberSetting("Offset X", -230, -400, 400, 1));
+    private final NumberSetting offsetY = add(new NumberSetting("Offset Y", -80, -400, 400, 1));
+
+    /** Real bounds of the last drawn pill, used by the HUD editor. */
+    private int lastWidth = HudStyle.PADDING * 2 + ICON;
+    private int lastHeight = PANEL_HEIGHT;
 
     public HudStats() {
         super("HudStats", "Броня, насыщение и любые предметы иконками", com.he.cheatclient.module.Category.RENDER);
@@ -56,6 +77,16 @@ public class HudStats extends com.he.cheatclient.module.Module {
         offsetY.set((double) Math.max(-400, Math.min(400, y)));
     }
 
+    /** Width of the last drawn pill, measured from the content that was actually drawn. */
+    public int panelWidth() {
+        return Math.max(1, lastWidth);
+    }
+
+    /** Height of the last drawn pill; one tall HUD row for the 16x16 sprites. */
+    public int panelHeight() {
+        return Math.max(1, lastHeight);
+    }
+
     @Override
     public void onTick() {
         String pending = addItem.get();
@@ -76,59 +107,87 @@ public class HudStats extends com.he.cheatclient.module.Module {
         if (mc.player == null) {
             return;
         }
+        var tr = mc.textRenderer;
         int left = mc.getWindow().getScaledWidth() / 2 - 60 + offsetX();
         int top = mc.getWindow().getScaledHeight() / 2 + offsetY();
-        int x = left;
-        var tr = mc.textRenderer;
 
+        // Measure the real content first: the pill is exactly as wide as what it holds.
+        List<Content> content = new ArrayList<>();
         if (armor.get()) {
-            for (net.minecraft.entity.EquipmentSlot slot : new net.minecraft.entity.EquipmentSlot[]{
-                    net.minecraft.entity.EquipmentSlot.HEAD, net.minecraft.entity.EquipmentSlot.CHEST,
-                    net.minecraft.entity.EquipmentSlot.LEGS, net.minecraft.entity.EquipmentSlot.FEET}) {
+            for (EquipmentSlot slot : ARMOR_SLOTS) {
                 ItemStack stack = mc.player.getEquippedStack(slot);
-                if (stack.isEmpty()) {
-                    continue;
+                if (!stack.isEmpty()) {
+                    content.add(new Content(stack, "", 0, true, 0));
                 }
-                context.drawItem(stack, x, top);
-                context.drawStackOverlay(tr, stack, x, top);
-                x += 20;
-            }
-            if (x > left) {
-                x += 4;
             }
         }
-
         if (saturationIcon.get()) {
             float saturation = mc.player.getHungerManager().getSaturationLevel();
             if (saturation > 0.01f) {
-                context.drawItem(new ItemStack(Items.COOKED_BEEF), x, top);
-                UiFont.SMALL_BOLD.draw(context, tr, String.valueOf(Math.round(saturation)),
-                        x + 17, top + 9, 0xFFFFC24A);
-                x += 26;
+                String amount = String.valueOf(Math.round(saturation));
+                content.add(new Content(new ItemStack(Items.COOKED_BEEF), amount,
+                        SATURATION_COLOR, false, UiFont.HUD_BOLD.width(tr, amount)));
             }
         }
-
-        if (!resources.get()) {
+        if (resources.get()) {
+            for (String entry : items.get()) {
+                String id = entry == null ? "" : entry.trim();
+                if (id.isEmpty()) {
+                    continue;
+                }
+                ItemStack stack = findStack(id);
+                int count = countOf(id);
+                if (stack.isEmpty() && count <= 0 && !showZero.get()) {
+                    continue;
+                }
+                if (stack.isEmpty()) {
+                    stack = new ItemStack(iconFor(id));
+                }
+                String amount = String.valueOf(count);
+                content.add(new Content(stack, amount, Theme.ACCENT, false,
+                        UiFont.HUD_BOLD.width(tr, amount)));
+            }
+        }
+        if (content.isEmpty()) {
             return;
         }
-        for (String entry : items.get()) {
-            String id = entry == null ? "" : entry.trim();
-            if (id.isEmpty()) {
-                continue;
+        int contentWidth = 0;
+        for (Content unit : content) {
+            if (contentWidth > 0) {
+                contentWidth += GAP;
             }
-            ItemStack stack = findStack(id);
-            int count = countOf(id);
-            if (stack.isEmpty() && count <= 0 && !showZero.get()) {
-                continue;
+            contentWidth += ICON;
+            if (!unit.stackOverlay()) {
+                contentWidth += TEXT_GAP + unit.numberWidth();
             }
-            if (stack.isEmpty()) {
-                stack = new ItemStack(iconFor(id));
-            }
-            context.drawItem(stack, x, top);
-            String amount = String.valueOf(count);
-            UiFont.SMALL_BOLD.draw(context, tr, amount, x + 17, top + 9, Theme.ACCENT);
-            x += 17 + Math.max(9, UiFont.SMALL_BOLD.width(tr, amount)) + 4;
         }
+        int width = HudStyle.PADDING * 2 + contentWidth;
+        lastWidth = width;
+        lastHeight = PANEL_HEIGHT;
+
+        Theme.rounded(context, left, top, width, PANEL_HEIGHT, PANEL_HEIGHT / 2, 0x8A0B0C10);
+        Theme.border(context, left, top, width, PANEL_HEIGHT, PANEL_HEIGHT / 2, 0x22FFFFFF);
+
+        int iconY = top + (PANEL_HEIGHT - ICON) / 2;
+        int baseline = UiFont.HUD_BOLD.baselineInBox(top, PANEL_HEIGHT);
+        int x = left + HudStyle.PADDING;
+        for (Content unit : content) {
+            context.drawItem(unit.stack(), x, iconY);
+            if (unit.stackOverlay()) {
+                context.drawStackOverlay(tr, unit.stack(), x, iconY);
+                x += ICON;
+            } else {
+                UiFont.HUD_BOLD.drawBaseline(context, tr, unit.number(),
+                        x + ICON + TEXT_GAP, baseline, unit.numberColor());
+                x += ICON + TEXT_GAP + unit.numberWidth();
+            }
+            x += GAP;
+        }
+    }
+
+    /** One icon plus the number drawn next to it (or the vanilla stack overlay instead). */
+    private record Content(ItemStack stack, String number, int numberColor,
+                           boolean stackOverlay, int numberWidth) {
     }
 
     /** Uses the first matching stack so the icon reflects the real item. */
@@ -175,7 +234,7 @@ public class HudStats extends com.he.cheatclient.module.Module {
 
     /** Placeholder icon when the item is not in the inventory. */
     private net.minecraft.item.Item iconFor(String id) {
-        var item = Registries.ITEM.get(net.minecraft.util.Identifier.tryParse(id));
+        var item = Registries.ITEM.get(Identifier.tryParse(id));
         return item == Items.AIR ? Items.BARRIER : item;
     }
 }

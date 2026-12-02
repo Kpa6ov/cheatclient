@@ -10,7 +10,6 @@ import com.he.cheatclient.setting.ColorSetting;
 import com.he.cheatclient.setting.NumberSetting;
 import com.he.cheatclient.util.Friends;
 import com.he.cheatclient.util.Projection;
-import com.he.cheatclient.util.RenderUtil;
 import net.minecraft.client.font.TextRenderer;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.network.AbstractClientPlayerEntity;
@@ -86,10 +85,10 @@ public class Nametags extends Module {
         TextRenderer textRenderer = mc.textRenderer;
         String name = player.getName().getString();
         float hp = player.getHealth() + player.getAbsorptionAmount();
-        float maxHp = Math.max(1.0f, player.getMaxHealth());
         boolean showHealth = health.get();
         boolean showDistance = distance.get();
-        String healthText = showHealth ? String.format(Locale.ROOT, "%.1f", hp) : "";
+        // The HP readout matches the TargetHUD pill, including the " HP" unit.
+        String healthText = showHealth ? String.format(Locale.ROOT, "%.1f HP", hp) : "";
         String distanceText = showDistance ? String.format(Locale.ROOT, "%.1fm", playerDistance) : "";
 
         // The width is measured from the strings that are actually drawn: no reserved
@@ -97,7 +96,7 @@ public class Nametags extends Module {
         int nameWidth = UiFont.HUD.width(textRenderer, name);
         int healthWidth = showHealth ? UiFont.HUD.width(textRenderer, healthText) : 0;
         int distanceWidth = showDistance ? UiFont.HUD.width(textRenderer, distanceText) : 0;
-        int width = HudStyle.PADDING * 2 + nameWidth;
+        int width = HudStyle.PADDING * 2 + HudStyle.ICON + 2 + nameWidth;
         if (showHealth) {
             width += GAP + healthWidth;
         }
@@ -113,14 +112,19 @@ public class Nametags extends Module {
         Theme.rounded(context, left, top, width, HudStyle.HEIGHT, HudStyle.HEIGHT / 2, 0x8A0B0C10);
         Theme.border(context, left, top, width, HudStyle.HEIGHT, HudStyle.HEIGHT / 2, 0x22FFFFFF);
 
+        // Same left icon frame as every other HUD pill: the player glyph sits in the
+        // PADDING slot, the text starts after PADDING + ICON.
+        HudStyle.drawIcon(context, left + HudStyle.PADDING - 2, top, HudStyle.Icon.PLAYER,
+                Theme.ACCENT);
         int baseline = UiFont.HUD.baselineInBox(top, HudStyle.HEIGHT);
-        int x = left + HudStyle.PADDING;
+        int x = left + HudStyle.PADDING + HudStyle.ICON + 2;
         UiFont.HUD.drawBaseline(context, textRenderer, name, x, baseline, nameColor(name));
         x += nameWidth;
         if (showHealth) {
             x += GAP;
+            // The health is a HUD accent readout, not the orange-red health gradient.
             UiFont.HUD.drawBaseline(context, textRenderer, healthText, x, baseline,
-                    RenderUtil.healthColor(hp / maxHp));
+                    Theme.ACCENT);
             x += healthWidth;
         }
         if (showDistance) {

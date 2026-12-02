@@ -27,9 +27,12 @@ public final class CombatWidgets {
 
     private static int row(DrawContext context, int x, int y, int width, HudStyle.Icon icon,
                            String label, String value, int labelColor, int valueColor) {
+        // Label and value share the row baseline; draw() would treat the baseline as the
+        // ink top and push the label below the value.
+        int baseline = UiFont.HUD.baselineInBox(y, HudStyle.HEIGHT);
         HudStyle.begin(context, x, y, width, icon, Theme.ACCENT);
-        UiFont.HUD.draw(context, MinecraftClient.getInstance().textRenderer, label,
-                x + HudStyle.PADDING + HudStyle.ICON + 2, UiFont.HUD.baselineInBox(y, HudStyle.HEIGHT), labelColor);
+        UiFont.HUD.drawBaseline(context, MinecraftClient.getInstance().textRenderer, label,
+                x + HudStyle.PADDING + HudStyle.ICON + 2, baseline, labelColor);
         HudStyle.end(context, x, y, width, value, valueColor);
         return y + HudStyle.HEIGHT + 2;
     }
@@ -81,14 +84,18 @@ public final class CombatWidgets {
             Theme.rounded(context, x, y, ROW_WIDTH, HudStyle.HEIGHT, HudStyle.HEIGHT / 2, 0x8A0B0C10);
             Theme.border(context, x, y, ROW_WIDTH, HudStyle.HEIGHT, HudStyle.HEIGHT / 2, 0x22FFFFFF);
             int iconX = x + HudStyle.PADDING - 2;
-            int iconY = y + (HudStyle.HEIGHT - ICON_WIDTH) / 2;
+            int iconY = y + Math.round((HudStyle.HEIGHT - ICON_WIDTH) / 2f);
             if (!drawEffectIcon(context, type, iconX, iconY)) {
                 // Fallback to the previous coloured square when the sprite is unavailable.
-                Theme.rounded(context, iconX, iconY + 1, 8, 8, 2, 0xFF000000 | type.value().getColor());
+                int squareY = y + (HudStyle.HEIGHT - 8) / 2;
+                Theme.rounded(context, iconX, squareY, 8, 8, 2, 0xFF000000 | type.value().getColor());
             }
-            UiFont.HUD.draw(context, MinecraftClient.getInstance().textRenderer, label,
-                    iconX + ICON_WIDTH + ICON_GAP, UiFont.HUD.baselineInBox(y, HudStyle.HEIGHT), labelColor);
-            HudStyle.end(context, x, y, ROW_WIDTH, value, valueColor);
+            // Name and timer are drawn from the same baseline, so the row never drifts.
+            int baseline = UiFont.HUD.baselineInBox(y, HudStyle.HEIGHT);
+            UiFont.HUD.drawBaseline(context, MinecraftClient.getInstance().textRenderer, label,
+                    iconX + ICON_WIDTH + ICON_GAP, baseline, labelColor);
+            UiFont.HUD.drawRightBaseline(context, MinecraftClient.getInstance().textRenderer, value,
+                    x + ROW_WIDTH - HudStyle.PADDING, baseline, valueColor);
         }
 
         /**

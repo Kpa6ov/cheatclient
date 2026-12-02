@@ -23,6 +23,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Locale;
 import javax.imageio.ImageIO;
 
 /**
@@ -31,17 +32,28 @@ import javax.imageio.ImageIO;
  * album cover written by the helper) on the left and the play/pause mark on the right.
  * Without a track it falls back to the old one-row "нет трека" pill. Windows media
  * sessions are read by a small PowerShell helper, because the mod itself has no native
- * bridge. The helper writes media.txt and its output goes to media.log; the mod only
- * reads the files from onTick, never from the render pass, and restarts the helper if
- * it dies.
+ * bridge. The helper writes media.txt, an optional album cover (media-cover.png) and
+ * its output goes to media.log; the mod only reads the files from onTick, never from
+ * the render pass, and restarts the helper if it dies.
  */
 public class MediaPlayer extends HudWidget {
     private static final long READ_INTERVAL_MS = 500L;
     private static final long RESTART_DELAY_MS = 3000L;
     private static final long LOG_LIMIT_BYTES = 512L * 1024L;
     private static final long COVER_RETRY_MS = 1000L;
-    private static final int MAX_WIDTH = 190;
+    /** The track pill follows its content, but never narrower or wider than this. */
+    private static final int MIN_WIDTH = 150;
+    private static final int MAX_WIDTH = 220;
     private static final int GAP = 2;
+    /** Two stacked HEIGHT rows: the bold title above, the dim artist below. */
+    private static final int TRACK_HEIGHT = HudStyle.HEIGHT * 2;
+    /**
+     * Two text rows (12 + 12) plus the 2px progress bar and the 8px timecode row
+     * that only appears when the helper reports a track length.
+     */
+    private static final int TIME_HEIGHT = 34;
+    private static final int PROGRESS_HEIGHT = 2;
+    private static final int TIME_ROW_HEIGHT = 8;
     /** Album cover stays a fixed 16x16 thumb regardless of the source image size. */
     private static final int COVER_SIZE = 16;
     private static final String COVER_FILE = "media-cover.png";
@@ -65,6 +77,9 @@ public class MediaPlayer extends HudWidget {
     private String title = "";
     private String artist = "";
     private String status = "";
+    /** Playback position and track length in seconds; both zero when SMTC has no timeline. */
+    private double positionSeconds;
+    private double durationSeconds;
     private int lastWidth = 64;
     private int lastHeight = HudStyle.HEIGHT * 2;
     /** Set while a cover texture is registered under {@link #COVER_ID}. */
@@ -158,6 +173,8 @@ public class MediaPlayer extends HudWidget {
         title = "";
         artist = "";
         status = "";
+        positionSeconds = 0.0;
+        durationSeconds = 0.0;
     }
 
     public int widgetWidth() {
@@ -173,21 +190,29 @@ public class MediaPlayer extends HudWidget {
         String shownTitle;
         String shownArtist;
         boolean playing;
+        double shownPosition;
+        double shownDuration;
         if (preview) {
             shownTitle = "Midnight City";
             shownArtist = "M83";
             playing = true;
+            // The preview shows the timecode/bar in exactly the "1:23 / 3:45" shape.
+            shownPosition = 83.0;
+            shownDuration = 225.0;
         } else {
             shownTitle = title;
             shownArtist = artist;
             playing = "playing".equalsIgnoreCase(status);
+            shownPosition = positionSeconds;
+            shownDuration = durationSeconds;
         }
         int x = screenX();
         int y = screenY();
         if (shownTitle.isEmpty()) {
             renderEmpty(context, tr, x, y);
         } else {
-            renderTrack(context, tr, x, y, shownTitle, shownArtist, playing);
+            renderTrack(context, tr, x, y, shownTitle, shownArtist, playing,
+                    shownPosition, shownDuration);
         }
     }
 
@@ -203,10 +228,17 @@ public class MediaPlayer extends HudWidget {
                 UiFont.HUD.baselineInBox(y, HudStyle.HEIGHT), Theme.TEXT);
     }
 
-    /** Two 12px rows: bold title on top, dim artist below, icon/cover left, mark right. */
+    /**
+     * Bold title above, dim artist below, cover/icon left and the play mark right. When
+     * the helper reports a track length the pill grows to {@link #TIME_HEIGHT} and adds
+     * the progress bar plus the "current / total" timecode; without a timeline the old
+     * 24px two-row pill is drawn unchanged (old three-line media.txt files).
+     */
     private void renderTrack(DrawContext context, TextRenderer tr, int x, int y,
-                             String titleText, String artistText, boolean playing) {
-        int height = HudStyle.HEIGHT * 2;
+                             String titleText, String artistText, boolean playing,
+                             double position, double duration) {
+        boolean hasTime = duration > 0.0;
+        int height = hasTime ? TIME_HEIGHT : TRACK_HEIGHT;
         int left = coverReady ? COVER_SIZE : HudStyle.ICON;
         String mark = playing ? MARK_PLAY : MARK_PAUSE;
         int markWidth = UiFont.FA.width(tr, mark);
@@ -218,8 +250,8 @@ public class MediaPlayer extends HudWidget {
         String shownArtist = UiFont.HUD.trim(tr, artistText, textMax);
         int content = Math.max(UiFont.HUD_BOLD.width(tr, shownTitle),
                 UiFont.HUD.width(tr, shownArtist));
-        int width = Math.min(MAX_WIDTH,
-                HudStyle.PADDING * 2 + left + GAP * 2 + content + markWidth);
+        int width = Math.max(MIN_WIDTH, Math.min(MAX_WIDTH,
+                HudStyle.PADDING * 2 + left + GAP * 2 + content + markWidth));
         lastWidth = width;
         lastHeight = height;
 
@@ -244,6 +276,34 @@ public class MediaPlayer extends HudWidget {
         UiFont.FA.drawRightBaseline(context, tr, mark, x + width - HudStyle.PADDING,
                 UiFont.HUD.baselineInBox(y, height),
                 playing ? Theme.ACCENT : Theme.TEXT_DIM);
+        if (hasTime) {
+            drawTimeRow(context, tr, x, y, width, textX, position, duration);
+        }
+    }
+
+    /** Thin 2px bar under the two text rows plus the dim "1:23 / 3:45" readout. */
+    private void drawTimeRow(DrawContext context, TextRenderer tr, int x, int y,
+                             int width, int textX, double position, double duration) {
+        int trackWidth = Math.max(1, x + width - HudStyle.PADDING - textX);
+        int barY = y + TRACK_HEIGHT;
+        Theme.rounded(context, textX, barY, trackWidth, PROGRESS_HEIGHT,
+                PROGRESS_HEIGHT / 2, 0x22FFFFFF);
+        float fraction = (float) Math.max(0.0, Math.min(1.0, position / duration));
+        int filled = Math.round(trackWidth * fraction);
+        if (filled > 0) {
+            Theme.rounded(context, textX, barY, Math.max(PROGRESS_HEIGHT, filled),
+                    PROGRESS_HEIGHT, PROGRESS_HEIGHT / 2, Theme.ACCENT);
+        }
+        String timecode = formatTime(position) + " / " + formatTime(duration);
+        UiFont.HUD.drawBaseline(context, tr, timecode, textX,
+                UiFont.HUD.baselineInBox(y + TRACK_HEIGHT + PROGRESS_HEIGHT, TIME_ROW_HEIGHT),
+                Theme.TEXT_DIM);
+    }
+
+    /** "1:23" style clock: minutes unpadded, seconds always two digits. */
+    private static String formatTime(double seconds) {
+        long total = Math.max(0L, Math.round(seconds));
+        return String.format(Locale.ROOT, "%d:%02d", total / 60L, total % 60L);
     }
 
     /**
@@ -413,8 +473,14 @@ public class MediaPlayer extends HudWidget {
             $dir = Split-Path -Parent $MyInvocation.MyCommand.Path
             $state = Join-Path $dir 'media.txt'
             $cmd = Join-Path $dir 'media.cmd'
+            $cover = Join-Path $dir 'media-cover.png'
             function Save-State([string] $text) {
                 [System.IO.File]::WriteAllText($state, $text, (New-Object System.Text.UTF8Encoding($false)))
+            }
+            # The mod appends this helper's stdout to media.log, so Write-Output is the
+            # log channel for the optional cover: a failure never stops the poll loop.
+            function Write-CoverLog([string] $text) {
+                Write-Output ('cover ' + (Get-Date -Format 'HH:mm:ss') + ': ' + $text)
             }
             Add-Type -AssemblyName System.Runtime.WindowsRuntime
             # Pick the generic AsTask[TResult](IAsyncOperation[TResult]) overload: a plain
@@ -422,12 +488,50 @@ public class MediaPlayer extends HudWidget {
             $asTask = [System.WindowsRuntimeSystemExtensions].GetMethods() |
                 Where-Object { $_.Name -eq 'AsTask' -and $_.IsGenericMethodDefinition -and $_.GetGenericArguments().Count -eq 1 -and $_.GetParameters().Count -eq 1 } |
                 Select-Object -First 1
-            function Await($op, $type) {
+            # PowerShell refuses to pass a WinRT RCW (System.__ComObject) to a method with
+            # an interface parameter, so the one-argument AsStreamForRead overload is
+            # called by reflection. This is the working way to get the thumbnail bytes.
+            $asStreamForRead = [System.IO.WindowsRuntimeStreamExtensions].GetMethods() |
+                Where-Object { $_.Name -eq 'AsStreamForRead' -and $_.GetParameters().Count -eq 1 } |
+                Select-Object -First 1
+            function Await($op, $type, $timeoutMs) {
+                if (-not $timeoutMs) { $timeoutMs = 2000 }
                 $task = $asTask.MakeGenericMethod($type).Invoke($null, @($op))
-                $task.Wait(2000) | Out-Null
+                $task.Wait($timeoutMs) | Out-Null
                 $task.Result
             }
+            function Get-Sha256([byte[]] $bytes) {
+                $sha = [System.Security.Cryptography.SHA256]::Create()
+                try { return [BitConverter]::ToString($sha.ComputeHash($bytes)) } finally { $sha.Dispose() }
+            }
+            function Save-Cover([byte[]] $bytes) {
+                if ($bytes.Length -lt 8) { return }
+                # Rewrite only when the picture changed: the mod watches the file stamp
+                # and would otherwise re-upload the texture twice a second.
+                if (Test-Path $cover) {
+                    $old = [System.IO.File]::ReadAllBytes($cover)
+                    if ($old.Length -eq $bytes.Length -and (Get-Sha256 $old) -eq (Get-Sha256 $bytes)) { return }
+                }
+                $tmp = $cover + '.tmp'
+                [System.IO.File]::WriteAllBytes($tmp, $bytes)
+                Move-Item -LiteralPath $tmp -Destination $cover -Force
+            }
+            function Update-Cover($props) {
+                $thumbnail = $props.Thumbnail
+                if ($null -eq $thumbnail) { throw 'no thumbnail in media properties' }
+                $coverType = [Windows.Storage.Streams.IRandomAccessStreamWithContentType,Windows.Storage.Streams,ContentType=WindowsRuntime]
+                $stream = Await ($thumbnail.OpenReadAsync()) $coverType 5000
+                $net = $asStreamForRead.Invoke($null, @($stream))
+                $memory = New-Object System.IO.MemoryStream
+                try { $net.CopyTo($memory) } finally { $net.Dispose() }
+                $bytes = $memory.ToArray()
+                $memory.Dispose()
+                Save-Cover $bytes
+            }
             $null = [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager,Windows.Media.Control,ContentType=WindowsRuntime]
+            $coverKey = ''
+            $coverDone = $false
+            $lastCoverError = ''
             while ($true) {
                 try {
                     $mgr = Await ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]::RequestAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager])
@@ -448,7 +552,22 @@ public class MediaPlayer extends HudWidget {
                         $info = $session.GetPlaybackInfo()
                         $status = 'paused'
                         if ($info.PlaybackStatus -eq 'Playing') { $status = 'playing' }
-                        $text = "$($props.Title)`n$($props.Artist)`n$status"
+                        # Line 4 is the current position and line 5 the track length in
+                        # seconds. Without SMTC timeline both stay 0 and the mod keeps the
+                        # old two-row pill (three-line files are still understood).
+                        $position = 0
+                        $duration = 0
+                        try {
+                            $timeline = $session.GetTimelineProperties()
+                            if ($null -ne $timeline) {
+                                $position = [Math]::Round(($timeline.Position - $timeline.StartTime).TotalSeconds, 1)
+                                $duration = [Math]::Round(($timeline.EndTime - $timeline.StartTime).TotalSeconds, 1)
+                                if ($position -lt 0) { $position = 0 }
+                                if ($duration -lt 0) { $duration = 0 }
+                                if ($duration -gt 0 -and $position -gt $duration) { $position = $duration }
+                            }
+                        } catch { }
+                        $text = "$($props.Title)`n$($props.Artist)`n$status`n$position`n$duration"
                         if (Test-Path $cmd) {
                             $action = Get-Content $cmd -Raw
                             Remove-Item $cmd -Force
@@ -456,6 +575,29 @@ public class MediaPlayer extends HudWidget {
                             if ($action -match 'next') { $null = Await ($session.TrySkipNextAsync()) ([bool]) }
                         }
                         Save-State $text
+                        # Fetch the cover only when the track changes; Save-Cover hashes the
+                        # bytes, so identical art never rewrites the file on later polls.
+                        $key = "$($props.Title)|$($props.Artist)|$($session.SourceAppUserModelId)"
+                        $keyChanged = $key -ne $coverKey
+                        if ($keyChanged) {
+                            $coverKey = $key
+                            $coverDone = $false
+                            $lastCoverError = ''
+                        }
+                        if (-not $coverDone) {
+                            try {
+                                Update-Cover $props
+                                $coverDone = $true
+                            } catch {
+                                # A missing cover is not fatal: the HUD falls back to the
+                                # MEDIA glyph. Drop the stale art of the previous track and
+                                # log the failure once instead of every poll.
+                                if ($keyChanged -and (Test-Path $cover)) { Remove-Item $cover -Force }
+                                $message = "$($props.Title): $($_.Exception.Message)"
+                                if ($message -ne $lastCoverError) { Write-CoverLog $message }
+                                $lastCoverError = $message
+                            }
+                        }
                     }
                 } catch { }
                 Start-Sleep -Milliseconds 700
