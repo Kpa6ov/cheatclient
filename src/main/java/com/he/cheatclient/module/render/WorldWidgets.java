@@ -29,7 +29,7 @@ public final class WorldWidgets {
         }
 
         public int widgetHeight() {
-            return HudStyle.HEIGHT * 2 + 2;
+            return Math.max(HudStyle.HEIGHT, dynamicHeight);
         }
 
         public void renderWidget(DrawContext context, boolean preview) {
@@ -57,6 +57,7 @@ public final class WorldWidgets {
                 rowY += HudStyle.HEIGHT + 2;
                 shown++;
             }
+            setRows(shown);
         }
 
         private void row(DrawContext context, int x, int y, String name, String distance) {

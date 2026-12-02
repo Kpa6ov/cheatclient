@@ -83,7 +83,7 @@ public final class CombatWidgets {
         }
 
         public int widgetHeight() {
-            return HudStyle.HEIGHT * 2 + 2;
+            return Math.max(HudStyle.HEIGHT, dynamicHeight);
         }
 
         public void renderWidget(DrawContext context, boolean preview) {
@@ -113,6 +113,7 @@ public final class CombatWidgets {
                 rowY += HudStyle.HEIGHT + 2;
                 shown++;
             }
+            setRows(shown);
         }
     }
 
@@ -127,7 +128,7 @@ public final class CombatWidgets {
         }
 
         public int widgetHeight() {
-            return HudStyle.HEIGHT * 2 + 2;
+            return Math.max(HudStyle.HEIGHT, dynamicHeight);
         }
 
         public void renderWidget(DrawContext context, boolean preview) {
