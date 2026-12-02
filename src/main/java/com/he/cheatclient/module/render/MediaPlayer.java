@@ -40,7 +40,7 @@ public class MediaPlayer extends HudWidget {
     private boolean nextWasDown;
 
     public MediaPlayer() {
-        super("MediaPlayer", "Плеер-островок: трек, исполнитель, пауза и переключение", 0, -110);
+        super("MediaPlayer", "Плеер-островок: трек, исполнитель, пауза и переключение", -95, -120);
     }
 
     private Path directory() {
@@ -97,7 +97,7 @@ public class MediaPlayer extends HudWidget {
     public void renderWidget(DrawContext context, boolean preview) {
         int w = widgetWidth();
         int h = widgetHeight();
-        int x = mc.getWindow().getScaledWidth() / 2 - w / 2 + offsetX();
+        int x = screenX();
         int y = screenY() + (preview ? 0 : 0);
         if (!preview) {
             refresh();
