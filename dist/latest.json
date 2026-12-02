@@ -1,12 +1,15 @@
 {
-    "version":  "1.0.4",
-    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.4.jar",
-    "sha256":  "a1043339e5effe18a56f166b20debe676a790bfb7e248cc3aa04c916c958801b",
+    "version":  "1.0.5",
+    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.5.jar",
+    "sha256":  "cf64db4be572c84c1ca3a8c9152e8520c6efadb3bbfac04e4cb8a677dcad6bf9",
     "notes":  "",
     "changes":  [
-                    "Починен swap после обновления: команда start запускалась без пустого заголовка окна, из-за чего скрипт не выполнялся",
-                    "swap.cmd теперь пишет swap.log и не удаляет себя при ошибке — видно, что пошло не так",
-                    "Список изменений печатается в чат после -update install, отдельно -update notes"
+                    "SpearSwap: рывок копьём через дешёвый предмет, триггер в клике мыши",
+                    "AntiSpam считает повторы: текст (1), текст (2) вместо скрытия",
+                    "ChatSpammer: файл открывается кнопкой, Random убран, отправка по тикам",
+                    "ChatFilter: слова в config/chatfilter.txt, подсказки к настройкам",
+                    "MiddleClickPearl: ветряной заряд на блок, пёрл в воздух, друг или цель по игроку",
+                    "Подсказки настроек больше не путаются между модулями"
                 ],
-    "built":  "2026-12-02 03:15"
+    "built":  "2026-12-02 04:05"
 }
