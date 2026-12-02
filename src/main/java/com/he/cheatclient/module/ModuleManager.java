@@ -28,6 +28,7 @@ import com.he.cheatclient.module.misc.AutoUpdate;
 import com.he.cheatclient.module.render.HudStats;
 import com.he.cheatclient.module.render.CombatWidgets;
 import com.he.cheatclient.module.render.SimpleWidgets;
+import com.he.cheatclient.module.render.WorldWidgets;
 import com.he.cheatclient.module.render.NoBlind;
 import com.he.cheatclient.module.render.NoWeather;
 import com.he.cheatclient.module.extras.DeathCoords;
@@ -145,6 +146,9 @@ public final class ModuleManager {
         register(new CombatWidgets.Potions(), ModuleTag.VISION);
         register(new CombatWidgets.Cooldowns(), ModuleTag.VISION);
         register(new CombatWidgets.Keybinds(), ModuleTag.VISION);
+        register(new WorldWidgets.PlayerList(), ModuleTag.VISION);
+        register(new WorldWidgets.Inventory(), ModuleTag.VISION);
+        register(new WorldWidgets.ChestCounter(), ModuleTag.VISION);
         register(new NoBlind(), ModuleTag.VISION);
         register(new NoWeather(), ModuleTag.VISION);
 

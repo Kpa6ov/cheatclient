@@ -122,6 +122,8 @@
 
 - `[02.12]` **Пачка 2 HUD.** `PotionsWidget` (эффекты с таймером), `CooldownsWidget` (кулдауны предметов хотбара), `KeybindsWidget` (клавиши только включённых модулей).
 
+- `[02.12]` **Пачка 3 HUD.** `PlayerListWidget` (игроки в радиусе 64 м с дистанцией), `InventoryWidget` (сетка 9×3), `ChestCounterWidget` (занятые слоты открытого контейнера).
+
 ## Правила сборки
 
 - `[02.12]` **Установка через `install.ps1`.** Скрипт сам находит запущенный клиент (`java`/`javaw` с `ModrinthApp|minecraft|fabric`, стенд `paper.jar` не трогает), закрывает его, копирует jar и проверяет ZIP. Запуск: `powershell -ExecutionPolicy Bypass -File .\install.ps1`. Подменять jar на живом клиенте нельзя — JVM читает классы по старым смещениям и падает с `ZipException: invalid LOC header (bad signature)` в случайном классе.
