@@ -8,18 +8,59 @@ import net.minecraft.client.gui.DrawContext;
 
 import java.util.Locale;
 
-/** The four plain readouts: coordinates, fps+ping, tps, speed — all in pill style. */
+/** The four plain readouts: coordinates, fps, tps with ping, speed — all in pill style. */
 public final class SimpleWidgets {
+    /** Middle dot between readouts; the escape keeps the source independent of the compiler charset. */
+    private static final String SEPARATOR = " \u00B7 ";
+    /** Gap between the icon frame and the text, in GUI pixels. */
+    private static final int ICON_GAP = 8;
+
+    private static final String[] DIRECTIONS = {"S", "SW", "W", "NW", "N", "NE", "E", "SE"};
+
     private SimpleWidgets() {
+    }
+
+    /** Value measurements and drawing share the same font: the compact regular HUD face. */
+    private static int textWidth(String text) {
+        return UiFont.HUD.width(MinecraftClient.getInstance().textRenderer, text);
+    }
+
+    /** Pill width measured from the actual label: padding, icon and the text itself. */
+    private static int pillWidth(String text) {
+        return HudStyle.PADDING * 2 + HudStyle.ICON + ICON_GAP + textWidth(text);
+    }
+
+    /** Draws a right-aligned value on the shared HUD baseline. */
+    private static void drawValueRight(DrawContext context, int x, int y, int width,
+                                       String value, int color) {
+        UiFont.HUD.drawBaseline(context, MinecraftClient.getInstance().textRenderer, value,
+                x + width - HudStyle.PADDING - textWidth(value),
+                UiFont.HUD.baselineInBox(y, HudStyle.HEIGHT), color);
+    }
+
+    /** "X:-67 Y:-14 Z:-88": one labelled string for all three axes, so the width matches. */
+    private static String position(double x, double y, double z) {
+        return "X:" + (int) Math.floor(x)
+                + " Y:" + (int) Math.floor(y)
+                + " Z:" + (int) Math.floor(z);
+    }
+
+    /** Width of the widest facing label so the pill keeps its width while turning. */
+    private static int directionReserve() {
+        int widest = 0;
+        for (String direction : DIRECTIONS) {
+            widest = Math.max(widest, textWidth(direction));
+        }
+        return widest;
     }
 
     /** X / Y / Z and the facing direction. */
     public static final class Coord extends HudWidget {
+        private int width;
+
         public Coord() {
             super("CoordWidget", "Координаты и направление", -170, -60);
         }
-
-        private int width = 112;
 
         public int widgetWidth() {
             return width;
@@ -33,18 +74,14 @@ public final class SimpleWidgets {
             int x = screenX();
             int y = screenY();
             String pos = preview
-                    ? "X 128  Y 64  Z -342"
-                    : String.format(Locale.ROOT, "X %d  Y %d  Z %d",
-                    (int) Math.floor(mc.player.getX()), (int) Math.floor(mc.player.getY()),
-                    (int) Math.floor(mc.player.getZ()));
+                    ? position(-67, -14, -88)
+                    : position(mc.player.getX(), mc.player.getY(), mc.player.getZ());
             String dir = preview ? "N" : facing();
-            int textWidth = UiFont.SMALL.width(mc.textRenderer, pos);
-            int dirWidth = UiFont.SMALL.width(mc.textRenderer, dir);
-            width = HudStyle.PADDING * 2 + HudStyle.ICON + 8 + textWidth + 8 + dirWidth;
+            width = pillWidth(pos) + directionReserve();
             int textX = HudStyle.begin(context, x, y, width, HudStyle.Icon.COMPASS, Theme.ACCENT);
-            UiFont.SMALL.drawBaseline(context, mc.textRenderer, pos, textX,
-                    UiFont.SMALL.baselineInBox(y, HudStyle.HEIGHT), Theme.TEXT);
-            HudStyle.end(context, x, y, width, dir, Theme.ACCENT);
+            UiFont.HUD.drawBaseline(context, mc.textRenderer, pos, textX,
+                    UiFont.HUD.baselineInBox(y, HudStyle.HEIGHT), Theme.TEXT);
+            drawValueRight(context, x, y, width, dir, Theme.ACCENT);
         }
 
         private String facing() {
@@ -52,58 +89,52 @@ public final class SimpleWidgets {
             if (yaw < 0) {
                 yaw += 360f;
             }
-            String[] names = {"S", "SW", "W", "NW", "N", "NE", "E", "SE"};
-            return names[Math.round(yaw / 45f) % 8];
+            return DIRECTIONS[Math.round(yaw / 45f) % 8];
         }
     }
 
-    /** FPS and ping, two pills stacked. */
+    /** Frames per second. */
     public static final class Fps extends HudWidget {
+        private int width;
+
         public Fps() {
-            super("FpsWidget", "FPS и пинг", -170, -40);
+            super("FpsWidget", "Кадры в секунду", -170, -40);
         }
 
         public int widgetWidth() {
-            return 96;
+            return width;
         }
 
         public int widgetHeight() {
-            return HudStyle.HEIGHT * 2 + 3;
+            return HudStyle.HEIGHT;
         }
 
         public void renderWidget(DrawContext context, boolean preview) {
             int x = screenX();
             int y = screenY();
-            String fps = preview ? "144" : String.valueOf(MinecraftClient.getInstance().getCurrentFps());
-            int ping = preview ? 32 : ping();
-            HudStyle.begin(context, x, y, widgetWidth(), HudStyle.Icon.MONITOR, Theme.ACCENT);
-            HudStyle.end(context, x, y, widgetWidth(), fps, Theme.TEXT);
-            int y2 = y + HudStyle.HEIGHT + 3;
-            HudStyle.begin(context, x, y2, widgetWidth(), HudStyle.Icon.SIGNAL, 0xFF9A9DA6);
-            HudStyle.end(context, x, y2, widgetWidth(), ping + "ms", 0xFF9A9DA6);
-        }
-
-        private int ping() {
-            if (mc.player == null || mc.getNetworkHandler() == null) {
-                return 0;
-            }
-            var entry = mc.getNetworkHandler().getPlayerListEntry(mc.player.getUuid());
-            return entry == null ? 0 : entry.getLatency();
+            String text = (preview ? 100 : MinecraftClient.getInstance().getCurrentFps()) + " FPS";
+            width = pillWidth(text);
+            HudStyle.begin(context, x, y, width, HudStyle.Icon.MONITOR, Theme.ACCENT);
+            drawValueRight(context, x, y, width, text, Theme.TEXT);
         }
     }
 
-    /** Ticks per second, sampled twice a second. */
+    /** Client ticks per second and the current ping, one pill. */
     public static final class Tps extends HudWidget {
+        private static final long SAMPLE_INTERVAL_MS = 500L;
+
         private long lastSample;
         private int lastTicks;
         private double tps = 20.0;
+        private int width;
 
         public Tps() {
-            super("TpsWidget", "Частота клиентских тиков (серверный TPS недоступен клиенту)", -170, -20);
+            super("TpsWidget", "Частота клиентских тиков и пинг (серверный TPS недоступен клиенту)",
+                    -170, -20);
         }
 
         public int widgetWidth() {
-            return 104;
+            return width;
         }
 
         public int widgetHeight() {
@@ -116,9 +147,12 @@ public final class SimpleWidgets {
             if (!preview) {
                 update();
             }
-            HudStyle.begin(context, x, y, widgetWidth(), HudStyle.Icon.CLOCK, Theme.ACCENT);
-            HudStyle.end(context, x, y, widgetWidth(),
-                    preview ? "20.0" : String.format(Locale.ROOT, "%.1f", tps), Theme.ACCENT);
+            double value = preview ? 20.0 : tps;
+            int latency = preview ? 67 : ping();
+            String text = String.format(Locale.ROOT, "%.1f TPS", value) + SEPARATOR + latency + " ms";
+            width = pillWidth(text);
+            HudStyle.begin(context, x, y, width, HudStyle.Icon.CLOCK, Theme.ACCENT);
+            drawValueRight(context, x, y, width, text, Theme.ACCENT);
         }
 
         private void update() {
@@ -128,7 +162,7 @@ public final class SimpleWidgets {
                 lastTicks = ticks();
                 return;
             }
-            if (now - lastSample < 500L) {
+            if (now - lastSample < SAMPLE_INTERVAL_MS) {
                 return;
             }
             double seconds = (now - lastSample) / 1000.0;
@@ -145,6 +179,14 @@ public final class SimpleWidgets {
         private int ticks() {
             return mc.world == null ? 0 : (int) (mc.world.getTime() & 0x7FFFFFFF);
         }
+
+        private int ping() {
+            if (mc.player == null || mc.getNetworkHandler() == null) {
+                return 0;
+            }
+            var entry = mc.getNetworkHandler().getPlayerListEntry(mc.player.getUuid());
+            return entry == null ? 0 : entry.getLatency();
+        }
     }
 
     /** Speed in blocks per second; sampled exactly once per tick, not per frame. */
@@ -155,6 +197,7 @@ public final class SimpleWidgets {
         private double lastX;
         private double lastZ;
         private boolean primed;
+        private int width;
 
         @Override
         public void onTick() {
@@ -192,7 +235,7 @@ public final class SimpleWidgets {
         }
 
         public int widgetWidth() {
-            return 100;
+            return width;
         }
 
         public int widgetHeight() {
@@ -202,8 +245,10 @@ public final class SimpleWidgets {
         public void renderWidget(DrawContext context, boolean preview) {
             int x = screenX();
             int y = screenY();
-            HudStyle.begin(context, x, y, widgetWidth(), HudStyle.Icon.SPEED, Theme.ACCENT);
-            HudStyle.end(context, x, y, widgetWidth(), preview ? "5.7" : text, Theme.ACCENT);
+            String label = (preview ? "5.7" : text) + " b/s";
+            width = pillWidth(label);
+            HudStyle.begin(context, x, y, width, HudStyle.Icon.SPEED, Theme.ACCENT);
+            drawValueRight(context, x, y, width, label, Theme.ACCENT);
         }
     }
 }

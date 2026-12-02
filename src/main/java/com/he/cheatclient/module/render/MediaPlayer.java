@@ -1,13 +1,14 @@
 package com.he.cheatclient.module.render;
 
 import com.he.cheatclient.CheatClient;
+import com.he.cheatclient.gui.HudStyle;
 import com.he.cheatclient.gui.Theme;
 import com.he.cheatclient.gui.UiFont;
-import com.he.cheatclient.setting.BoolSetting;
 import com.he.cheatclient.setting.KeybindSetting;
-import com.he.cheatclient.setting.NumberSetting;
+import com.he.cheatclient.setting.TextSetting;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.font.TextRenderer;
 import net.minecraft.client.gui.DrawContext;
 import org.lwjgl.glfw.GLFW;
 
@@ -15,32 +16,43 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Locale;
 
 /**
- * Media player in the shape of an Android dynamic island: a pill near the top of the
- * screen with the current track. Windows media sessions are read by a small PowerShell
- * helper, because the mod itself has no native bridge.
+ * Compact media pill: a single HudStyle row with the current track and a small
+ * play/pause mark. Windows media sessions are read by a small PowerShell helper,
+ * because the mod itself has no native bridge. The helper writes media.txt and its
+ * output goes to media.log; the mod only reads the file from onTick, never from the
+ * render pass, and restarts the helper if it dies.
  */
 public class MediaPlayer extends HudWidget {
-    private final com.he.cheatclient.setting.TextSetting appFilter =
-            add(new com.he.cheatclient.setting.TextSetting("App Filter", "yandex"));
-    private final BoolSetting expanded = add(new BoolSetting("Expanded", true));
-    private final BoolSetting controls = add(new BoolSetting("Keys", true));
-    private final NumberSetting width = add(new NumberSetting("Width", 190, 120, 320, 10));
+    private static final long READ_INTERVAL_MS = 500L;
+    private static final long RESTART_DELAY_MS = 3000L;
+    private static final long LOG_LIMIT_BYTES = 512L * 1024L;
+    private static final int MAX_WIDTH = 190;
+    private static final int GAP = 2;
+    /**
+     * Font Awesome play/pause, i.e. the ▶ / ⏸ shapes; Inter (the text font) has no
+     * U+23F8, so the mark comes from the bundled FA solid font like the potion icon.
+     */
+    private static final String MARK_PLAY = "\uF04B";
+    private static final String MARK_PAUSE = "\uF04C";
+
+    private final TextSetting appFilter = add(new TextSetting("App Filter", "yandex"));
     private final KeybindSetting pause = add(new KeybindSetting("Pause Key", GLFW.GLFW_KEY_UNKNOWN));
     private final KeybindSetting next = add(new KeybindSetting("Next Key", GLFW.GLFW_KEY_UNKNOWN));
 
     private Process helper;
+    private long lastRead;
+    private long lastStart;
+    private boolean pauseWasDown;
+    private boolean nextWasDown;
     private String title = "";
     private String artist = "";
     private String status = "";
-    private long lastRead;
-    private boolean pauseWasDown;
-    private boolean nextWasDown;
+    private int lastWidth = 64;
 
     public MediaPlayer() {
-        super("MediaPlayer", "Плеер-островок: трек, исполнитель, пауза и переключение", -95, -120);
+        super("MediaPlayer", "Плеер-плашка: трек, исполнитель, пауза и переключение", -95, -120);
     }
 
     private Path directory() {
@@ -54,29 +66,59 @@ public class MediaPlayer extends HudWidget {
 
     @Override
     public void onEnable() {
+        resetTrack();
         startHelper();
     }
 
     @Override
     public void onDisable() {
         stopHelper();
+        resetTrack();
+    }
+
+    @Override
+    public void onTick() {
+        // File polling and key reads happen here, off the render pass.
+        long now = System.currentTimeMillis();
+        if (helper == null || !helper.isAlive()) {
+            if (now - lastStart >= RESTART_DELAY_MS) {
+                startHelper();
+            }
+        }
+        pollKeys();
+        refresh(now);
     }
 
     private void startHelper() {
         stopHelper();
+        lastStart = System.currentTimeMillis();
+        Path dir = directory();
+        Path script = dir.resolve("media.ps1");
+        Path log = dir.resolve("media.log");
+        Path state = dir.resolve("media.txt");
         try {
-            Path script = directory().resolve("media.ps1");
             Files.writeString(script, SCRIPT, StandardCharsets.UTF_8);
+            // A leftover file would show a stale track until the helper writes again.
+            Files.deleteIfExists(state);
+            resetTrack();
+            if (Files.exists(log) && Files.size(log) > LOG_LIMIT_BYTES) {
+                Files.delete(log);
+            }
             ProcessBuilder builder = new ProcessBuilder("powershell", "-NoProfile",
                     "-ExecutionPolicy", "Bypass", "-File", script.toString())
                     .redirectErrorStream(true)
-                    .redirectOutput(ProcessBuilder.Redirect.DISCARD);
-            builder.environment().put("CHEATCLIENT_MEDIA_FILTER",
-                    appFilter.get() == null ? "" : appFilter.get().trim());
+                    .redirectOutput(ProcessBuilder.Redirect.appendTo(log.toFile()));
+            builder.environment().put("CHEATCLIENT_MEDIA_FILTER", filter());
             helper = builder.start();
         } catch (IOException exception) {
+            helper = null;
             CheatClient.LOGGER.warn("Media helper failed to start", exception);
         }
+    }
+
+    private String filter() {
+        String value = appFilter.get();
+        return value == null ? "" : value.trim();
     }
 
     private void stopHelper() {
@@ -86,64 +128,93 @@ public class MediaPlayer extends HudWidget {
         }
     }
 
+    private void resetTrack() {
+        title = "";
+        artist = "";
+        status = "";
+    }
+
     public int widgetWidth() {
-        return width.get().intValue();
+        return lastWidth;
     }
 
     public int widgetHeight() {
-        return expanded.get() ? 30 : 18;
+        return HudStyle.HEIGHT;
     }
 
     public void renderWidget(DrawContext context, boolean preview) {
-        int w = widgetWidth();
-        int h = widgetHeight();
-        int x = screenX();
-        int y = screenY() + (preview ? 0 : 0);
-        if (!preview) {
-            refresh();
-            pollKeys();
-        }
-        String track = preview ? "Midnight City" : (title.isEmpty() ? "нет трека" : title);
-        String sub = preview ? "M83" : (artist.isEmpty() ? (status.isEmpty() ? "—" : status) : artist);
-        String state = preview ? "PLAY" : (status.equalsIgnoreCase("playing") ? "PLAY" : "PAUSE");
-
-        Theme.rounded(context, x, y, w, h, h / 2, 0x990B0C10);
-        Theme.border(context, x, y, w, h, h / 2, 0x33FFFFFF);
-        com.he.cheatclient.gui.HudStyle.drawIcon(context, x + 8, y + (h - 9) / 2,
-                com.he.cheatclient.gui.HudStyle.Icon.MEDIA, Theme.ACCENT);
-        var tr = MinecraftClient.getInstance().textRenderer;
-        if (expanded.get()) {
-            UiFont.SMALL.draw(context, tr, track, x + 12, y + 6, Theme.TEXT);
-            UiFont.SMALL.draw(context, tr, sub, x + 12, y + 17, Theme.TEXT_DIM);
-            UiFont.SMALL_BOLD.drawRight(context, tr, state, x + w - 10, y + 11, Theme.ACCENT);
+        TextRenderer tr = MinecraftClient.getInstance().textRenderer;
+        boolean hasTrack;
+        boolean playing;
+        String line;
+        if (preview) {
+            hasTrack = true;
+            playing = true;
+            line = "♪ Midnight City — M83";
         } else {
-            UiFont.SMALL.draw(context, tr, track + " · " + sub, x + 12, y + 5, Theme.TEXT);
+            hasTrack = !title.isEmpty();
+            playing = "playing".equalsIgnoreCase(status);
+            line = hasTrack
+                    ? "♪ " + title + (artist.isEmpty() ? "" : " — " + artist)
+                    : "нет трека";
+        }
+        int indicator = hasTrack ? GAP + HudStyle.ICON : 0;
+        String shown = UiFont.HUD.trim(tr, line, MAX_WIDTH - HudStyle.PADDING * 2 - indicator);
+        int width = HudStyle.PADDING * 2 + UiFont.HUD.width(tr, shown) + indicator;
+        width = Math.min(MAX_WIDTH, width);
+        lastWidth = width;
+
+        int x = screenX();
+        int y = screenY();
+        Theme.rounded(context, x, y, width, HudStyle.HEIGHT, HudStyle.HEIGHT / 2, 0x8A0B0C10);
+        Theme.border(context, x, y, width, HudStyle.HEIGHT, HudStyle.HEIGHT / 2, 0x22FFFFFF);
+        int baseline = UiFont.HUD.baselineInBox(y, HudStyle.HEIGHT);
+        UiFont.HUD.drawBaseline(context, tr, shown, x + HudStyle.PADDING, baseline, Theme.TEXT);
+        if (hasTrack) {
+            // FA glyphs keep their own ink box; share the text baseline for the mark.
+            UiFont.FA.drawRightBaseline(context, tr, playing ? MARK_PLAY : MARK_PAUSE,
+                    x + width - HudStyle.PADDING, baseline,
+                    playing ? Theme.ACCENT : Theme.TEXT_DIM);
         }
     }
 
-    private void refresh() {
-        long now = System.currentTimeMillis();
-        if (now - lastRead < 500L) {
+    private void refresh(long now) {
+        if (now - lastRead < READ_INTERVAL_MS) {
             return;
         }
         lastRead = now;
         Path state = directory().resolve("media.txt");
         try {
             if (Files.notExists(state)) {
+                resetTrack();
                 return;
             }
-            var lines = Files.readAllLines(state, StandardCharsets.UTF_8);
-            if (lines.size() >= 3) {
-                title = lines.get(0).trim();
-                artist = lines.get(1).trim();
-                status = lines.get(2).trim();
+            byte[] raw = Files.readAllBytes(state);
+            if (raw.length == 0) {
+                resetTrack();
+                return;
             }
+            String text = new String(raw, StandardCharsets.UTF_8);
+            // The helper writes UTF-8 without a BOM; old or foreign files may carry one.
+            if (text.charAt(0) == '\uFEFF') {
+                text = text.substring(1);
+            }
+            String[] lines = text.split("\\R", -1);
+            String first = lines.length > 0 ? lines[0].trim() : "";
+            if (first.isEmpty() || first.equalsIgnoreCase("none")) {
+                resetTrack();
+                return;
+            }
+            title = first;
+            artist = lines.length > 1 ? lines[1].trim() : "";
+            status = lines.length > 2 ? lines[2].trim() : "";
         } catch (IOException ignored) {
+            resetTrack();
         }
     }
 
     private void pollKeys() {
-        if (!controls.get() || mc.getWindow() == null) {
+        if (mc.getWindow() == null) {
             return;
         }
         long handle = mc.getWindow().getHandle();
@@ -177,9 +248,15 @@ public class MediaPlayer extends HudWidget {
             $dir = Split-Path -Parent $MyInvocation.MyCommand.Path
             $state = Join-Path $dir 'media.txt'
             $cmd = Join-Path $dir 'media.cmd'
+            function Save-State([string] $text) {
+                [System.IO.File]::WriteAllText($state, $text, (New-Object System.Text.UTF8Encoding($false)))
+            }
             Add-Type -AssemblyName System.Runtime.WindowsRuntime
+            # Pick the generic AsTask[TResult](IAsyncOperation[TResult]) overload: a plain
+            # -First 1 also matches AsTask(IAsyncAction), which cannot be made generic.
             $asTask = [System.WindowsRuntimeSystemExtensions].GetMethods() |
-                Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 } | Select-Object -First 1
+                Where-Object { $_.Name -eq 'AsTask' -and $_.IsGenericMethodDefinition -and $_.GetGenericArguments().Count -eq 1 -and $_.GetParameters().Count -eq 1 } |
+                Select-Object -First 1
             function Await($op, $type) {
                 $task = $asTask.MakeGenericMethod($type).Invoke($null, @($op))
                 $task.Wait(2000) | Out-Null
@@ -198,7 +275,10 @@ public class MediaPlayer extends HudWidget {
                         }
                     }
                     if ($session -eq $null -and $sessions.Count -gt 0) { $session = $sessions[0] }
-                    if ($session -ne $null) {
+                    if ($session -eq $null) {
+                        if (Test-Path $cmd) { Remove-Item $cmd -Force }
+                        Save-State "none`n"
+                    } else {
                         $props = Await ($session.TryGetMediaPropertiesAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties])
                         $info = $session.GetPlaybackInfo()
                         $status = 'paused'
@@ -210,7 +290,7 @@ public class MediaPlayer extends HudWidget {
                             if ($action -match 'playpause') { $null = Await ($session.TryTogglePlayPauseAsync()) ([bool]) }
                             if ($action -match 'next') { $null = Await ($session.TrySkipNextAsync()) ([bool]) }
                         }
-                        [System.IO.File]::WriteAllText($state, $text, (New-Object System.Text.UTF8Encoding($false)))
+                        Save-State $text
                     }
                 } catch { }
                 Start-Sleep -Milliseconds 700

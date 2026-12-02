@@ -87,7 +87,7 @@ public final class StaffWidget extends HudWidget {
 
     private void row(DrawContext context, int x, int y, String name, int color) {
         HudStyle.begin(context, x, y, widgetWidth(), HudStyle.Icon.SHIELD, 0xFFE05A5A);
-        UiFont.SMALL.draw(context, MinecraftClient.getInstance().textRenderer, name,
+        UiFont.HUD.draw(context, MinecraftClient.getInstance().textRenderer, name,
                 x + HudStyle.PADDING + HudStyle.ICON + 2, y + 4, Theme.TEXT);
         HudStyle.end(context, x, y, widgetWidth(), "STAFF", color);
     }

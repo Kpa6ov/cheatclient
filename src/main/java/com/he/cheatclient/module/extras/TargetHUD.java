@@ -1,6 +1,8 @@
 package com.he.cheatclient.module.extras;
 
+import com.google.gson.JsonElement;
 import com.he.cheatclient.CheatClient;
+import com.he.cheatclient.gui.HudStyle;
 import com.he.cheatclient.gui.Theme;
 import com.he.cheatclient.gui.UiFont;
 import com.he.cheatclient.module.Category;
@@ -9,22 +11,61 @@ import com.he.cheatclient.module.combat.KillAura;
 import com.he.cheatclient.setting.BoolSetting;
 import com.he.cheatclient.setting.ColorSetting;
 import com.he.cheatclient.setting.NumberSetting;
-import com.he.cheatclient.util.RenderUtil;
+import net.minecraft.client.font.TextRenderer;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.entity.LivingEntity;
+import net.minecraft.item.ItemStack;
+import net.minecraft.item.Items;
 import net.minecraft.util.hit.EntityHitResult;
+import org.joml.Matrix3x2fStack;
 
 import java.util.Locale;
 
-/** Compact panel with the current aura target or the entity under the crosshair. */
+/**
+ * Target readout in the shared HUD pill style: a single row with a crosshair icon,
+ * the name, HP as digits, the distance and the held item. There is deliberately no
+ * health bar - the numbers carry the same information with less visual noise.
+ */
 public class TargetHUD extends Module {
+    /** Gap between two pieces of content inside the pill. */
+    private static final int GAP = 4;
+    /** Held item sprite is 16x16; it is scaled to the 8 px icon slot to fit the row. */
+    private static final int ITEM_SIZE = HudStyle.ICON;
+    private static final float ITEM_SCALE = ITEM_SIZE / 16.0f;
+    /** Long nicknames are ellipsized so the pill stays compact. */
+    private static final int NAME_LIMIT = 120;
+    /** Base Y offset from the screen centre, the same as the old panel. */
+    private static final int CENTER_OFFSET_Y = 42;
+    /**
+     * The previous build stored the MINT accent as the default colour. That value is
+     * kept as "follow Theme.ACCENT", so old configs automatically match the palette.
+     */
+    private static final int THEME_COLOR = 0xFF6BD98A;
+    /** Old default opacity; configs that still carry it are moved to the pill default. */
+    private static final int LEGACY_OPACITY = 92;
+
     private final BoolSetting health = add(new BoolSetting("Health", true));
     private final BoolSetting distance = add(new BoolSetting("Distance", true));
     private final BoolSetting heldItem = add(new BoolSetting("Held Item", true));
-    private final ColorSetting color = add(new ColorSetting("Color", 0xFF6BD98A));
+    private final ColorSetting color = add(new ColorSetting("Color", THEME_COLOR));
     private final NumberSetting offsetX = add(new NumberSetting("Offset X", 0, -300, 300, 1));
     private final NumberSetting offsetY = add(new NumberSetting("Offset Y", 0, -300, 300, 1));
-    private final NumberSetting opacity = add(new NumberSetting("Opacity", 92, 20, 100, 1));
+    private final NumberSetting opacity = add(new NumberSetting("Opacity", 54, 20, 100, 1) {
+        @Override
+        public void fromJson(JsonElement json) {
+            super.fromJson(json);
+            // The old panel used a 92 % black fill; a saved 92 was never a choice.
+            if (get().intValue() == LEGACY_OPACITY) {
+                set(54.0);
+            }
+        }
+    });
+
+    /** Bounds of the last drawn frame, used by the HUD editor. */
+    private int lastLeft;
+    private int lastTop;
+    private int lastWidth = HudStyle.ICON * 2 + HudStyle.PADDING * 2;
+    private int lastHeight = HudStyle.HEIGHT;
 
     public TargetHUD() {
         super("TargetHUD", "Цель, здоровье, дистанция и предмет в руке", Category.RENDER);
@@ -43,12 +84,24 @@ public class TargetHUD extends Module {
         offsetY.set((double) Math.max(-400, Math.min(400, y)));
     }
 
+    /** Real width of the last drawn pill, including the held item when shown. */
     public int panelWidth() {
-        return 146;
+        return Math.max(1, lastWidth);
     }
 
+    /** Real height of the last drawn pill; always one HudStyle row. */
     public int panelHeight() {
-        return 46;
+        return Math.max(1, lastHeight);
+    }
+
+    /** Left edge of the last drawn pill in scaled screen coordinates. */
+    public int panelLeft() {
+        return lastLeft;
+    }
+
+    /** Top edge of the last drawn pill in scaled screen coordinates. */
+    public int panelTop() {
+        return lastTop;
     }
 
     public void renderHud(DrawContext context) {
@@ -59,59 +112,99 @@ public class TargetHUD extends Module {
         if (target == null || target == mc.player || !target.isAlive() || target.isRemoved()) {
             return;
         }
-
-        String name = target.getName().getString();
         float hp = target.getHealth() + target.getAbsorptionAmount();
-        float maxHp = Math.max(1.0f, target.getMaxHealth());
-        String healthText = health.get() ? String.format(Locale.ROOT, "%.1f HP", hp) : "";
-        String distanceText = distance.get()
-                ? String.format(Locale.ROOT, "%.1fm", mc.player.distanceTo(target)) : "";
-        String itemText = heldItem.get() && !target.getMainHandStack().isEmpty()
-                ? target.getMainHandStack().getName().getString() : "";
+        drawPill(context, target.getName().getString(),
+                String.format(Locale.ROOT, "%.1f HP", hp),
+                String.format(Locale.ROOT, "%.1fm", mc.player.distanceTo(target)),
+                target.getMainHandStack());
+    }
 
-        int nameWidth = UiFont.BODY.width(mc.textRenderer, name);
-        int healthWidth = UiFont.SMALL_BOLD.width(mc.textRenderer, healthText);
-        int distanceWidth = UiFont.SMALL.width(mc.textRenderer, distanceText);
-        int itemWidth = UiFont.SMALL.width(mc.textRenderer, itemText);
-        int rowWidth = nameWidth + (health.get() ? healthWidth + 10 : 0)
-                + (distance.get() ? distanceWidth + 6 : 0);
-        int width = Math.max(146, Math.max(rowWidth, itemWidth) + 18);
-        int height = health.get() ? (itemText.isEmpty() ? 36 : 46) : (itemText.isEmpty() ? 26 : 36);
-        int left = mc.getWindow().getScaledWidth() / 2 - width / 2 + offsetX.get().intValue();
-        int top = mc.getWindow().getScaledHeight() / 2 + 42 + offsetY.get().intValue();
-        int alpha = Math.round(255f * opacity.get().intValue() / 100f);
+    /**
+     * Draws the pill with sample data. The HUD editor calls it so the preview uses
+     * exactly the same layout as the live widget instead of a second copy.
+     */
+    public void renderPreview(DrawContext context) {
+        drawPill(context, "Player123", "18.5 HP", "3.4m", new ItemStack(Items.DIAMOND_SWORD));
+    }
 
-        Theme.rounded(context, left, top, width, height, 6, (alpha << 24) | 0x0B0C10);
-        Theme.border(context, left, top, width, height, 6, 0x33FFFFFF);
-        context.fill(left + 1, top + 1, left + 3, top + height - 1, color.get());
+    private void drawPill(DrawContext context, String rawName, String healthText,
+                          String distanceText, ItemStack heldStack) {
+        TextRenderer textRenderer = mc.textRenderer;
+        String name = UiFont.HUD.trim(textRenderer, rawName, NAME_LIMIT);
+        boolean showHealth = health.get() && !healthText.isEmpty();
+        boolean showDistance = distance.get() && !distanceText.isEmpty();
+        boolean showItem = heldItem.get() && heldStack != null && !heldStack.isEmpty();
 
-        int textY = top + 7;
-        UiFont.BODY.drawShadow(context, mc.textRenderer, name, left + 9, textY, color.get());
-        int right = left + width - 8;
-        if (health.get()) {
-            UiFont.SMALL_BOLD.drawRight(context, mc.textRenderer, healthText, right, textY + 1,
-                    RenderUtil.healthColor(hp / maxHp));
-            right -= healthWidth + 8;
+        int nameWidth = UiFont.HUD.width(textRenderer, name);
+        int healthWidth = showHealth ? UiFont.HUD.width(textRenderer, healthText) : 0;
+        int distanceWidth = showDistance ? UiFont.HUD.width(textRenderer, distanceText) : 0;
+
+        int width = HudStyle.PADDING * 2 + HudStyle.ICON + 2 + nameWidth;
+        if (showHealth) {
+            width += GAP + healthWidth;
         }
-        if (distance.get()) {
-            UiFont.SMALL.drawRight(context, mc.textRenderer, distanceText, right, textY + 1,
-                    0xFF9A9DA6);
+        if (showDistance) {
+            width += GAP + distanceWidth;
         }
-        if (heldItem.get() && !target.getMainHandStack().isEmpty()) {
-            context.drawItem(target.getMainHandStack(), left + 7, textY + 11);
+        if (showItem) {
+            width += GAP + ITEM_SIZE;
         }
 
-        if (health.get()) {
-            int barLeft = left + 9;
-            int barTop = top + height - 10;
-            int barWidth = width - 18;
-            context.fill(barLeft, barTop, barLeft + barWidth, barTop + 4, 0x30FFFFFF);
-            int filled = Math.round(barWidth * Math.max(0.0f, Math.min(1.0f, hp / maxHp)));
-            if (filled > 0) {
-                context.fill(barLeft, barTop, barLeft + filled, barTop + 4,
-                        RenderUtil.healthColor(hp / maxHp));
-            }
+        int left = mc.getWindow().getScaledWidth() / 2 - width / 2 + offsetX();
+        int top = mc.getWindow().getScaledHeight() / 2 + CENTER_OFFSET_Y + offsetY();
+        lastLeft = left;
+        lastTop = top;
+        lastWidth = width;
+        lastHeight = HudStyle.HEIGHT;
+
+        int alpha = Math.round(255.0f * opacity.get().intValue() / 100.0f);
+        int accent = accent();
+        Theme.rounded(context, left, top, width, HudStyle.HEIGHT, HudStyle.HEIGHT / 2,
+                (alpha << 24) | 0x0B0C10);
+        Theme.border(context, left, top, width, HudStyle.HEIGHT, HudStyle.HEIGHT / 2, 0x22FFFFFF);
+
+        HudStyle.drawIcon(context, left + HudStyle.PADDING - 2, top, HudStyle.Icon.PLAYER, accent);
+        int baseline = UiFont.HUD.baselineInBox(top, HudStyle.HEIGHT);
+        int x = left + HudStyle.PADDING + HudStyle.ICON + 2;
+        UiFont.HUD.drawBaseline(context, textRenderer, name, x, baseline, Theme.TEXT);
+        x += nameWidth;
+        if (showHealth) {
+            x += GAP;
+            UiFont.HUD.drawBaseline(context, textRenderer, healthText, x, baseline, accent);
+            x += healthWidth;
         }
+        if (showDistance) {
+            x += GAP;
+            UiFont.HUD.drawBaseline(context, textRenderer, distanceText, x, baseline, Theme.TEXT_DIM);
+            x += distanceWidth;
+        }
+        if (showItem) {
+            x += GAP;
+            drawHeldItem(context, heldStack, x, top);
+        }
+    }
+
+    /**
+     * The vanilla item sprite is 16x16; drawing it at half GUI scale keeps it inside
+     * the one-row pill (and is pixel-perfect at GUI scale 2, where 8 logical pixels
+     * are exactly 16 physical ones).
+     */
+    private void drawHeldItem(DrawContext context, ItemStack stack, int x, int top) {
+        Matrix3x2fStack matrices = context.getMatrices();
+        matrices.pushMatrix();
+        matrices.translate(x, top + (HudStyle.HEIGHT - ITEM_SIZE) / 2.0f);
+        matrices.scale(ITEM_SCALE, ITEM_SCALE);
+        context.drawItem(stack, 0, 0);
+        matrices.popMatrix();
+    }
+
+    /** User colour, with the legacy default acting as "follow the theme accent". */
+    private int accent() {
+        int value = color.get();
+        if (value == THEME_COLOR) {
+            return Theme.ACCENT;
+        }
+        return 0xFF000000 | (value & 0x00FFFFFF);
     }
 
     private LivingEntity currentTarget() {

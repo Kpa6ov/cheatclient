@@ -4,6 +4,7 @@ import com.he.cheatclient.gui.HudStyle;
 import com.he.cheatclient.gui.Theme;
 import com.he.cheatclient.gui.UiFont;
 import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.font.TextRenderer;
 import net.minecraft.client.gui.DrawContext;
 
 import java.util.ArrayList;
@@ -11,14 +12,21 @@ import java.util.List;
 
 /**
  * Toast stack for module toggles and update messages, drawn in the shared pill style.
- * Entries fade out on their own.
+ * Every toast is its own pill, sized to its text, and the pill fades out together with
+ * its text instead of staying on screen at full opacity.
  */
 public class Notifications extends HudWidget {
     private static final List<Entry> ENTRIES = new ArrayList<>();
     private static final long LIFETIME_MS = 3000L;
+    private static final long FADE_MS = 800L;
+    private static final int MAX_TEXT_WIDTH = 220;
+    /** Gap between two stacked pills. */
+    private static final int ROW_GAP = 2;
+
+    private int lastWidth = HudStyle.PADDING * 2 + HudStyle.ICON + 2 + 40;
 
     public Notifications() {
-        super("Notifications", "Всплывающие уведомления", 240, 110);
+        super("Notifications", "Всплывающие уведомления", 240, -150);
     }
 
     /** Adds a toast; safe to call from any thread. */
@@ -39,20 +47,21 @@ public class Notifications extends HudWidget {
     }
 
     public int widgetWidth() {
-        return 168;
+        return lastWidth;
     }
 
     public int widgetHeight() {
-        return HudStyle.HEIGHT * 2 + 2;
+        return Math.max(HudStyle.HEIGHT, dynamicHeight);
     }
 
     public void renderWidget(DrawContext context, boolean preview) {
         int x = screenX();
         int y = screenY();
-        var tr = MinecraftClient.getInstance().textRenderer;
         if (preview) {
-            pill(context, x, y, "KillAura включён", 255);
-            pill(context, x, y + HudStyle.HEIGHT + 2, "Обновление 1.0.20", 170);
+            int firstWidth = pill(context, x, y, "KillAura включён", 255);
+            int secondWidth = pill(context, x, y + HudStyle.HEIGHT + ROW_GAP,
+                    "Обновление 1.0.20", 170);
+            lastWidth = Math.max(firstWidth, secondWidth);
             setRows(2);
             return;
         }
@@ -63,22 +72,44 @@ public class Notifications extends HudWidget {
             snapshot = new ArrayList<>(ENTRIES);
         }
         int rowY = y;
+        int widest = 0;
         for (Entry entry : snapshot) {
             long age = now - entry.at;
-            float fade = 1.0f - Math.max(0.0f, (age - (LIFETIME_MS - 800L)) / 800.0f);
+            float fade = 1.0f - Math.max(0.0f, (age - (LIFETIME_MS - FADE_MS)) / (float) FADE_MS);
             int alpha = Math.round(255 * Math.max(0.0f, Math.min(1.0f, fade)));
-            pill(context, x, rowY, entry.text, alpha);
-            rowY += HudStyle.HEIGHT + 2;
+            widest = Math.max(widest, pill(context, x, rowY, entry.text, alpha));
+            rowY += HudStyle.HEIGHT + ROW_GAP;
+        }
+        if (widest > 0) {
+            lastWidth = widest;
         }
         setRows(snapshot.size());
     }
 
-    private void pill(DrawContext context, int x, int y, String text, int alpha) {
-        HudStyle.begin(context, x, y, widgetWidth(), HudStyle.Icon.BELL, Theme.ACCENT);
-        int color = (Math.max(0, Math.min(255, alpha)) << 24) | (Theme.TEXT & 0xFFFFFF);
-        UiFont.SMALL.draw(context, MinecraftClient.getInstance().textRenderer,
-                UiFont.SMALL.trim(MinecraftClient.getInstance().textRenderer, text, widgetWidth() - 40),
-                x + HudStyle.PADDING + HudStyle.ICON + 2, y + 4, color);
+    /** Draws one toast pill sized to its text and returns the pill width. */
+    private int pill(DrawContext context, int x, int y, String text, int alpha) {
+        TextRenderer tr = MinecraftClient.getInstance().textRenderer;
+        String shown = UiFont.HUD.trim(tr, text, MAX_TEXT_WIDTH);
+        int textX = x + HudStyle.PADDING + HudStyle.ICON + 2;
+        int width = HudStyle.PADDING + HudStyle.ICON + 2 + UiFont.HUD.width(tr, shown)
+                + HudStyle.PADDING;
+        Theme.rounded(context, x, y, width, HudStyle.HEIGHT, HudStyle.HEIGHT / 2,
+                fade(0x8A0B0C10, alpha));
+        Theme.border(context, x, y, width, HudStyle.HEIGHT, HudStyle.HEIGHT / 2,
+                fade(0x22FFFFFF, alpha));
+        HudStyle.drawIcon(context, x + HudStyle.PADDING - 2, y, HudStyle.Icon.BELL,
+                fade(Theme.ACCENT, alpha));
+        // Same baseline as every other single-line HudStyle pill; never a hand-tuned y.
+        UiFont.HUD.drawBaseline(context, tr, shown, textX,
+                UiFont.HUD.baselineInBox(y, HudStyle.HEIGHT), fade(Theme.TEXT, alpha));
+        return width;
+    }
+
+    /** Scales the alpha channel of {@code color} by {@code alpha} (0..255). */
+    private static int fade(int color, int alpha) {
+        int base = (color >>> 24) & 0xFF;
+        int scaled = Math.round(base * Math.max(0, Math.min(255, alpha)) / 255f);
+        return (scaled << 24) | (color & 0xFFFFFF);
     }
 
     private record Entry(String text, long at) {

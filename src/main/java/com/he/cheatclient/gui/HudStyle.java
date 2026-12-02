@@ -193,8 +193,8 @@ public final class HudStyle {
     }
 
     public static void end(DrawContext context, int x, int y, int width, String value, int color) {
-        UiFont.SMALL.drawRightBaseline(context, net.minecraft.client.MinecraftClient.getInstance().textRenderer,
-                value, x + width - PADDING, UiFont.SMALL.baselineInBox(y, HEIGHT), color);
+        UiFont.HUD.drawRightBaseline(context, net.minecraft.client.MinecraftClient.getInstance().textRenderer,
+                value, x + width - PADDING, UiFont.HUD.baselineInBox(y, HEIGHT), color);
     }
 
     public static void drawIcon(DrawContext context, int x, int y, Icon icon, int color) {

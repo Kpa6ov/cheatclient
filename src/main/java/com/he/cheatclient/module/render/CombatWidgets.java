@@ -28,8 +28,8 @@ public final class CombatWidgets {
     private static int row(DrawContext context, int x, int y, int width, HudStyle.Icon icon,
                            String label, String value, int labelColor, int valueColor) {
         HudStyle.begin(context, x, y, width, icon, Theme.ACCENT);
-        UiFont.SMALL.draw(context, MinecraftClient.getInstance().textRenderer, label,
-                x + HudStyle.PADDING + HudStyle.ICON + 2, y + 4, labelColor);
+        UiFont.HUD.draw(context, MinecraftClient.getInstance().textRenderer, label,
+                x + HudStyle.PADDING + HudStyle.ICON + 2, UiFont.HUD.baselineInBox(y, HudStyle.HEIGHT), labelColor);
         HudStyle.end(context, x, y, width, value, valueColor);
         return y + HudStyle.HEIGHT + 2;
     }
@@ -78,16 +78,16 @@ public final class CombatWidgets {
         /** Pill, then the vanilla effect sprite (9x9), 3 px, then the name and the timer. */
         private static void effectRow(DrawContext context, int x, int y, RegistryEntry<StatusEffect> type,
                                       String label, String value, int labelColor, int valueColor) {
-            Theme.rounded(context, x, y, ROW_WIDTH, HudStyle.HEIGHT, HudStyle.HEIGHT / 2, 0x990B0C10);
-            Theme.border(context, x, y, ROW_WIDTH, HudStyle.HEIGHT, HudStyle.HEIGHT / 2, 0x33FFFFFF);
+            Theme.rounded(context, x, y, ROW_WIDTH, HudStyle.HEIGHT, HudStyle.HEIGHT / 2, 0x8A0B0C10);
+            Theme.border(context, x, y, ROW_WIDTH, HudStyle.HEIGHT, HudStyle.HEIGHT / 2, 0x22FFFFFF);
             int iconX = x + HudStyle.PADDING - 2;
             int iconY = y + (HudStyle.HEIGHT - ICON_WIDTH) / 2;
             if (!drawEffectIcon(context, type, iconX, iconY)) {
                 // Fallback to the previous coloured square when the sprite is unavailable.
                 Theme.rounded(context, iconX, iconY + 1, 8, 8, 2, 0xFF000000 | type.value().getColor());
             }
-            UiFont.SMALL.draw(context, MinecraftClient.getInstance().textRenderer, label,
-                    iconX + ICON_WIDTH + ICON_GAP, y + 4, labelColor);
+            UiFont.HUD.draw(context, MinecraftClient.getInstance().textRenderer, label,
+                    iconX + ICON_WIDTH + ICON_GAP, UiFont.HUD.baselineInBox(y, HudStyle.HEIGHT), labelColor);
             HudStyle.end(context, x, y, ROW_WIDTH, value, valueColor);
         }
 

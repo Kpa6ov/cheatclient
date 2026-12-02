@@ -38,6 +38,8 @@ public enum UiFont {
     TITLE("medium", 14.0f),
     TITLE_BOLD("semibold", 14.0f),
     CLOSE("medium", 16.0f),
+    HUD("medium", 8.5f),
+    HUD_BOLD("semibold", 8.5f),
     ICONS("icons", 9.5f),
     FA("fa", 8.5f);
 

@@ -58,11 +58,7 @@ public final class HudEditor {
 
         TargetHUD target = CheatClient.MODULES.get(TargetHUD.class);
         if (target != null) {
-            int w = 146;
-            int h = 46;
-            int left = screenW / 2 - w / 2 + target.offsetX();
-            int top = screenH / 2 + 42 + target.offsetY();
-            previewTarget(context, m, left, top, w, h, mouseX, mouseY);
+            previewTarget(context, m, target, mouseX, mouseY);
         }
 
         HudStats stats = CheatClient.MODULES.get(HudStats.class);
@@ -93,23 +89,18 @@ public final class HudEditor {
                 x + 3, y - 10, Theme.ACCENT);
     }
 
-    /** Sample target panel: name, HP, distance, held item and health bar. */
-    private static void previewTarget(DrawContext context, GuiMetrics m, int x, int y, int w, int h,
+    /**
+     * Sample target pill. The module draws the sample itself, so the editor shows
+     * exactly the live layout - icon, name, HP, distance and held item - and the frame
+     * follows the real panelWidth()/panelHeight() instead of a fixed 146x46 box.
+     */
+    private static void previewTarget(DrawContext context, GuiMetrics m, TargetHUD target,
                                       int mouseX, int mouseY) {
-        boolean hovered = inside(mouseX, mouseY, x, y, w, h);
-        Theme.panel(context, x, y, w, h, m.radius(4), 0xE00E0F12);
-        Theme.border(context, x, y, w, h, m.radius(4), Theme.alpha(Theme.ACCENT, hovered ? 220 : 120));
-        context.fill(x + 1, y + 1, x + 3, y + h - 1, 0xFFF0A35A);
-        var tr = MinecraftClient.getInstance().textRenderer;
-        UiFont.BODY.draw(context, tr, "Player123", x + 9, y + 7, 0xFFF0A35A);
-        UiFont.SMALL_BOLD.drawRight(context, tr, "18.5 HP", x + w - 8, y + 8, 0xFF6BD98A);
-        UiFont.SMALL.draw(context, tr, "Diamond Sword", x + 9, y + 21, 0xFF9A9DA6);
-        UiFont.SMALL.drawRight(context, tr, "3.4m", x + w - 8, y + 21, 0xFF9A9DA6);
-        int barLeft = x + 9;
-        int barTop = y + h - 11;
-        int barW = w - 18;
-        context.fill(barLeft, barTop, barLeft + barW, barTop + 4, 0x30FFFFFF);
-        context.fill(barLeft, barTop, barLeft + Math.round(barW * 0.72f), barTop + 4, 0xFF6BD98A);
+        target.renderPreview(context);
+        int w = target.panelWidth();
+        int h = target.panelHeight();
+        frame(context, m, target.panelLeft() - 2, target.panelTop() - 2, w + 4, h + 4,
+                target.name, mouseX, mouseY);
     }
 
     /** Sample stats row: armor icons with durability, food, pearls, apples. */
@@ -156,9 +147,9 @@ public final class HudEditor {
 
         TargetHUD target = CheatClient.MODULES.get(TargetHUD.class);
         if (target != null) {
-            int left = screenW / 2 - 73 + target.offsetX();
-            int top = screenH / 2 + 42 + target.offsetY();
-            if (inside(mouseX, mouseY, left, top, 146, 46)) {
+            int left = target.panelLeft();
+            int top = target.panelTop();
+            if (inside(mouseX, mouseY, left, top, target.panelWidth(), target.panelHeight())) {
                 dragging = 0;
                 grabX = (int) mouseX;
                 grabY = (int) mouseY;
@@ -264,7 +255,8 @@ public final class HudEditor {
 
     private static int currentWidth() {
         if (dragging == 0) {
-            return 146;
+            TargetHUD target = CheatClient.MODULES == null ? null : CheatClient.MODULES.get(TargetHUD.class);
+            return target == null ? 1 : target.panelWidth();
         }
         if (dragging == 2 && draggingWidget != null) {
             return draggingWidget.widgetWidth();
@@ -274,7 +266,8 @@ public final class HudEditor {
 
     private static int currentHeight() {
         if (dragging == 0) {
-            return 46;
+            TargetHUD target = CheatClient.MODULES == null ? null : CheatClient.MODULES.get(TargetHUD.class);
+            return target == null ? 1 : target.panelHeight();
         }
         if (dragging == 2 && draggingWidget != null) {
             return draggingWidget.widgetHeight();
