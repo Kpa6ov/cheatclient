@@ -1,10 +1,11 @@
 {
-    "version":  "1.0.30",
-    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.30.jar",
-    "sha256":  "9114a3e832c2fcf23ac05e3298ef69c4247bee9ed505da8d492f6033f49ee0bb",
+    "version":  "1.0.31",
+    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.31.jar",
+    "sha256":  "19ea0d01c94e02b0c5b329de40b14d6b7a9bbeea2a442ade9a1b745ddc309bbb",
     "notes":  "",
     "changes":  [
-                    "MediaPlayer: фильтр источника, по умолчанию Яндекс.Музыка"
+                    "MediaPlayer в капсуле с иконкой",
+                    "TargetHUD в общем стиле"
                 ],
-    "built":  "2026-12-02 19:34"
+    "built":  "2026-12-02 19:36"
 }
