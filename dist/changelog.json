@@ -1,33 +1,31 @@
 [
     {
-        "version":  "1.0.31",
+        "version":  "1.0.32",
         "changes":  [
-                        "MediaPlayer в капсуле с иконкой",
-                        "TargetHUD в общем стиле"
+                        "Уведомления: одна строка на модуль, повторное переключение заменяет её",
+                        "FPS и TPS получили разные иконки"
                     ]
     },
     {
         "value":  [
                       {
-                          "version":  "1.0.30",
+                          "version":  "1.0.31",
                           "changes":  [
-                                          "MediaPlayer: фильтр источника, по умолчанию Яндекс.Музыка"
+                                          "MediaPlayer в капсуле с иконкой",
+                                          "TargetHUD в общем стиле"
                                       ]
                       },
                       {
                           "value":  [
                                         {
-                                            "version":  "1.0.29",
+                                            "version":  "1.0.30",
                                             "changes":  [
-                                                            "Пикер предметов: поиск по названию с иконками",
-                                                            "HudStats: строка Add Item открывает пикер",
-                                                            "SpearSwap: выбор предмета пикером",
-                                                            "Staff и Notifications в пилюлях"
+                                                            "MediaPlayer: фильтр источника, по умолчанию Яндекс.Музыка"
                                                         ]
                                         },
                                         {
                                             "value":  [
-                                                          "@{version=1.0.28; changes=System.Object[]}",
+                                                          "@{version=1.0.29; changes=System.Object[]}",
                                                           "@{value=System.Object[]; Count=2}"
                                                       ],
                                             "Count":  2

@@ -1,11 +1,11 @@
 {
-    "version":  "1.0.31",
-    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.31.jar",
-    "sha256":  "19ea0d01c94e02b0c5b329de40b14d6b7a9bbeea2a442ade9a1b745ddc309bbb",
+    "version":  "1.0.32",
+    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.32.jar",
+    "sha256":  "d1770fbc75ec4119aa544ac5cc6a8e699f9e074970976636609310b65c817009",
     "notes":  "",
     "changes":  [
-                    "MediaPlayer в капсуле с иконкой",
-                    "TargetHUD в общем стиле"
+                    "Уведомления: одна строка на модуль, повторное переключение заменяет её",
+                    "FPS и TPS получили разные иконки"
                 ],
-    "built":  "2026-12-02 19:36"
+    "built":  "2026-12-02 19:56"
 }
