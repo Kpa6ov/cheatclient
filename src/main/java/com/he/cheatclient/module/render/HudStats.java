@@ -2,32 +2,38 @@ package com.he.cheatclient.module.render;
 
 import com.he.cheatclient.gui.Theme;
 import com.he.cheatclient.gui.UiFont;
-import com.he.cheatclient.module.Category;
-import com.he.cheatclient.module.Module;
 import com.he.cheatclient.setting.BoolSetting;
 import com.he.cheatclient.setting.NumberSetting;
-import com.he.cheatclient.setting.TextSetting;
+import com.he.cheatclient.setting.StringListSetting;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
 import net.minecraft.registry.Registries;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+
 /**
- * Extra HUD readouts drawn as icons: armor pieces with durability on the left, and a
- * row of watched items (pearls, apples, potions) with their counts.
+ * Armor, saturation and any items you want counted. The watched list is editable in
+ * the ClickGUI: add wind charges, totems, snowballs — or drop a line to stop counting.
  */
-public class HudStats extends Module {
+public class HudStats extends com.he.cheatclient.module.Module {
     private static HudStats INSTANCE;
-    private final BoolSetting saturationBar = add(new BoolSetting("Saturation Bar", true));
+
     private final BoolSetting armor = add(new BoolSetting("Armor", true));
+    private final BoolSetting saturationBar = add(new BoolSetting("Saturation Bar", true));
+    private final BoolSetting saturationIcon = add(new BoolSetting("Saturation Icon", true));
     private final BoolSetting resources = add(new BoolSetting("Resources", true));
-    private final TextSetting watch = add(new TextSetting("Watch",
-            "minecraft:ender_pearl,minecraft:golden_apple,minecraft:potion"));
+    private final BoolSetting showZero = add(new BoolSetting("Show Zero", false));
+    private final StringListSetting items = add(new StringListSetting("Items", List.of(
+            "minecraft:ender_pearl", "minecraft:golden_apple", "minecraft:potion",
+            "minecraft:wind_charge")));
     private final NumberSetting offsetX = add(new NumberSetting("Offset X", 0, -400, 400, 1));
     private final NumberSetting offsetY = add(new NumberSetting("Offset Y", -60, -400, 400, 1));
 
     public HudStats() {
-        super("HudStats", "Броня и предметы иконками на экране", Category.RENDER);
+        super("HudStats", "Броня, насыщение и любые предметы иконками", com.he.cheatclient.module.Category.RENDER);
         INSTANCE = this;
     }
 
@@ -55,6 +61,7 @@ public class HudStats extends Module {
         int left = mc.getWindow().getScaledWidth() / 2 - 60 + offsetX();
         int top = mc.getWindow().getScaledHeight() / 2 + offsetY();
         int x = left;
+        var tr = mc.textRenderer;
 
         if (armor.get()) {
             for (net.minecraft.entity.EquipmentSlot slot : new net.minecraft.entity.EquipmentSlot[]{
@@ -67,8 +74,7 @@ public class HudStats extends Module {
                 context.drawItem(stack, x, top);
                 if (stack.isDamageable() && stack.getMaxDamage() > 0) {
                     int durability = stack.getMaxDamage() - stack.getDamage();
-                    UiFont.SMALL_BOLD.draw(context, mc.textRenderer, String.valueOf(durability),
-                            x + 1, top + 9, 0xFFEAEAEA);
+                    UiFont.SMALL_BOLD.draw(context, tr, String.valueOf(durability), x + 1, top + 9, 0xFFEAEAEA);
                 }
                 x += 18;
             }
@@ -76,61 +82,84 @@ public class HudStats extends Module {
                 x += 4;
             }
         }
-        if (true) {
+
+        if (saturationIcon.get()) {
             float saturation = mc.player.getHungerManager().getSaturationLevel();
             if (saturation > 0.01f) {
                 context.drawItem(new ItemStack(Items.COOKED_BEEF), x, top);
-                int gold = 0xFFFFC24A;
-                UiFont.SMALL_BOLD.draw(context, mc.textRenderer,
-                        String.valueOf(Math.round(saturation)), x + 17, top + 9, gold);
+                UiFont.SMALL_BOLD.draw(context, tr, String.valueOf(Math.round(saturation)),
+                        x + 17, top + 9, 0xFFFFC24A);
                 x += 26;
             }
         }
-        if (resources.get()) {
-            for (String id : watch.get().split(",")) {
-                String trimmed = id.trim();
-                if (trimmed.isEmpty()) {
-                    continue;
-                }
-                ItemStack stack = findStack(trimmed);
-                if (stack.isEmpty()) {
-                    continue;
-                }
-                context.drawItem(stack, x, top);
-                int count = countOf(trimmed);
-                UiFont.SMALL_BOLD.draw(context, mc.textRenderer, String.valueOf(count),
-                        x + 17, top + 9, Theme.ACCENT);
-                x += 26;
+
+        if (!resources.get()) {
+            return;
+        }
+        for (String entry : items.get()) {
+            String id = entry == null ? "" : entry.trim();
+            if (id.isEmpty()) {
+                continue;
             }
+            ItemStack stack = findStack(id);
+            int count = countOf(id);
+            if (stack.isEmpty() && count <= 0 && !showZero.get()) {
+                continue;
+            }
+            if (stack.isEmpty()) {
+                stack = new ItemStack(iconFor(id));
+            }
+            context.drawItem(stack, x, top);
+            UiFont.SMALL_BOLD.draw(context, tr, String.valueOf(count), x + 17, top + 9, Theme.ACCENT);
+            x += 26;
         }
     }
 
+    /** Uses the first matching stack so the icon reflects the real item. */
     private ItemStack findStack(String id) {
         for (int slot = 0; slot < mc.player.getInventory().size(); slot++) {
             ItemStack stack = mc.player.getInventory().getStack(slot);
-            if (stack.isEmpty()) {
-                continue;
-            }
-            if (id.equals("minecraft:potion") ? stack.isOf(Items.POTION)
-                    : Registries.ITEM.getId(stack.getItem()).toString().equals(id)) {
+            if (matches(stack, id)) {
                 return stack;
             }
         }
-        return ItemStack.EMPTY;
+        ItemStack offhand = mc.player.getOffHandStack();
+        return matches(offhand, id) ? offhand : ItemStack.EMPTY;
     }
 
     private int countOf(String id) {
         int total = 0;
         for (int slot = 0; slot < mc.player.getInventory().size(); slot++) {
             ItemStack stack = mc.player.getInventory().getStack(slot);
-            if (stack.isEmpty()) {
-                continue;
-            }
-            if (id.equals("minecraft:potion") ? stack.isOf(Items.POTION)
-                    : Registries.ITEM.getId(stack.getItem()).toString().equals(id)) {
+            if (matches(stack, id)) {
                 total += stack.getCount();
             }
         }
+        if (matches(mc.player.getOffHandStack(), id)) {
+            total += mc.player.getOffHandStack().getCount();
+        }
         return total;
+    }
+
+    /** "minecraft:potion" swallows every potion variant, everything else matches exactly. */
+    private boolean matches(ItemStack stack, String id) {
+        if (stack.isEmpty()) {
+            return false;
+        }
+        String normalized = id.toLowerCase(Locale.ROOT);
+        if (normalized.equals("minecraft:potion")) {
+            return stack.isOf(Items.POTION) || stack.isOf(Items.SPLASH_POTION)
+                    || stack.isOf(Items.LINGERING_POTION);
+        }
+        if (normalized.equals("minecraft:all_swords")) {
+            return stack.isIn(net.minecraft.registry.tag.ItemTags.SWORDS);
+        }
+        return Registries.ITEM.getId(stack.getItem()).toString().equals(normalized);
+    }
+
+    /** Placeholder icon when the item is not in the inventory. */
+    private net.minecraft.item.Item iconFor(String id) {
+        var item = Registries.ITEM.get(net.minecraft.util.Identifier.tryParse(id));
+        return item == Items.AIR ? Items.BARRIER : item;
     }
 }
