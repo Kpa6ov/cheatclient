@@ -159,7 +159,7 @@ public final class CombatWidgets {
                 if (shown > 6) {
                     break;
                 }
-                row(context, x, rowY, 150, HudStyle.Icon.LIST, entry[0], entry[1], Theme.TEXT, Theme.ACCENT);
+                row(context, x, rowY, 150, HudStyle.Icon.KEY, entry[0], entry[1], Theme.TEXT, Theme.ACCENT);
                 rowY += HudStyle.HEIGHT + 2;
                 shown++;
             }

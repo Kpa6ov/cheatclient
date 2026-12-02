@@ -133,8 +133,53 @@ public final class HudStyle {
             "........."
     };
 
+    private static final String[] ICON_MONITOR = {
+            "#########",
+            "#.......#",
+            "#.#.#.#.#",
+            "#.......#",
+            "#.#.#.#.#",
+            "#.......#",
+            "#########",
+            "....#....",
+            "..#####.."
+    };
+    private static final String[] ICON_CLOCK = {
+            "..#####..",
+            ".#.....#.",
+            "#...#...#",
+            "#...#...#",
+            "#...###.#",
+            "#.......#",
+            ".#.....#.",
+            "..#####..",
+            "........."
+    };
+    private static final String[] ICON_PLAYER = {
+            "...###...",
+            "..#####..",
+            "..#####..",
+            "...###...",
+            "..#####..",
+            ".#######.",
+            ".#######.",
+            ".##...##.",
+            "........."
+    };
+    private static final String[] ICON_KEY = {
+            "..#####..",
+            ".#.....#.",
+            ".#.....#.",
+            ".#.....#.",
+            ".#.....#.",
+            ".#.....#.",
+            "..#####..",
+            ".........",
+            "........."
+    };
     public enum Icon {
-        SPEED, SIGNAL, SERVER, COMPASS, POTION, CHEST, LIST, BAG, SHIELD, BELL, MEDIA
+        SPEED, SIGNAL, SERVER, COMPASS, POTION, CHEST, LIST, BAG, SHIELD, BELL, MEDIA,
+        MONITOR, CLOCK, PLAYER, KEY
     }
 
     private HudStyle() {
@@ -166,6 +211,10 @@ public final class HudStyle {
             case SHIELD -> ICON_SHIELD;
             case BELL -> ICON_BELL;
             case MEDIA -> ICON_MEDIA;
+            case MONITOR -> ICON_MONITOR;
+            case CLOCK -> ICON_CLOCK;
+            case PLAYER -> ICON_PLAYER;
+            case KEY -> ICON_KEY;
         };
         for (int row = 0; row < mask.length; row++) {
             String line = mask[row];

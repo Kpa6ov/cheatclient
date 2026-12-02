@@ -60,7 +60,7 @@ public final class WorldWidgets {
         }
 
         private void row(DrawContext context, int x, int y, String name, String distance) {
-            HudStyle.begin(context, x, y, widgetWidth(), HudStyle.Icon.LIST, Theme.ACCENT);
+            HudStyle.begin(context, x, y, widgetWidth(), HudStyle.Icon.PLAYER, Theme.ACCENT);
             UiFont.SMALL.draw(context, MinecraftClient.getInstance().textRenderer, name,
                     x + HudStyle.PADDING + HudStyle.ICON + 2, y + 4, Theme.TEXT);
             HudStyle.end(context, x, y, widgetWidth(), distance, Theme.ACCENT);
