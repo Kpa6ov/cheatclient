@@ -83,14 +83,6 @@ public final class HudRenderer {
             int color = hud.color.get();
             int screenWidth = client.getWindow().getScaledWidth();
 
-            if (hud.watermark.get()) {
-                String text = "cheatclient";
-                int width = UiFont.TAB.width(client.textRenderer, text) + 8;
-                context.fill(2, 2, width, 14, 0xA0000000);
-                context.fill(2, 2, 4, 14, color);
-                UiFont.TAB.drawShadow(context, client.textRenderer, text, 6, 3, color);
-            }
-
             if (hud.arrayList.get()) {
                 List<Module> modules = CheatClient.MODULES.all().stream()
                         .filter(Module::isEnabled)
