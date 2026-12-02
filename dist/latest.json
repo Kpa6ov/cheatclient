@@ -1,10 +1,11 @@
 {
-    "version":  "1.0.22",
-    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.22.jar",
-    "sha256":  "76287b23fea630ba649f548034e4d1e92945acff57e772e9954bb75df07eaa61",
+    "version":  "1.0.23",
+    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.23.jar",
+    "sha256":  "2e5338c718f863cd3c72bb9d46ca306edf10b97cc7e8830c1002304fce103aea",
     "notes":  "",
     "changes":  [
-                    "Редактор HUD: список элементов с галочками"
+                    "HudStats: редактируемый список предметов, псевдонимы potion и all_swords",
+                    "HudStats: тумблеры брони, насыщения и показа нулей"
                 ],
-    "built":  "2026-12-02 16:07"
+    "built":  "2026-12-02 16:12"
 }

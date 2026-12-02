@@ -1,31 +1,31 @@
 [
     {
-        "version":  "1.0.22",
+        "version":  "1.0.23",
         "changes":  [
-                        "Редактор HUD: список элементов с галочками"
+                        "HudStats: редактируемый список предметов, псевдонимы potion и all_swords",
+                        "HudStats: тумблеры брони, насыщения и показа нулей"
                     ]
     },
     {
         "value":  [
                       {
-                          "version":  "1.0.21",
+                          "version":  "1.0.22",
                           "changes":  [
-                                          "MediaPlayer: островок с треком из системного плеера",
-                                          "Клавиши паузы и переключения трека"
+                                          "Редактор HUD: список элементов с галочками"
                                       ]
                       },
                       {
                           "value":  [
                                         {
-                                            "version":  "1.0.20",
+                                            "version":  "1.0.21",
                                             "changes":  [
-                                                            "StaffWidget: ваниш-детект и список стаффа",
-                                                            "Notifications: всплывашки на включение модулей"
+                                                            "MediaPlayer: островок с треком из системного плеера",
+                                                            "Клавиши паузы и переключения трека"
                                                         ]
                                         },
                                         {
                                             "value":  [
-                                                          "@{version=1.0.19; changes=System.Object[]}",
+                                                          "@{version=1.0.20; changes=System.Object[]}",
                                                           "@{value=System.Object[]; Count=2}"
                                                       ],
                                             "Count":  2
