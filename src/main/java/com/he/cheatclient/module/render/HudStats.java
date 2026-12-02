@@ -90,11 +90,8 @@ public class HudStats extends com.he.cheatclient.module.Module {
                     continue;
                 }
                 context.drawItem(stack, x, top);
-                if (stack.isDamageable() && stack.getMaxDamage() > 0) {
-                    int durability = stack.getMaxDamage() - stack.getDamage();
-                    UiFont.SMALL_BOLD.draw(context, tr, String.valueOf(durability), x + 1, top + 9, 0xFFEAEAEA);
-                }
-                x += 18;
+                context.drawStackOverlay(tr, stack, x, top);
+                x += 20;
             }
             if (x > left) {
                 x += 4;
@@ -128,8 +125,9 @@ public class HudStats extends com.he.cheatclient.module.Module {
                 stack = new ItemStack(iconFor(id));
             }
             context.drawItem(stack, x, top);
-            UiFont.SMALL_BOLD.draw(context, tr, String.valueOf(count), x + 17, top + 9, Theme.ACCENT);
-            x += 26;
+            String amount = String.valueOf(count);
+            UiFont.SMALL_BOLD.draw(context, tr, amount, x + 17, top + 9, Theme.ACCENT);
+            x += 17 + Math.max(9, UiFont.SMALL_BOLD.width(tr, amount)) + 4;
         }
     }
 
