@@ -21,10 +21,10 @@ public class TargetHUD extends Module {
     private final BoolSetting health = add(new BoolSetting("Health", true));
     private final BoolSetting distance = add(new BoolSetting("Distance", true));
     private final BoolSetting heldItem = add(new BoolSetting("Held Item", true));
-    private final ColorSetting color = add(new ColorSetting("Color", 0xFFF0A35A));
+    private final ColorSetting color = add(new ColorSetting("Color", 0xFF6BD98A));
     private final NumberSetting offsetX = add(new NumberSetting("Offset X", 0, -300, 300, 1));
     private final NumberSetting offsetY = add(new NumberSetting("Offset Y", 0, -300, 300, 1));
-    private final NumberSetting opacity = add(new NumberSetting("Opacity", 82, 20, 100, 1));
+    private final NumberSetting opacity = add(new NumberSetting("Opacity", 92, 20, 100, 1));
 
     public TargetHUD() {
         super("TargetHUD", "Цель, здоровье, дистанция и предмет в руке", Category.RENDER);
