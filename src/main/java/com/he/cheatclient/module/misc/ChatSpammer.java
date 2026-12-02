@@ -19,8 +19,8 @@ import java.util.List;
 public class ChatSpammer extends Module {
     private final StringListSetting messages = add(new StringListSetting("Messages", List.of("gg", "nice")));
     private final TextSetting file = add(new TextSetting("File", "chatspammer.txt"));
+    private final BoolSetting openFile = add(new BoolSetting("Open File", false));
     private final NumberSetting delayTicks = add(new NumberSetting("DelayTicks", 100, 10, 6000, 5));
-    private final BoolSetting random = add(new BoolSetting("Random", true));
 
     private final TimerUtil timer = new TimerUtil();
     private int index;
@@ -38,7 +38,10 @@ public class ChatSpammer extends Module {
 
     @Override
     public void onTick() {
-        if (System.currentTimeMillis() - lastFileCheck > 1000) {
+        if (openFile.get()) {
+            openFile.set(false);
+            open();
+        }        if (System.currentTimeMillis() - lastFileCheck > 1000) {
             lastFileCheck = System.currentTimeMillis();
             loadFile();
         }
@@ -50,17 +53,31 @@ public class ChatSpammer extends Module {
         }
 
         List<String> pool = messages.get();
-        String message = random.get()
-                ? pool.get((int) (Math.random() * pool.size()))
-                : pool.get(index++ % pool.size());
+        String message = pool.get(index++ % pool.size());
         mc.player.networkHandler.sendChatMessage(message);
     }
 
-    private void loadFile() {
-        Path path = Path.of(file.get());
-        if (!path.isAbsolute()) {
-            path = FabricLoader.getInstance().getConfigDir().resolve(path);
+    /** Opens the file in the system editor; the toggle exists because settings are rows. */
+    private void open() {
+        Path path = resolvePath();
+        try {
+            if (Files.notExists(path)) {
+                Files.createDirectories(path.getParent());
+                Files.writeString(path, "# one message per line\n", StandardCharsets.UTF_8);
+            }
+            java.awt.Desktop.getDesktop().open(path.toFile());
+        } catch (IOException | UnsupportedOperationException exception) {
+            CheatClient.LOGGER.warn("ChatSpammer could not open " + path, exception);
         }
+    }
+
+    private Path resolvePath() {
+        Path path = Path.of(file.get());
+        return path.isAbsolute() ? path : FabricLoader.getInstance().getConfigDir().resolve(path);
+    }
+
+    private void loadFile() {
+        Path path = resolvePath();
         if (Files.notExists(path)) {
             try {
                 Files.createDirectories(path.getParent());

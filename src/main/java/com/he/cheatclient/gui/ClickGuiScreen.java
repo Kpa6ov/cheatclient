@@ -194,16 +194,10 @@ public class ClickGuiScreen extends Screen {
             return;
         }
         SettingHints.Hint hint = null;
+        // Only the open module's rows live in the panel; rows of collapsed cards keep
+        // stale rectangles from the last layout and used to answer for other modules.
         if (panelModule != null) {
             hint = card(panelModule).hintAt(mouseX, mouseY);
-        }
-        if (hint == null) {
-            for (Module module : shown) {
-                hint = card(module).hintAt(mouseX, mouseY);
-                if (hint != null) {
-                    break;
-                }
-            }
         }
         if (hint == null) {
             return;

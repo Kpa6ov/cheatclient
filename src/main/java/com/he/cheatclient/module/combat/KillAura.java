@@ -40,6 +40,12 @@ import java.util.concurrent.ThreadLocalRandom;
  * the same target filter set. It never moves the camera; AimAssist owns aim.
  */
 public class KillAura extends Module {
+    /** Middle-click target: wins over every sort until it dies or leaves the radius. */
+    private static LivingEntity forcedTarget;
+
+    public static void setForcedTarget(LivingEntity entity) {
+        forcedTarget = entity;
+    }
     public static KillAura INSTANCE;
 
     private static final EquipmentSlot[] ARMOR_SLOTS = {
@@ -584,6 +590,15 @@ public class KillAura extends Module {
                 && isValid(manual) && reachTo(manual) <= reach && viewAngle(manual) <= view
                 && (ignoreWalls.get() || hasLineOfSight(manual))) {
             return manual;
+        }
+
+        // Middle-click target beats sorting while it is alive and in reach.
+        if (forcedTarget != null) {
+            if (!isValid(forcedTarget) || reachTo(forcedTarget) > reach) {
+                forcedTarget = null;
+            } else {
+                return forcedTarget;
+            }
         }
 
         Box area = mc.player.getBoundingBox().expand(reach);

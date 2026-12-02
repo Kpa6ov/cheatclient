@@ -35,7 +35,7 @@
     "PlayerEntityRendererMixin",
     "PlayerMoveC2SPacketMixin",
     "RenderTickCounterMixin",
-    "ScreenAccessor",
+    "ScreenAccessor",`n    "ChatHudAccessor",
     "LivingEntityEffectMixin",
     "WorldWeatherMixin"
   ],

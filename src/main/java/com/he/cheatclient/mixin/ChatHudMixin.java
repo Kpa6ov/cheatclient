@@ -33,7 +33,7 @@ public class ChatHudMixin {
         if (formatting) {
             // Multiacc re-added a prefixed background line. Filter and timestamp it,
             // but never let AntiSpam hide it: the original copy was already checked.
-            Text processed = transform(message, true);
+            Text processed = transform(message, true, (ChatHud) (Object) this);
             if (processed == null) {
                 info.cancel();
                 return;
@@ -78,7 +78,7 @@ public class ChatHudMixin {
 
         // Duplicate detection sees the untouched server text; filtering and timestamps
         // only affect what is drawn.
-        Text processed = transform(message, false);
+        Text processed = transform(message, false, (ChatHud) (Object) this);
         if (processed == null) {
             info.cancel();
             return;
@@ -89,15 +89,48 @@ public class ChatHudMixin {
         }
     }
 
-    private static Text transform(Text message, boolean backgroundLine) {
-        if (!backgroundLine && AntiSpam.shouldHide(message.getString())) {
-            return null;
+    private static Text transform(Text message, boolean backgroundLine, ChatHud hud) {
+        if (!backgroundLine) {
+            String raw = message.getString();
+            int repeat = AntiSpam.repeatIndex(raw);
+            if (repeat > 0) {
+                rewriteLast(hud, AntiSpam.baseText(raw), repeat);
+                return null;
+            }
         }
         Text filtered = ChatFilter.apply(message);
         if (filtered == null) {
             return null;
         }
         return ChatTimestamp.apply(filtered);
+    }
+
+    /** Rewrites the newest matching line so the history keeps one entry with a counter. */
+    private static void rewriteLast(ChatHud hud, String base, int repeat) {
+        com.he.cheatclient.mixin.ChatHudAccessor accessor =
+                (com.he.cheatclient.mixin.ChatHudAccessor) hud;
+        java.util.List<net.minecraft.client.gui.hud.ChatHudLine> messages = accessor.cheatclient$messages();
+        int index = -1;
+        for (int i = 0; i < Math.min(messages.size(), 8); i++) {
+            if (AntiSpam.baseText(messages.get(i).content().getString()).equals(base)) {
+                index = i;
+                break;
+            }
+        }
+        if (index < 0) {
+            return;
+        }
+        net.minecraft.client.gui.hud.ChatHudLine line = messages.get(index);
+        Text updated = Text.literal(base + " (" + repeat + ")").setStyle(line.content().getStyle());
+        messages.set(index, new net.minecraft.client.gui.hud.ChatHudLine(
+                line.creationTick(), updated, line.signature(), line.indicator()));
+        java.util.List<net.minecraft.client.gui.hud.ChatHudLine.Visible> visible =
+                accessor.cheatclient$visibleMessages();
+        if (!visible.isEmpty()) {
+            net.minecraft.client.gui.hud.ChatHudLine.Visible entry = visible.get(0);
+            visible.set(0, new net.minecraft.client.gui.hud.ChatHudLine.Visible(
+                    entry.addedTime(), updated.asOrderedText(), entry.indicator(), entry.endOfEntry()));
+        }
     }
 
     private static void addTransformed(ChatHud hud, Text message, MessageSignatureData signature,

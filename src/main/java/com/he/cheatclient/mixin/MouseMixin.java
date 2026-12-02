@@ -14,6 +14,10 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public class MouseMixin {
     @Inject(method = "onMouseButton", at = @At("HEAD"), cancellable = true)
     private void cheatclient$middleClick(long window, MouseInput input, int action, CallbackInfo info) {
+        if (action == GLFW.GLFW_PRESS && input.button() == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
+            com.he.cheatclient.module.combat.SpearSwap.onClick();
+            return;
+        }
         if (action != GLFW.GLFW_PRESS || input.button() != GLFW.GLFW_MOUSE_BUTTON_MIDDLE
                 || CheatClient.MODULES == null) {
             return;

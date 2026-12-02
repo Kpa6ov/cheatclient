@@ -5,116 +5,178 @@ import com.he.cheatclient.module.Module;
 import com.he.cheatclient.setting.BoolSetting;
 import com.he.cheatclient.setting.ModeSetting;
 import com.he.cheatclient.setting.NumberSetting;
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.entity.player.PlayerEntity;
+import com.he.cheatclient.setting.TextSetting;
 import net.minecraft.item.ItemStack;
+import net.minecraft.registry.Registries;
 import net.minecraft.registry.tag.ItemTags;
 import net.minecraft.util.Hand;
 
 /**
- * Spear swap: hit with any item, then switch to a spear. The lunge goes out on the
- * spear even though its own attack bar was never charged, because the cooldown was
- * already spent by the previous item.
+ * Spear dash helper. The lunge is a movement tool, and its cooldown is tied to the
+ * spear; swinging a cheap item (apple, carrot) burns almost no time, so the spear
+ * can lunge again right after. Pressing attack with the configured item makes this
+ * module take the spear, lunge, and give the item back.
  */
 public class SpearSwap extends Module {
     private static SpearSwap INSTANCE;
-
-    private final ModeSetting trigger = add(new ModeSetting("Trigger", "Attack", "Attack", "Use", "Both"));
+    private final TextSetting item = add(new TextSetting("Item", "minecraft:golden_carrot"));
+    private final ModeSetting action = add(new ModeSetting("Action", "Both", "Both", "Attack", "Use"));
+    private final BoolSetting airSwing = add(new BoolSetting("Air Swing", true));
     private final NumberSetting delay = add(new NumberSetting("Delay", 0, 0, 3, 1));
     private final BoolSetting restore = add(new BoolSetting("Restore Slot", true));
-    private final NumberSetting restoreAfter = add(new NumberSetting("Restore After", 2, 1, 10, 1));
+    private final NumberSetting restoreAfter = add(new NumberSetting("Restore After", 1, 1, 6, 1));
+    private final BoolSetting diagnostics = add(new BoolSetting("Diagnostics", false));
 
-    private Entity pendingTarget;
-    private int pendingTicks;
     private int restoreSlot = -1;
     private int restoreTicks;
+    private int pendingTicks = -1;
+    private int useHoldTicks;
     private boolean running;
 
     public SpearSwap() {
-        super("SpearSwap", "Hits with a spear right after another weapon", Category.COMBAT);
+        super("SpearSwap", "Рывок копьём через дешёвый предмет: свап, выпад, возврат", Category.COMBAT);
         INSTANCE = this;
-    }
-
-    /** Called from the attack hook, after the hit has been sent with the current item. */
-    public static void onAttack(PlayerEntity player, Entity target) {
-        SpearSwap module = INSTANCE;
-        if (module == null || !module.isEnabled() || module.running) {
-            return;
-        }
-        if (player != net.minecraft.client.MinecraftClient.getInstance().player
-                || !(target instanceof LivingEntity)) {
-            return;
-        }
-        if (module.heldSpear()) {
-            return;
-        }
-        if (module.spearSlot() < 0) {
-            return;
-        }
-        module.pendingTarget = target;
-        module.pendingTicks = module.delay.get().intValue();
     }
 
     @Override
     public void onTickStart() {
-        if (mc.player == null || mc.world == null || mc.interactionManager == null) {
+        if (mc.player == null || mc.world == null || mc.interactionManager == null || mc.currentScreen != null) {
             return;
         }
-        if (restoreSlot >= 0) {
-            if (--restoreTicks <= 0) {
-                mc.player.getInventory().setSelectedSlot(restoreSlot);
-                restoreSlot = -1;
-            }
+        if (useHoldTicks > 0 && --useHoldTicks == 0) {
+            mc.options.useKey.setPressed(false);
         }
-        if (pendingTarget == null) {
+        if (restoreSlot >= 0 && --restoreTicks <= 0) {
+            mc.player.getInventory().setSelectedSlot(restoreSlot);
+            restoreSlot = -1;
+        }
+        if (pendingTicks >= 0 && --pendingTicks < 0) {
+            perform();
             return;
         }
-        if (pendingTicks-- > 0) {
+        // Triggering happens in onClick: the swap must land in the same tick as the click.
+
+    }
+
+    private void scheduleFromItem() {
+        log("queue: item -> spear");
+    }
+
+    private void scheduleFromSpear() {
+        log("queue: spear -> item -> spear");
+    }
+
+    /**
+     * Left click arrives here before vanilla turns it into an attack, so the swap can
+     * happen inside the same tick. One tick late is the difference between a lunge and
+     * nothing, which is exactly why the old tick-based trigger never landed.
+     */
+    public static void onClick() {
+        SpearSwap module = INSTANCE;
+        if (module == null || !module.isEnabled() || module.running || module.restoreSlot >= 0) {
             return;
         }
-        Entity target = pendingTarget;
-        pendingTarget = null;
-        if (!(target instanceof LivingEntity) || !target.isAlive()) {
+        var client = net.minecraft.client.MinecraftClient.getInstance();
+        if (client.player == null || client.world == null || client.interactionManager == null
+                || client.currentScreen != null) {
             return;
         }
-        int slot = spearSlot();
-        if (slot < 0) {
+        if (!module.airSwing.get()
+                && !(client.crosshairTarget instanceof net.minecraft.util.hit.EntityHitResult)) {
             return;
         }
-        int previous = mc.player.getInventory().getSelectedSlot();
+        ItemStack held = client.player.getMainHandStack();
+        boolean holdingSpear = !held.isEmpty() && held.isIn(ItemTags.SPEARS);
+        if (!holdingSpear && !module.matchesTrigger(held)) {
+            return;
+        }
+        if (module.delay.get().intValue() == 0) {
+            module.perform();
+        } else {
+            module.pendingTicks = module.delay.get().intValue();
+            module.log(holdingSpear ? "queue: spear -> item -> spear" : "queue: item -> spear");
+        }
+    }
+
+    /** Executes the queued swap. */
+    private void perform() {
+        int spear = spearSlot();
+        if (spear < 0) {
+            log("skip: no spear in hotbar");
+            return;
+        }
+        int current = mc.player.getInventory().getSelectedSlot();
+        ItemStack held = mc.player.getMainHandStack();
+        boolean holdingSpear = !held.isEmpty() && held.isIn(ItemTags.SPEARS);
         running = true;
         try {
-            mc.player.getInventory().setSelectedSlot(slot);
-            if (trigger.is("Attack") || trigger.is("Both")) {
-                mc.interactionManager.attackEntity(mc.player, target);
+            if (holdingSpear) {
+                int cheap = cheapSlot();
+                if (cheap < 0) {
+                    log("skip: no cheap item");
+                    return;
+                }
+                mc.player.getInventory().setSelectedSlot(cheap);
+                mc.player.swingHand(Hand.MAIN_HAND);
             }
-            if (trigger.is("Use") || trigger.is("Both")) {
-                mc.interactionManager.interactItem(mc.player, Hand.MAIN_HAND);
+            mc.player.getInventory().setSelectedSlot(spear);
+            lunge();
+            if (restore.get()) {
+                restoreSlot = current;
+                restoreTicks = restoreAfter.get().intValue();
             }
-            mc.player.swingHand(Hand.MAIN_HAND);
         } finally {
             running = false;
         }
-        if (restore.get()) {
-            restoreSlot = previous;
-            restoreTicks = restoreAfter.get().intValue();
+    }
+
+    /** The spear action itself; "Both" because the server may take either packet. */
+    private void lunge() {
+        if (action.is("Attack") || action.is("Both")) {
+            log("attack slot=" + mc.player.getInventory().getSelectedSlot()
+                    + " cooldown=" + String.format(java.util.Locale.ROOT, "%.2f",
+                    mc.player.getAttackCooldownProgress(0.5f)));
+            mc.player.swingHand(Hand.MAIN_HAND);
+        }
+        if (action.is("Use") || action.is("Both")) {
+            log("use slot=" + mc.player.getInventory().getSelectedSlot());
+            mc.interactionManager.interactItem(mc.player, Hand.MAIN_HAND);
+            mc.options.useKey.setPressed(true);
+            useHoldTicks = 2;
         }
     }
 
-    @Override
-    public void onDisable() {
-        pendingTarget = null;
-        restoreSlot = -1;
-        running = false;
+    private boolean matchesTrigger(ItemStack stack) {
+        if (stack.isEmpty()) {
+            return false;
+        }
+        String configured = item.get();
+        if (configured == null || configured.isBlank()) {
+            return true;
+        }
+        String id = Registries.ITEM.getId(stack.getItem()).toString();
+        return id.equalsIgnoreCase(configured.trim());
     }
 
-    private boolean heldSpear() {
-        ItemStack stack = mc.player.getMainHandStack();
-        return !stack.isEmpty() && stack.isIn(ItemTags.SPEARS);
+    /** Slot with the configured cheap item, or any non-spear stack as a fallback. */
+    private int cheapSlot() {
+        var inventory = mc.player.getInventory();
+        int fallback = -1;
+        for (int slot = 0; slot < 9; slot++) {
+            ItemStack stack = inventory.getStack(slot);
+            if (stack.isEmpty() || stack.isIn(ItemTags.SPEARS)) {
+                continue;
+            }
+            if (matchesTrigger(stack)) {
+                return slot;
+            }
+            if (fallback < 0) {
+                fallback = slot;
+            }
+        }
+        return fallback;
     }
 
-    /** Hotbar slot holding a spear, or -1. */
     private int spearSlot() {
         var inventory = mc.player.getInventory();
         for (int slot = 0; slot < 9; slot++) {
@@ -126,4 +188,20 @@ public class SpearSwap extends Module {
         return -1;
     }
 
+    private void log(String message) {
+        if (diagnostics.get()) {
+            com.he.cheatclient.CheatClient.LOGGER.info("[spear] " + message);
+        }
+    }
+
+    @Override
+    public void onDisable() {
+        pendingTicks = -1;
+        restoreSlot = -1;
+        running = false;
+        useHoldTicks = 0;
+        if (mc.options != null) {
+            mc.options.useKey.setPressed(false);
+        }
+    }
 }
