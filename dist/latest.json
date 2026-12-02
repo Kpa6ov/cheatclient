@@ -1,11 +1,12 @@
 {
-    "version":  "1.0.7",
-    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.7.jar",
-    "sha256":  "e663d48423a54aa5e9c7563ef34b9d41596d324b8a88d88a8e272cc8b4accbad",
+    "version":  "1.0.8",
+    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.8.jar",
+    "sha256":  "3dc64f61e61377d32353fce9f9df261a6a095bb4f68fab2ef529bc8034dd91fc",
     "notes":  "",
     "changes":  [
-                    "Исправлен краш на старте: битый cheatclient.mixins.json в 1.0.5 и 1.0.6",
-                    "Если игра не запускалась — обновиться на 1.0.7 или поставить jar вручную"
+                    "Цвета чата больше не теряются при подсчёте повторов AntiSpam",
+                    "Колесо по другу убирает его из друзей",
+                    "Список изменений показывает все версии между твоей и новой"
                 ],
-    "built":  "2026-12-02 13:33"
+    "built":  "2026-12-02 13:52"
 }
