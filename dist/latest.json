@@ -1,11 +1,10 @@
 {
-    "version":  "1.0.9",
-    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.9.jar",
-    "sha256":  "7c5aed3ea78a72b7dea08f404de848491aeb1e06cb5cfa52aa9e16977161eefc",
+    "version":  "1.0.10",
+    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.10.jar",
+    "sha256":  "4bc9b970bca11c7d4ea35caaa09d15ba2de58566e9a103015fc771ac90cd0365",
     "notes":  "",
     "changes":  [
-                    "Кнопка HUD рядом с поиском: режим правки и перетаскивание элементов мышью",
-                    "HudStats: броня иконками с прочностью, предметы иконками со счётчиком"
+                    "HudStats: насыщение иконкой еды и золотым числом рядом с бронёй"
                 ],
-    "built":  "2026-12-02 14:00"
+    "built":  "2026-12-02 14:56"
 }
