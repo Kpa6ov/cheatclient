@@ -113,6 +113,9 @@
 - `[02.12]` **`install.ps1` ставил старую версию.** Имя файла было зашито (`cheatclient-1.0.0.jar`), поэтому после сборки 1.0.4 в `mods` копировался 1.0.0. Теперь версия берётся из `gradle.properties`, старые `cheatclient-*.jar` удаляются.
 - `[02.12]` **Задержка raw.githubusercontent ~4 минуты** — после пуша CDN отдаёт старый `latest.json`. Это не ошибка сборки, просто нужно подождать.
 
+- `[02.12]` **Краш на старте в 1.0.5 и 1.0.6.** В `cheatclient.mixins.json` попал литерал `\
+` вместо перевода строки (правка через PowerShell), JSON стал невалидным — Fabric падал с `MalformedJsonException`. Починено, выпущено 1.0.7; проверка теперь включает парсинг JSON из собранного jar.
+
 ## Правила сборки
 
 - `[02.12]` **Установка через `install.ps1`.** Скрипт сам находит запущенный клиент (`java`/`javaw` с `ModrinthApp|minecraft|fabric`, стенд `paper.jar` не трогает), закрывает его, копирует jar и проверяет ZIP. Запуск: `powershell -ExecutionPolicy Bypass -File .\install.ps1`. Подменять jar на живом клиенте нельзя — JVM читает классы по старым смещениям и падает с `ZipException: invalid LOC header (bad signature)` в случайном классе.
