@@ -1,11 +1,12 @@
 {
-    "version":  "1.0.58",
-    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.58.jar",
-    "sha256":  "0f2a91289a312b23ba435d6621fa9427a1b72583e70bb0529584e3b8843ce058",
+    "version":  "1.0.59",
+    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.59.jar",
+    "sha256":  "c7826d8155006b1117ddadb75ec24c0a678b971fe395e061e044719b12925e52",
     "notes":  "",
     "changes":  [
-                    "NameTags в стиле плашек: имя, здоровье, дистанция; друзья акцентом",
-                    "Медиаплеер: две строки (название/исполнитель), каркас обложки 16x16"
+                    "Зелья: названия и таймеры на одной базовой линии",
+                    "HudStats: плашка под содержимым, дефолт сдвинут влево-вверх",
+                    "Неймтеги: HP акцентом, имя белое, дистанция тусклая"
                 ],
-    "built":  "2026-12-02 23:20"
+    "built":  "2026-12-03 00:16"
 }
