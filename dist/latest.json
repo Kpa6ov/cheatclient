@@ -1,10 +1,10 @@
 {
-    "version":  "1.0.64",
-    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.64.jar",
-    "sha256":  "9a0f0a9f3418e0bb746dabd71e607776f98bacc15ec5858db69d76773c137321",
+    "version":  "1.0.65",
+    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.65.jar",
+    "sha256":  "baf38a6880910b186a9537cd1b0c6575f403affb54667f9b71dd42d67644771d",
     "notes":  "",
     "changes":  [
-                    "Зазор между иконкой и текстом +2 px от глифа — выбранный вариант"
+                    "Починена кнопка HUD: клики медиаплеера больше не перехватывают титлбар ClickGUI"
                 ],
-    "built":  "2026-12-03 01:19"
+    "built":  "2026-12-03 01:32"
 }
