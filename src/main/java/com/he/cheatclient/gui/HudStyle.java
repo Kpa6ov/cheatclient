@@ -8,7 +8,7 @@ import net.minecraft.client.gui.DrawContext;
  * scale instead of being scaled textures.
  */
 public final class HudStyle {
-    public static final int HEIGHT = 14;
+    public static final int HEIGHT = 13;
     public static final int PADDING = 5;
     public static final int ICON = 8;
 
@@ -205,8 +205,9 @@ public final class HudStyle {
         // The flask only exists as a filled glyph, so it comes from Font Awesome while
         // everything else is Material Icons Outlined.
         UiFont font = icon == Icon.POTION ? UiFont.FA : UiFont.ICONS;
-        font.draw(context, net.minecraft.client.MinecraftClient.getInstance().textRenderer,
-                glyph, x - 1, y - 1, color);
+        int baseline = font.baselineInBox(y, HEIGHT);
+        font.drawBaseline(context, net.minecraft.client.MinecraftClient.getInstance().textRenderer,
+                glyph, x - 1, baseline, color);
     }
 
     /**

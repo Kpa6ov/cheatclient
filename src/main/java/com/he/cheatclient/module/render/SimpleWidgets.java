@@ -19,8 +19,10 @@ public final class SimpleWidgets {
             super("CoordWidget", "Координаты и направление", -170, -60);
         }
 
+        private int width = 112;
+
         public int widgetWidth() {
-            return 112;
+            return width;
         }
 
         public int widgetHeight() {
@@ -30,13 +32,18 @@ public final class SimpleWidgets {
         public void renderWidget(DrawContext context, boolean preview) {
             int x = screenX();
             int y = screenY();
-            String pos = preview ? "128 64 -342" : String.format(Locale.ROOT, "%d %d %d",
+            String pos = preview
+                    ? "X 128  Y 64  Z -342"
+                    : String.format(Locale.ROOT, "X %d  Y %d  Z %d",
                     (int) Math.floor(mc.player.getX()), (int) Math.floor(mc.player.getY()),
                     (int) Math.floor(mc.player.getZ()));
             String dir = preview ? "N" : facing();
-            int textX = HudStyle.begin(context, x, y, widgetWidth(), HudStyle.Icon.COMPASS, Theme.ACCENT);
-            UiFont.SMALL.draw(context, mc.textRenderer, pos, textX, y + 4, Theme.TEXT);
-            HudStyle.end(context, x, y, widgetWidth(), dir, Theme.ACCENT);
+            int textWidth = UiFont.SMALL.width(mc.textRenderer, pos);
+            int dirWidth = UiFont.SMALL_BOLD.width(mc.textRenderer, dir);
+            width = HudStyle.PADDING * 2 + HudStyle.ICON + 8 + textWidth + 8 + dirWidth;
+            int textX = HudStyle.begin(context, x, y, width, HudStyle.Icon.COMPASS, Theme.ACCENT);
+            UiFont.SMALL.draw(context, mc.textRenderer, pos, textX, y + 3, Theme.TEXT);
+            HudStyle.end(context, x, y, width, dir, Theme.ACCENT);
         }
 
         private String facing() {
