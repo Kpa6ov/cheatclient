@@ -35,6 +35,10 @@ public abstract class Module {
     }
 
     public void setEnabled(boolean value) {
+        // Loading a config or a layout sets the same state again; no toast for that.
+        if (enabled == value) {
+            return;
+        }
         // Toasts for every toggle; the widget decides whether it is visible.
         try {
             com.he.cheatclient.module.render.Notifications.push(
