@@ -1,10 +1,11 @@
 {
-    "version":  "1.0.48",
-    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.48.jar",
-    "sha256":  "492c8f88d368abcbe2b8352712ce0813d65769a7281b3ae4806cea003e8039fc",
+    "version":  "1.0.49",
+    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.49.jar",
+    "sha256":  "c79df0816df8e9bd460cd44116eed08731d7ef96a99dd296af35d7fe2578ac52",
     "notes":  "",
     "changes":  [
-                    "Значок скорости: циферблат со стрелкой (вариант B1)"
+                    "Шрифт интерфейса переведён на Poppins",
+                    "Иконки HUD теперь глифы Material Icons Outlined, а не пиксель-маски"
                 ],
-    "built":  "2026-12-02 20:57"
+    "built":  "2026-12-02 21:13"
 }
