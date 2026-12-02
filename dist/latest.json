@@ -1,12 +1,11 @@
 {
-    "version":  "1.0.6",
-    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.6.jar",
-    "sha256":  "a4f9055b0e8dae5781f1a2dff1a3aca28dcdf753edea282f911a074fd1406094",
+    "version":  "1.0.7",
+    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.7.jar",
+    "sha256":  "e663d48423a54aa5e9c7563ef34b9d41596d324b8a88d88a8e272cc8b4accbad",
     "notes":  "",
     "changes":  [
-                    "TargetHUD: смещение по X и Y, прозрачность, предмет в руке цели",
-                    "HudStats: полоски брони и сытости, счётчики пёрлов, яблок и зелий",
-                    "Вкладка HUD больше не пишет «1 модуль»"
+                    "Исправлен краш на старте: битый cheatclient.mixins.json в 1.0.5 и 1.0.6",
+                    "Если игра не запускалась — обновиться на 1.0.7 или поставить jar вручную"
                 ],
-    "built":  "2026-12-02 04:08"
+    "built":  "2026-12-02 13:33"
 }
