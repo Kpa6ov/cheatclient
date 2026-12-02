@@ -45,6 +45,7 @@ public final class StaffWidget extends HudWidget {
         if (preview) {
             row(context, x, y, "Admin_1", 0xFFE05A5A);
             row(context, x, y + HudStyle.HEIGHT + 2, "Helper_2", 0xFFE0C05A);
+            setRows(2);
             return;
         }
         List<String> found = new ArrayList<>();
@@ -81,6 +82,7 @@ public final class StaffWidget extends HudWidget {
             rowY += HudStyle.HEIGHT + 2;
             shown++;
         }
+        setRows(shown);
     }
 
     private void row(DrawContext context, int x, int y, String name, int color) {

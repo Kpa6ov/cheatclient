@@ -53,6 +53,7 @@ public class Notifications extends HudWidget {
         if (preview) {
             pill(context, x, y, "KillAura включён", 255);
             pill(context, x, y + HudStyle.HEIGHT + 2, "Обновление 1.0.20", 170);
+            setRows(2);
             return;
         }
         long now = System.currentTimeMillis();
@@ -69,6 +70,7 @@ public class Notifications extends HudWidget {
             pill(context, x, rowY, entry.text, alpha);
             rowY += HudStyle.HEIGHT + 2;
         }
+        setRows(snapshot.size());
     }
 
     private void pill(DrawContext context, int x, int y, String text, int alpha) {
