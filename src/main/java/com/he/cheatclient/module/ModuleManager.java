@@ -26,6 +26,7 @@ import com.he.cheatclient.module.extras.ChatTimestamp;
 import com.he.cheatclient.module.extras.ClientChat;
 import com.he.cheatclient.module.misc.AutoUpdate;
 import com.he.cheatclient.module.render.HudStats;
+import com.he.cheatclient.module.render.CombatWidgets;
 import com.he.cheatclient.module.render.SimpleWidgets;
 import com.he.cheatclient.module.render.NoBlind;
 import com.he.cheatclient.module.render.NoWeather;
@@ -141,6 +142,9 @@ public final class ModuleManager {
         register(new SimpleWidgets.Fps(), ModuleTag.VISION);
         register(new SimpleWidgets.Tps(), ModuleTag.VISION);
         register(new SimpleWidgets.Speed(), ModuleTag.VISION);
+        register(new CombatWidgets.Potions(), ModuleTag.VISION);
+        register(new CombatWidgets.Cooldowns(), ModuleTag.VISION);
+        register(new CombatWidgets.Keybinds(), ModuleTag.VISION);
         register(new NoBlind(), ModuleTag.VISION);
         register(new NoWeather(), ModuleTag.VISION);
 
