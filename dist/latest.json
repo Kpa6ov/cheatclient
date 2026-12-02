@@ -1,11 +1,12 @@
 {
-    "version":  "1.0.52",
-    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.52.jar",
-    "sha256":  "09e423a455ee952d23601d4f923e4331334a2a617a2378a8758a8e7bac5453fd",
+    "version":  "1.0.53",
+    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.53.jar",
+    "sha256":  "174cb5cddca7b5f5eac46802709f2fe6d13925e08fd95e57f0d24057a2ef69d2",
     "notes":  "",
     "changes":  [
-                    "Плашки тоньше: высота 12, значения обычным весом, фон прозрачнее",
-                    "Зелья: ванильные иконки эффектов из атласа игры"
+                    "Шрифт возвращён на Inter: Montserrat Thin убивал жирность и был слишком тонким",
+                    "Иконки HUD центрируются по чернилам, больше не вылезают за плашку",
+                    "TargetHUD не рисует предмет при выключенной настройке"
                 ],
-    "built":  "2026-12-02 21:52"
+    "built":  "2026-12-02 21:59"
 }
