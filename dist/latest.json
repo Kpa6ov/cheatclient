@@ -1,12 +1,11 @@
 {
-    "version":  "1.0.8",
-    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.8.jar",
-    "sha256":  "3dc64f61e61377d32353fce9f9df261a6a095bb4f68fab2ef529bc8034dd91fc",
+    "version":  "1.0.9",
+    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.9.jar",
+    "sha256":  "7c5aed3ea78a72b7dea08f404de848491aeb1e06cb5cfa52aa9e16977161eefc",
     "notes":  "",
     "changes":  [
-                    "Цвета чата больше не теряются при подсчёте повторов AntiSpam",
-                    "Колесо по другу убирает его из друзей",
-                    "Список изменений показывает все версии между твоей и новой"
+                    "Кнопка HUD рядом с поиском: режим правки и перетаскивание элементов мышью",
+                    "HudStats: броня иконками с прочностью, предметы иконками со счётчиком"
                 ],
-    "built":  "2026-12-02 13:52"
+    "built":  "2026-12-02 14:00"
 }
