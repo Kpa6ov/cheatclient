@@ -1,34 +1,33 @@
 [
     {
-        "version":  "1.0.20",
+        "version":  "1.0.21",
         "changes":  [
-                        "StaffWidget: ваниш-детект и список стаффа",
-                        "Notifications: всплывашки на включение модулей"
+                        "MediaPlayer: островок с треком из системного плеера",
+                        "Клавиши паузы и переключения трека"
                     ]
     },
     {
         "value":  [
                       {
-                          "version":  "1.0.19",
+                          "version":  "1.0.20",
                           "changes":  [
-                                          "PlayerListWidget: игроки рядом",
-                                          "InventoryWidget: инвентарь сеткой",
-                                          "ChestCounterWidget: заполненность контейнера"
+                                          "StaffWidget: ваниш-детект и список стаффа",
+                                          "Notifications: всплывашки на включение модулей"
                                       ]
                       },
                       {
                           "value":  [
                                         {
-                                            "version":  "1.0.18",
+                                            "version":  "1.0.19",
                                             "changes":  [
-                                                            "PotionsWidget: активные эффекты с таймером",
-                                                            "CooldownsWidget: кулдауны предметов хотбара",
-                                                            "KeybindsWidget: клавиши включённых модулей"
+                                                            "PlayerListWidget: игроки рядом",
+                                                            "InventoryWidget: инвентарь сеткой",
+                                                            "ChestCounterWidget: заполненность контейнера"
                                                         ]
                                         },
                                         {
                                             "value":  [
-                                                          "@{version=1.0.17; changes=System.Object[]}",
+                                                          "@{version=1.0.18; changes=System.Object[]}",
                                                           "@{value=System.Object[]; Count=2}"
                                                       ],
                                             "Count":  2
