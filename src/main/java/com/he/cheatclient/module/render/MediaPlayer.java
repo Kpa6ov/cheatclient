@@ -185,7 +185,7 @@ public class MediaPlayer extends HudWidget {
                 $task.Wait(2000) | Out-Null
                 $task.Result
             }
-            $null = [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager, ContentType=WindowsRuntime]
+            $null = [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager,Windows.Media.Control,ContentType=WindowsRuntime]
             while ($true) {
                 try {
                     $mgr = Await ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]::RequestAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager])
@@ -199,7 +199,7 @@ public class MediaPlayer extends HudWidget {
                     }
                     if ($session -eq $null -and $sessions.Count -gt 0) { $session = $sessions[0] }
                     if ($session -ne $null) {
-                        $props = Await ($session.TryGetMediaPropertiesAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsMediaProperties])
+                        $props = Await ($session.TryGetMediaPropertiesAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties])
                         $info = $session.GetPlaybackInfo()
                         $status = 'paused'
                         if ($info.PlaybackStatus -eq 'Playing') { $status = 'playing' }
@@ -210,7 +210,7 @@ public class MediaPlayer extends HudWidget {
                             if ($action -match 'playpause') { $null = Await ($session.TryTogglePlayPauseAsync()) ([bool]) }
                             if ($action -match 'next') { $null = Await ($session.TrySkipNextAsync()) ([bool]) }
                         }
-                        Set-Content -Path $state -Value $text -Encoding UTF8
+                        [System.IO.File]::WriteAllText($state, $text, (New-Object System.Text.UTF8Encoding($false)))
                     }
                 } catch { }
                 Start-Sleep -Milliseconds 700

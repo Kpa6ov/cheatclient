@@ -139,12 +139,45 @@ public final class SimpleWidgets {
         }
     }
 
-    /** Speed in blocks per second, updated every tick and shown with one decimal. */
+    /** Speed in blocks per second; sampled exactly once per tick, not per frame. */
     public static final class Speed extends HudWidget {
+        private double speed;
+        private String text = "0.0";
+        private int lastTick = -1;
         private double lastX;
         private double lastZ;
         private boolean primed;
-        private double speed;
+
+        @Override
+        public void onTick() {
+            if (mc.player == null || mc.world == null) {
+                text = "0.0";
+                return;
+            }
+            int tick = (int) mc.world.getTime();
+            if (tick == lastTick) {
+                return;
+            }
+            lastTick = tick;
+            double px = mc.player.getX();
+            double pz = mc.player.getZ();
+            if (!primed) {
+                lastX = px;
+                lastZ = pz;
+                primed = true;
+                return;
+            }
+            double dx = px - lastX;
+            double dz = pz - lastZ;
+            lastX = px;
+            lastZ = pz;
+            double instant = Math.sqrt(dx * dx + dz * dz) * 20.0;
+            speed = speed * 0.6 + instant * 0.4;
+            if (speed < 0.05) {
+                speed = 0.0;
+            }
+            text = String.format(Locale.ROOT, "%.1f", speed);
+        }
 
         public Speed() {
             super("SpeedWidget", "Скорость в блоках в секунду", -170, 0);
@@ -161,36 +194,8 @@ public final class SimpleWidgets {
         public void renderWidget(DrawContext context, boolean preview) {
             int x = screenX();
             int y = screenY();
-            if (!preview) {
-                update();
-            }
             HudStyle.begin(context, x, y, widgetWidth(), HudStyle.Icon.SPEED, Theme.ACCENT);
-            HudStyle.end(context, x, y, widgetWidth(),
-                    preview ? "5.7" : String.format(Locale.ROOT, "%.1f", speed), Theme.ACCENT);
-        }
-
-        private void update() {
-            if (mc.player == null) {
-                return;
-            }
-            double px = mc.player.getX();
-            double pz = mc.player.getZ();
-            if (!primed) {
-                lastX = px;
-                lastZ = pz;
-                primed = true;
-                return;
-            }
-            double dx = px - lastX;
-            double dz = pz - lastZ;
-            lastX = px;
-            lastZ = pz;
-            double instant = Math.sqrt(dx * dx + dz * dz) * 20.0;
-            // Smooth so the number crawls instead of jumping between whole blocks.
-            speed = speed * 0.7 + instant * 0.3;
-            if (speed < 0.05) {
-                speed = 0.0;
-            }
+            HudStyle.end(context, x, y, widgetWidth(), preview ? "5.7" : text, Theme.ACCENT);
         }
     }
 }

@@ -20,6 +20,11 @@ public final class HudRenderer {
     }
 
     public static void render(DrawContext context) {
+        // While the layout editor is open it draws its own previews; live widgets
+        // underneath would show two different numbers in the same place.
+        if (HudEditor.isOpen()) {
+            return;
+        }
         UiFont.setScale(1f);
         MinecraftClient client = MinecraftClient.getInstance();
         if (client.player == null || client.options.hudHidden) {
