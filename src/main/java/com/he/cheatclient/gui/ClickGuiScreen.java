@@ -253,8 +253,8 @@ public class ClickGuiScreen extends Screen {
         int subtitleBaseline = brandBaseline + brandGap + subtitleCap;
         int brandX = logoX + logo + m.dp(10);
         String subtitleText = m.u >= 0.9f
-                ? "v1.0 В· Fabric 1.21.11 В· " + Theme.preset.label
-                : "v1.0 В· " + Theme.preset.label;
+                ? "v1.0 · Fabric 1.21.11 · " + Theme.preset.label
+                : "v1.0 · " + Theme.preset.label;
         int brandW = Math.max(UiFont.TITLE_BOLD.width(textRenderer, "cheatclient"),
                 UiFont.BODY.width(textRenderer, subtitleText));
         brandW = GuiMetrics.clamp(brandW, m.dp(58), m.dp(230));
@@ -263,7 +263,7 @@ public class ClickGuiScreen extends Screen {
         int closeX = wx + ww - m.pad - closeW;
         int closeY = wy + (titleH - closeW) / 2;
         boolean closeHover = inside(mouseX, mouseY, closeX, closeY, closeW, closeW);
-        UiFont.CLOSE.drawCenteredY(context, textRenderer, "Г—", closeX + closeW / 2,
+        UiFont.CLOSE.drawCenteredY(context, textRenderer, "×", closeX + closeW / 2,
                 closeY + closeW / 2, closeHover ? Theme.TEXT : Theme.TEXT_DIM);
         hits.add(new Hit(new Rect(closeX, closeY, closeW, closeW), this::close));
 
@@ -780,7 +780,7 @@ public class ClickGuiScreen extends Screen {
 
     /**
      * While a config is being edited, this chip writes the live module state back
-     * into it вЂ” no need to leave the module tab.
+     * into it — no need to leave the module tab.
      */
     private void drawEditingChip(DrawContext context) {
         if (editingConfig.isEmpty() || CheatClient.CONFIG == null) {
@@ -797,7 +797,7 @@ public class ClickGuiScreen extends Screen {
             CheatClient.CONFIG.save();
         }));
         int closeX = x - m.dp(14);
-        UiFont.SMALL.draw(context, textRenderer, "Г—", closeX, y + m.dp(3), Theme.TEXT_DIM);
+        UiFont.SMALL.draw(context, textRenderer, "×", closeX, y + m.dp(3), Theme.TEXT_DIM);
         hits.add(new Hit(new Rect(closeX - m.dp(2), y, m.dp(14), m.dp(16)),
                 () -> editingConfig = ""));
     }
@@ -1189,24 +1189,24 @@ public class ClickGuiScreen extends Screen {
                 2.5f * m.u, Theme.ACCENT);
         cursor += m.dp(16);
         cursor = statusText(context, counts[0] + accountsWord(counts[0]), cursor, statusBaseline, Theme.TEXT_DIM);
-        cursor = statusText(context, " В· ", cursor, statusBaseline, Theme.TEXT_DIM);
+        cursor = statusText(context, " · ", cursor, statusBaseline, Theme.TEXT_DIM);
         cursor = statusText(context, counts[1] + " онлайн", cursor, statusBaseline, Theme.ACCENT);
         if (counts[2] > 0) {
-            cursor = statusText(context, " В· ", cursor, statusBaseline, Theme.TEXT_DIM);
+            cursor = statusText(context, " · ", cursor, statusBaseline, Theme.TEXT_DIM);
             statusText(context, counts[2] + " другой сервер", cursor, statusBaseline, Theme.WARNING);
         }
 
-        String tps = "TPS вЂ”";
-        String ping = ping() >= 0 ? ping() + " ms" : "вЂ” ms";
+        String tps = "TPS —";
+        String ping = ping() >= 0 ? ping() + " ms" : "— ms";
         String fps = "FPS " + client.getCurrentFps();
-        int separator = UiFont.SMALL.width(textRenderer, " В· ");
+        int separator = UiFont.SMALL.width(textRenderer, " · ");
         int total = UiFont.SMALL.width(textRenderer, tps) + UiFont.SMALL.width(textRenderer, ping)
                 + UiFont.SMALL.width(textRenderer, fps) + separator * 2;
         int right = wx + ww - m.pad - total;
         right = statusText(context, tps, right, statusBaseline, Theme.TEXT_DIM);
-        right = statusText(context, " В· ", right, statusBaseline, Theme.TEXT_DIM);
+        right = statusText(context, " · ", right, statusBaseline, Theme.TEXT_DIM);
         right = statusText(context, ping, right, statusBaseline, Theme.TEXT_DIM);
-        right = statusText(context, " В· ", right, statusBaseline, Theme.TEXT_DIM);
+        right = statusText(context, " · ", right, statusBaseline, Theme.TEXT_DIM);
         statusText(context, fps, right, statusBaseline, Theme.TEXT_DIM);
     }
 
@@ -1443,7 +1443,7 @@ public class ClickGuiScreen extends Screen {
         if (sideW < 100) {
             return ping >= 0 ? ping + " ms" : "world";
         }
-        return ping >= 0 ? ping + " ms В· world" : "world";
+        return ping >= 0 ? ping + " ms · world" : "world";
     }
 
     private int ping() {
@@ -1536,7 +1536,7 @@ public class ClickGuiScreen extends Screen {
                 if (mouseY >= listTop && mouseY < listBottom
                         && card(shown.get(i)).mouseClicked(mouseX, mouseY, click.button())) {
                     // Settings live in one shared panel, so opening a second module has
-                    // to close the first вЂ” otherwise the panel keeps showing the old one.
+                    // to close the first — otherwise the panel keeps showing the old one.
                     if (click.button() == 1) {
                         Module opened = shown.get(i);
                         for (Module module : shown) {

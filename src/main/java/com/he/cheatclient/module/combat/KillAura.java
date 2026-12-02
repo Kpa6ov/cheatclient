@@ -516,7 +516,7 @@ public class KillAura extends Module {
      * Aim at the centre of the hitbox, never at the intersection with the current
      * look. AimUtil would return a point on the player's own ray when the target
      * is close, so the spoofed look never moved and the hit left with the old
-     * angle вЂ” which is exactly what Vulcan Aim (Y) measures as "diff".
+     * angle — which is exactly what Vulcan Aim (Y) measures as "diff".
      */
     private float[] targetAngles(LivingEntity entity) {
         return RotationUtil.angles(mc.player.getEyePos(), entity.getBoundingBox().getCenter());
