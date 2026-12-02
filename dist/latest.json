@@ -1,12 +1,11 @@
 {
-    "version":  "1.0.19",
-    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.19.jar",
-    "sha256":  "3b1160d84c729088c10be605eb8ea88a351f4bf43b35171595898ad80f3205ae",
+    "version":  "1.0.20",
+    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.20.jar",
+    "sha256":  "91caf71462b5ce35d5b83e488bf803479fc59568e0e8eb39f74d78e86b09377d",
     "notes":  "",
     "changes":  [
-                    "PlayerListWidget: игроки рядом",
-                    "InventoryWidget: инвентарь сеткой",
-                    "ChestCounterWidget: заполненность контейнера"
+                    "StaffWidget: ваниш-детект и список стаффа",
+                    "Notifications: всплывашки на включение модулей"
                 ],
-    "built":  "2026-12-02 16:01"
+    "built":  "2026-12-02 16:03"
 }
