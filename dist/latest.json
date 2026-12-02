@@ -1,10 +1,10 @@
 {
-    "version":  "1.0.40",
-    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.40.jar",
-    "sha256":  "cee652334ee374db47ba0f0bb20d0b355a07ff43832d0c91c920aa7cf534061e",
+    "version":  "1.0.41",
+    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.41.jar",
+    "sha256":  "7da32ac8d7a0becb4072349d511c7018e18592a82198f7b099539c391af69ead",
     "notes":  "",
     "changes":  [
-                    "TPS: описание честно говорит, что это клиентские тики"
+                    "Staff и Notifications сообщают реальную высоту по числу строк"
                 ],
-    "built":  "2026-12-02 20:22"
+    "built":  "2026-12-02 20:24"
 }
