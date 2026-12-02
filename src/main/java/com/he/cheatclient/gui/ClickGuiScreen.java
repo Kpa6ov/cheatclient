@@ -1098,7 +1098,7 @@ public class ClickGuiScreen extends Screen {
 
     private void drawHudTab(DrawContext context, int mouseX, int mouseY) {
         HUD hud = CheatClient.MODULES.get(HUD.class);
-        drawSection(context, "HUD", hud == null ? "нет модуля" : "1 модуль");
+        drawSection(context, "HUD", "элементы экрана");
         if (hud == null) {
             UiFont.BODY.drawBaseline(context, textRenderer, "Модуль HUD не найден",
                     contentX + m.pad, listTop + m.dp(12) + Math.round(UiFont.BODY.capHeight()),

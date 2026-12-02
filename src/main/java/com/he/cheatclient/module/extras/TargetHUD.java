@@ -8,6 +8,7 @@ import com.he.cheatclient.module.Module;
 import com.he.cheatclient.module.combat.KillAura;
 import com.he.cheatclient.setting.BoolSetting;
 import com.he.cheatclient.setting.ColorSetting;
+import com.he.cheatclient.setting.NumberSetting;
 import com.he.cheatclient.util.RenderUtil;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.entity.LivingEntity;
@@ -19,10 +20,14 @@ import java.util.Locale;
 public class TargetHUD extends Module {
     private final BoolSetting health = add(new BoolSetting("Health", true));
     private final BoolSetting distance = add(new BoolSetting("Distance", true));
+    private final BoolSetting heldItem = add(new BoolSetting("Held Item", true));
     private final ColorSetting color = add(new ColorSetting("Color", 0xFFF0A35A));
+    private final NumberSetting offsetX = add(new NumberSetting("Offset X", 0, -300, 300, 1));
+    private final NumberSetting offsetY = add(new NumberSetting("Offset Y", 0, -300, 300, 1));
+    private final NumberSetting opacity = add(new NumberSetting("Opacity", 82, 20, 100, 1));
 
     public TargetHUD() {
-        super("TargetHUD", "Shows the current target, health and distance", Category.RENDER);
+        super("TargetHUD", "Цель, здоровье, дистанция и предмет в руке", Category.RENDER);
     }
 
     public void renderHud(DrawContext context) {
@@ -40,18 +45,22 @@ public class TargetHUD extends Module {
         String healthText = health.get() ? String.format(Locale.ROOT, "%.1f HP", hp) : "";
         String distanceText = distance.get()
                 ? String.format(Locale.ROOT, "%.1fm", mc.player.distanceTo(target)) : "";
+        String itemText = heldItem.get() && !target.getMainHandStack().isEmpty()
+                ? target.getMainHandStack().getName().getString() : "";
 
         int nameWidth = UiFont.BODY.width(mc.textRenderer, name);
         int healthWidth = UiFont.SMALL_BOLD.width(mc.textRenderer, healthText);
         int distanceWidth = UiFont.SMALL.width(mc.textRenderer, distanceText);
+        int itemWidth = UiFont.SMALL.width(mc.textRenderer, itemText);
         int rowWidth = nameWidth + (health.get() ? healthWidth + 10 : 0)
                 + (distance.get() ? distanceWidth + 6 : 0);
-        int width = Math.max(146, rowWidth + 18);
-        int height = health.get() ? 36 : 26;
-        int left = mc.getWindow().getScaledWidth() / 2 - width / 2;
-        int top = mc.getWindow().getScaledHeight() / 2 + 42;
+        int width = Math.max(146, Math.max(rowWidth, itemWidth) + 18);
+        int height = health.get() ? (itemText.isEmpty() ? 36 : 46) : (itemText.isEmpty() ? 26 : 36);
+        int left = mc.getWindow().getScaledWidth() / 2 - width / 2 + offsetX.get().intValue();
+        int top = mc.getWindow().getScaledHeight() / 2 + 42 + offsetY.get().intValue();
+        int alpha = Math.round(255f * opacity.get().intValue() / 100f);
 
-        Theme.panel(context, left, top, width, height, 4, 0xD00E0F12);
+        Theme.panel(context, left, top, width, height, 4, (alpha << 24) | 0x0E0F12);
         context.fill(left + 1, top + 1, left + 3, top + height - 1, color.get());
 
         int textY = top + 7;
@@ -64,6 +73,10 @@ public class TargetHUD extends Module {
         }
         if (distance.get()) {
             UiFont.SMALL.drawRight(context, mc.textRenderer, distanceText, right, textY + 1,
+                    0xFF9A9DA6);
+        }
+        if (!itemText.isEmpty()) {
+            UiFont.SMALL.draw(context, mc.textRenderer, itemText, left + 9, textY + 14,
                     0xFF9A9DA6);
         }
 

@@ -61,6 +61,12 @@ public final class HudRenderer {
             targetHud.renderHud(context);
         }
 
+        com.he.cheatclient.module.render.HudStats hudStats =
+                CheatClient.MODULES.get(com.he.cheatclient.module.render.HudStats.class);
+        if (hudStats != null && hudStats.isEnabled()) {
+            hudStats.renderHud(context);
+        }
+
         HUD hud = CheatClient.MODULES.get(HUD.class);
         if (hud != null && hud.isEnabled()) {
             int color = hud.color.get();
