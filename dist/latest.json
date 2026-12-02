@@ -1,14 +1,12 @@
 {
-    "version":  "1.0.27",
-    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.27.jar",
-    "sha256":  "470ba89a6da6db94a5426377d10f020fceabe0bb9f07abdfe30b9676758f5ef3",
+    "version":  "1.0.28",
+    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.28.jar",
+    "sha256":  "1e708a10eda905f66ddd3b399ff33fb607875dafc97d5d4df9f7ff7b0f4f05c0",
     "notes":  "",
     "changes":  [
-                    "Potions: значок эффекта",
-                    "TargetHUD: предмет иконкой",
-                    "MiddleClick вместо MiddleClickPearl",
-                    "Клик по File открывает файл, пункт Open File убран",
-                    "Кнопка Переподключиться на экране отключения"
+                    "Дизайн: Potions, Cooldowns, Keybinds, PlayerList в пилюлях",
+                    "ContainerWidget вместо ChestCounter, понятная подпись",
+                    "Инвентарь в скруглённой плашке"
                 ],
-    "built":  "2026-12-02 19:27"
+    "built":  "2026-12-02 19:29"
 }
