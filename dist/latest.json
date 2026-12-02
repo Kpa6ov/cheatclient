@@ -1,11 +1,12 @@
 {
-    "version":  "1.0.16",
-    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.16.jar",
-    "sha256":  "40e602d9800b697d5f8ed6b9a453556456dbaadb4a1190d942c39a380235dc89",
+    "version":  "1.0.17",
+    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.17.jar",
+    "sha256":  "4cfd98af005998e25b67dd6b9f9c4419ab9628dc747c2b6f4cb0ed4511c5ef8c",
     "notes":  "",
     "changes":  [
-                    "В редакторе HUD у каждого блока появился пример содержимого",
-                    "HudStats: броня с прочностью, еда, пёрлы и яблоки в примере"
+                    "HudWidget: база для виджетов HUD",
+                    "CoordWidget, FpsWidget, TpsWidget, SpeedWidget",
+                    "Все виджеты тянутся в редакторе HUD и показывают пример"
                 ],
-    "built":  "2026-12-02 15:46"
+    "built":  "2026-12-02 15:57"
 }
