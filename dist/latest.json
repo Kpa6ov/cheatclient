@@ -1,11 +1,10 @@
 {
-    "version":  "1.0.23",
-    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.23.jar",
-    "sha256":  "2e5338c718f863cd3c72bb9d46ca306edf10b97cc7e8830c1002304fce103aea",
+    "version":  "1.0.24",
+    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.24.jar",
+    "sha256":  "f9c0af9cddef0e4775a7b22e48d78600ed74f76fdd934a721368912d8ad40664",
     "notes":  "",
     "changes":  [
-                    "HudStats: редактируемый список предметов, псевдонимы potion и all_swords",
-                    "HudStats: тумблеры брони, насыщения и показа нулей"
+                    "HUD редактор: прилипание к центру и краям с направляющими"
                 ],
-    "built":  "2026-12-02 16:12"
+    "built":  "2026-12-02 16:14"
 }
