@@ -147,6 +147,8 @@ public class MediaPlayer extends HudWidget {
     private boolean helperWroteState;
     /** Throttles helper failure warnings: one message per minute is enough to be useful. */
     private long lastHelperLogAt;
+    /** The helper log path of the current run, for the restart/failure messages. */
+    private String helperLogPath = "";
     /** Set when a leftover state file was dropped because the helper never refreshed it. */
     private boolean staleStateLogged;
     /** Forces the next onTick poll to read the files even inside the poll interval. */
@@ -265,7 +267,7 @@ public class MediaPlayer extends HudWidget {
         if (helper != null) {
             // The process is gone: report it once, then let the restart below take over.
             logHelperProblem("Media helper exited (code {}); restarting in {} ms. Media log: {}",
-                    exitCode(helper), RESTART_DELAY_MS, logFile());
+                    exitCode(helper), RESTART_DELAY_MS, helperLogPath);
             if (!helperWroteState) {
                 // It started but never produced a sample: the widget must not keep the
                 // previous track (or a leftover media.txt) on screen.
@@ -305,6 +307,7 @@ public class MediaPlayer extends HudWidget {
         Path dir = directory();
         Path script = dir.resolve("media.ps1");
         Path log = logFile();
+        helperLogPath = log.toString();
         try {
             Files.writeString(script, SCRIPT, StandardCharsets.UTF_8);
             // A command left from a previous helper must not fire twice on restart.
