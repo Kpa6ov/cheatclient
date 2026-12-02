@@ -1469,22 +1469,25 @@ public class ClickGuiScreen extends Screen {
     public boolean mouseClicked(Click click, boolean doubled) {
         double mouseX = click.x();
         double mouseY = click.y();
-        // The live media pill is drawn under the GUI, so a click on it must act on the
-        // player and never on whatever widget happens to be drawn beneath the cursor.
-        // This check has to stay the very first one in mouseClicked.
-        MediaPlayer media = CheatClient.MODULES == null ? null : CheatClient.MODULES.get(MediaPlayer.class);
-        if (media != null && media.handleClick(mouseX, mouseY, click.button())) {
+        // The HUD editor button sits in the titlebar, so it has to answer first. The
+        // live media pill is drawn under the GUI and its hit rectangle can cover this
+        // part of the titlebar on scaled-down windows (high GUI scale): a media-first
+        // check returned true for that hidden pill and the HUD button never opened.
+        int hudBtnX = searchRect.x() + searchRect.w() + m.dp(6);
+        if (mouseX >= hudBtnX && mouseX < hudBtnX + m.dp(38)
+                && mouseY >= searchRect.y() && mouseY < searchRect.y() + searchRect.h()) {
+            HudEditor.setOpen(false);
+            client.setScreen(new HudEditScreen(this));
             return true;
         }
-        int hudBtnX = searchRect.x() + searchRect.w() + m.dp(6);
-        if (HudEditor.isOpen() || (mouseX >= hudBtnX && mouseX < hudBtnX + m.dp(38)
-                && mouseY >= searchRect.y() && mouseY < searchRect.y() + searchRect.h())) {
-            if (mouseX >= hudBtnX && mouseX < hudBtnX + m.dp(38)
-                    && mouseY >= searchRect.y() && mouseY < searchRect.y() + searchRect.h()) {
-                HudEditor.setOpen(false);
-                client.setScreen(new HudEditScreen(this));
-                return true;
-            }
+        // The media pill may only consume clicks where it is actually visible, i.e.
+        // outside the opaque ClickGUI window: inside it the click belongs to the GUI
+        // (close button, search, tabs, module cards) even when the hidden pill
+        // rectangle happens to overlap that spot.
+        MediaPlayer media = CheatClient.MODULES == null ? null : CheatClient.MODULES.get(MediaPlayer.class);
+        if (!inside(mouseX, mouseY, wx, wy, ww, wh)
+                && media != null && media.handleClick(mouseX, mouseY, click.button())) {
+            return true;
         }
         if (HudEditor.click(mouseX, mouseY)) {
             return true;

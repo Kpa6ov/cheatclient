@@ -45,7 +45,12 @@ import javax.imageio.ImageIO;
  * itself has no native bridge. The helper writes media.txt (title, artist, status,
  * position, duration), an optional album cover (media-cover.png) and its output goes to
  * media.log; the mod only reads the files from onTick, never from the render pass, and
- * restarts the helper if it dies.
+ * restarts the helper if it dies. The state is also read synchronously from onEnable
+ * (and forced once more on the first tick), so a world entered while media.txt already
+ * holds a track shows it immediately instead of waiting for the first 500 ms poll.
+ * The helper also stops stale copies of itself left by earlier client runs: such an
+ * older build keeps rewriting media.txt in the old three-line format and used to make
+ * the timecode fall back to "--:--" several times a second.
  *
  * <p>Yandex Music reports a frozen SMTC position, so while the reported position does
  * not move the timecode is driven by a local clock: the last reported position plus the
@@ -56,6 +61,13 @@ public class MediaPlayer extends HudWidget {
     private static final long RESTART_DELAY_MS = 3000L;
     private static final long LOG_LIMIT_BYTES = 512L * 1024L;
     private static final long COVER_RETRY_MS = 1000L;
+    /**
+     * After a (re)start the helper needs a moment for PowerShell, WinRT and its first
+     * poll. During that window a leftover media.txt from the previous run may be shown,
+     * so entering a world starts with the real track instead of "--:--"; after the
+     * window a state file older than the helper start is treated as stale and dropped.
+     */
+    private static final long HELPER_GRACE_MS = 3000L;
     /** A position frozen for this long while playing is replaced by the local clock. */
     private static final long FROZEN_POSITION_MS = 3000L;
     /** Two helper samples closer than this carry the same (frozen) SMTC timestamp. */
@@ -100,7 +112,15 @@ public class MediaPlayer extends HudWidget {
     private static final int NEXT_CLICK_WIDTH = 20;
     /** Shown instead of the clock when the helper has no timeline for the track. */
     private static final String TIME_PLACEHOLDER = "--:--";
+    private static final String STATE_FILE = "media.txt";
+    private static final String LOG_FILE = "media.log";
     private static final String COVER_FILE = "media-cover.png";
+    /**
+     * Commands go to a per-session file (media-&lt;token&gt;.cmd) instead of one shared
+     * media.cmd, so a stale helper left by an earlier client run cannot eat a key press
+     * meant for the helper this session started.
+     */
+    private static final String CMD_FILE_PREFIX = "media-";
     private static final Identifier COVER_ID = Identifier.of("cheatclient", "media_cover");
     /**
      * Font Awesome play/pause, i.e. the ▶ / ⏸ shapes; Inter (the text font) has no
@@ -117,8 +137,20 @@ public class MediaPlayer extends HudWidget {
     private final KeybindSetting seekForward = add(new KeybindSetting("Seek Forward Key", GLFW.GLFW_KEY_UNKNOWN));
 
     private Process helper;
+    /** Unique suffix for this session's command file, also handed to the helper. */
+    private final String commandToken = Long.toHexString(System.nanoTime());
     private long lastRead;
     private long lastStart;
+    /** Wall-clock millis when the current helper process was launched. */
+    private long helperStartAt;
+    /** Set once the running helper has written a state file newer than its start. */
+    private boolean helperWroteState;
+    /** Throttles helper failure warnings: one message per minute is enough to be useful. */
+    private long lastHelperLogAt;
+    /** Set when a leftover state file was dropped because the helper never refreshed it. */
+    private boolean staleStateLogged;
+    /** Forces the next onTick poll to read the files even inside the poll interval. */
+    private boolean refreshOnNextTick;
     private boolean pauseWasDown;
     private boolean nextWasDown;
     private boolean prevWasDown;
@@ -149,6 +181,16 @@ public class MediaPlayer extends HudWidget {
 
     public MediaPlayer() {
         super("MediaPlayer", "Плеер-плашка: трек, исполнитель, пауза и переключение", -95, -120);
+        // The helper runs as a separate process and the JVM does not kill it on exit.
+        // Without this hook every closed (or killed) client left a helper behind; those
+        // leftovers keep polling the same media session and older builds rewrite
+        // media.txt in the old three-line format, which made the clock show "--:--".
+        try {
+            Runtime.getRuntime().addShutdownHook(new Thread(this::stopHelper,
+                    "cheatclient-media-helper-stop"));
+        } catch (IllegalStateException ignored) {
+            // The JVM is already shutting down.
+        }
     }
 
     private Path directory() {
@@ -160,6 +202,19 @@ public class MediaPlayer extends HudWidget {
         return dir;
     }
 
+    private Path stateFile() {
+        return directory().resolve(STATE_FILE);
+    }
+
+    private Path logFile() {
+        return directory().resolve(LOG_FILE);
+    }
+
+    /** Per-session command file, so a leftover helper cannot steal this session's keys. */
+    private Path commandFile() {
+        return directory().resolve(CMD_FILE_PREFIX + commandToken + ".cmd");
+    }
+
     @Override
     public void onEnable() {
         resetTrack();
@@ -167,40 +222,93 @@ public class MediaPlayer extends HudWidget {
         clearCover();
         lastCoverLoad = 0L;
         startHelper();
+        // Read the media.txt that is already on disk right now: entering a world must
+        // show the current track and its timecode immediately, not after the first
+        // 500 ms poll and not only once the freshly started helper writes again.
+        refresh(System.currentTimeMillis(), true);
+        // Read once more on the very first tick, because the new helper can write its
+        // first sample before the next regularly scheduled poll is due.
+        refreshOnNextTick = true;
     }
 
     @Override
     public void onDisable() {
         stopHelper();
+        deleteCommand();
         resetTrack();
         clearCover();
+        refreshOnNextTick = false;
     }
 
     @Override
     public void onTick() {
-        // File polling and key reads happen here, off the render pass.
+        // File polling and key reads happen here, off the render pass. The client tick
+        // (and with it this method) also runs while a screen is open, so the raw GLFW
+        // polling in pollKeys() still catches the media keys over the ClickGUI.
         long now = System.currentTimeMillis();
-        if (helper == null || !helper.isAlive()) {
-            if (now - lastStart >= RESTART_DELAY_MS) {
-                startHelper();
+        ensureHelper(now);
+        pollKeys(now);
+        boolean force = refreshOnNextTick;
+        refreshOnNextTick = false;
+        refresh(now, force);
+    }
+
+    /**
+     * Restarts the helper when it is gone and reports a dead or never starting helper in
+     * the log, so a broken media bridge is visible in latest.log instead of a silently
+     * empty widget.
+     */
+    private void ensureHelper(long now) {
+        if (helper != null && helper.isAlive()) {
+            return;
+        }
+        if (helper != null) {
+            // The process is gone: report it once, then let the restart below take over.
+            logHelperProblem("Media helper exited (code {}); restarting in {} ms. Media log: {}",
+                    exitCode(helper), RESTART_DELAY_MS, logFile());
+            if (!helperWroteState) {
+                // It started but never produced a sample: the widget must not keep the
+                // previous track (or a leftover media.txt) on screen.
+                resetTrack();
+                deleteState();
             }
         }
-        pollKeys();
-        refresh(now);
+        if (now - lastStart >= RESTART_DELAY_MS) {
+            startHelper();
+        }
+    }
+
+    /** One warning per minute at most: a dead helper is retried, not spammed into the log. */
+    private void logHelperProblem(String message, Object... arguments) {
+        long now = System.currentTimeMillis();
+        if (now - lastHelperLogAt < 60_000L) {
+            return;
+        }
+        lastHelperLogAt = now;
+        CheatClient.LOGGER.warn(message, arguments);
+    }
+
+    private static int exitCode(Process process) {
+        try {
+            return process.exitValue();
+        } catch (IllegalThreadStateException ignored) {
+            return -1;
+        }
     }
 
     private void startHelper() {
         stopHelper();
         lastStart = System.currentTimeMillis();
+        helperStartAt = lastStart;
+        helperWroteState = false;
+        staleStateLogged = false;
         Path dir = directory();
         Path script = dir.resolve("media.ps1");
-        Path log = dir.resolve("media.log");
-        Path state = dir.resolve("media.txt");
+        Path log = logFile();
         try {
             Files.writeString(script, SCRIPT, StandardCharsets.UTF_8);
-            // A leftover file would show a stale track until the helper writes again.
-            Files.deleteIfExists(state);
-            resetTrack();
+            // A command left from a previous helper must not fire twice on restart.
+            deleteCommand();
             if (Files.exists(log) && Files.size(log) > LOG_LIMIT_BYTES) {
                 Files.delete(log);
             }
@@ -209,10 +317,31 @@ public class MediaPlayer extends HudWidget {
                     .redirectErrorStream(true)
                     .redirectOutput(ProcessBuilder.Redirect.appendTo(log.toFile()));
             builder.environment().put("CHEATCLIENT_MEDIA_FILTER", filter());
+            builder.environment().put("CHEATCLIENT_MEDIA_TOKEN", commandToken);
             helper = builder.start();
         } catch (IOException exception) {
             helper = null;
-            CheatClient.LOGGER.warn("Media helper failed to start", exception);
+            // A state file from an earlier run would keep an old track on screen even
+            // though no helper can update it; drop it so the pill shows "нет трека".
+            deleteState();
+            resetTrack();
+            logHelperProblem("Media helper failed to start ({}); the media widget now shows "
+                            + "'нет трека'. Check that powershell.exe is available and that {} "
+                            + "is writable: {}", script, dir, exception.toString());
+        }
+    }
+
+    private void deleteState() {
+        try {
+            Files.deleteIfExists(stateFile());
+        } catch (IOException ignored) {
+        }
+    }
+
+    private void deleteCommand() {
+        try {
+            Files.deleteIfExists(commandFile());
+        } catch (IOException ignored) {
         }
     }
 
@@ -409,9 +538,11 @@ public class MediaPlayer extends HudWidget {
      * The media helper may drop an album thumbnail next to media.txt. It is downscaled
      * once to {@link #COVER_CACHE}px and uploaded only when the file stamp changes, and
      * any failure falls back to the MEDIA glyph, so a broken or half-written PNG can
-     * never break the HUD.
+     * never break the HUD. A forced refresh (module enabled / first tick) skips the
+     * retry delay, so the cover of a track that is already playing is uploaded at once
+     * instead of waiting for the next mtime change.
      */
-    private void refreshCover(long now) {
+    private void refreshCover(long now, boolean force) {
         Path file = directory().resolve(COVER_FILE);
         long modified;
         long size;
@@ -430,7 +561,7 @@ public class MediaPlayer extends HudWidget {
             return;
         }
         // A helper that rewrites the file every poll must not upload a texture every tick.
-        if (now - lastCoverLoad < COVER_RETRY_MS) {
+        if (!force && now - lastCoverLoad < COVER_RETRY_MS) {
             return;
         }
         lastCoverLoad = now;
@@ -513,52 +644,108 @@ public class MediaPlayer extends HudWidget {
         }
     }
 
-    private void refresh(long now) {
-        if (now - lastRead < READ_INTERVAL_MS) {
+    /**
+     * Reads the helper files and updates the widget. {@code force} skips the poll interval
+     * (onEnable and the first tick), so a state file that is already on disk is applied
+     * at once instead of waiting up to {@link #READ_INTERVAL_MS}.
+     */
+    private void refresh(long now, boolean force) {
+        if (!force && now - lastRead < READ_INTERVAL_MS) {
             return;
         }
         lastRead = now;
-        refreshCover(now);
-        Path state = directory().resolve("media.txt");
+        boolean trackChanged = readState(now);
+        // A new track must pick its own cover up on this very refresh, even inside the
+        // cover retry window; the stamp check still avoids re-uploading the same art.
+        refreshCover(now, force || trackChanged);
+    }
+
+    /**
+     * Reads media.txt and feeds it into the widget. Returns true when the track itself
+     * changed, so the caller can reload the cover immediately.
+     */
+    private boolean readState(long now) {
+        if (helper == null || (!helper.isAlive() && !helperWroteState)) {
+            // No usable helper process: never show a track read from a file that nothing
+            // updates (a failed start, or a helper that died before its first sample).
+            resetTrack();
+            return false;
+        }
+        Path state = stateFile();
+        long modified;
         try {
             if (Files.notExists(state)) {
+                // No file at all means the helper has no track: the pill shows "нет
+                // трека" instead of keeping the previous title on screen.
                 resetTrack();
-                return;
+                return false;
             }
-            byte[] raw = Files.readAllBytes(state);
-            if (raw.length == 0) {
-                resetTrack();
-                return;
-            }
-            String text = new String(raw, StandardCharsets.UTF_8);
-            // The helper writes UTF-8 without a BOM; old or foreign files may carry one.
-            if (text.charAt(0) == '\uFEFF') {
-                text = text.substring(1);
-            }
-            String[] lines = text.split("\\R", -1);
-            String first = lines.length > 0 ? lines[0].trim() : "";
-            if (first.isEmpty() || first.equalsIgnoreCase("none")) {
-                resetTrack();
-                return;
-            }
-            String nextTitle = first;
-            String nextArtist = lines.length > 1 ? lines[1].trim() : "";
-            String nextStatus = lines.length > 2 ? lines[2].trim() : "";
-            // Lines 4 and 5 are the position and the track length in seconds. A file
-            // written by an older helper has only three lines, so it stays without a
-            // timeline and is shown as "--:--" over an empty bar.
-            double nextDuration = parseSeconds(lines, 4);
-            double nextPosition = parseSeconds(lines, 3);
-            if (nextDuration <= 0.0) {
-                nextPosition = 0.0;
-            } else {
-                nextPosition = Math.max(0.0, Math.min(nextPosition, nextDuration));
-            }
-            updateClock(nextTitle, nextStatus, nextPosition, nextDuration, now);
-            artist = nextArtist;
-        } catch (IOException ignored) {
+            modified = Files.getLastModifiedTime(state).toMillis();
+        } catch (IOException exception) {
             resetTrack();
+            return false;
         }
+        if (modified < helperStartAt && now - helperStartAt > HELPER_GRACE_MS) {
+            // The file predates the running helper and was not rewritten within the grace
+            // window: the helper is stuck, so the leftover track from an earlier run is
+            // not current and must not stay on screen.
+            if (!staleStateLogged) {
+                staleStateLogged = true;
+                CheatClient.LOGGER.warn("Media helper has not written {} yet; the media widget "
+                        + "shows 'нет трека'. Media log: {}", STATE_FILE, logFile());
+            }
+            resetTrack();
+            return false;
+        }
+        if (modified >= helperStartAt) {
+            helperWroteState = true;
+        }
+        byte[] raw;
+        try {
+            raw = Files.readAllBytes(state);
+        } catch (IOException exception) {
+            resetTrack();
+            return false;
+        }
+        if (raw.length == 0) {
+            // The helper writes the whole file in one go; an empty read is a torn read
+            // while it replaces the file. Keep the sample already on screen.
+            return false;
+        }
+        String text = new String(raw, StandardCharsets.UTF_8);
+        // The helper writes UTF-8 without a BOM; old or foreign files may carry one.
+        if (text.charAt(0) == '\uFEFF') {
+            text = text.substring(1);
+        }
+        String[] lines = text.split("\\R", -1);
+        String first = lines.length > 0 ? lines[0].trim() : "";
+        if (first.isEmpty() || first.equalsIgnoreCase("none")) {
+            resetTrack();
+            return false;
+        }
+        String nextTitle = first;
+        String nextArtist = lines.length > 1 ? lines[1].trim() : "";
+        String nextStatus = lines.length > 2 ? lines[2].trim() : "";
+        // Lines 4 and 5 are the position and the track length in seconds. A file written
+        // by an older helper has only three lines; such a sample must not blank a
+        // timeline the same track already has, otherwise a leftover helper process that
+        // still rewrites media.txt makes the timecode flash back to "--:--".
+        boolean hasTimeline = lines.length > 4 && !lines[4].trim().isEmpty();
+        if (!hasTimeline && durationSeconds > 0.0
+                && nextTitle.equals(title) && nextArtist.equals(artist)) {
+            return false;
+        }
+        double nextDuration = hasTimeline ? parseSeconds(lines, 4) : 0.0;
+        double nextPosition = hasTimeline ? parseSeconds(lines, 3) : 0.0;
+        if (nextDuration <= 0.0) {
+            nextPosition = 0.0;
+        } else {
+            nextPosition = Math.max(0.0, Math.min(nextPosition, nextDuration));
+        }
+        boolean trackChanged = !nextTitle.equals(title);
+        updateClock(nextTitle, nextStatus, nextPosition, nextDuration, now);
+        artist = nextArtist;
+        return trackChanged;
     }
 
     /**
@@ -637,7 +824,12 @@ public class MediaPlayer extends HudWidget {
         }
     }
 
-    private void pollKeys() {
+    /**
+     * Raw GLFW key read instead of a key callback: this runs from the client tick, which
+     * keeps ticking while a screen (the ClickGUI) is open, while vanilla drops key state
+     * for the game in that case. That is what makes the media keys work with the GUI open.
+     */
+    private void pollKeys(long now) {
         if (mc.getWindow() == null) {
             return;
         }
@@ -670,7 +862,7 @@ public class MediaPlayer extends HudWidget {
         if (seekBackKey != GLFW.GLFW_KEY_UNKNOWN) {
             boolean down = GLFW.glfwGetKey(handle, seekBackKey) == GLFW.GLFW_PRESS;
             if (down && !seekBackWasDown) {
-                seekBy(-SEEK_STEP_SECONDS);
+                seekBy(now, -SEEK_STEP_SECONDS);
             }
             seekBackWasDown = down;
         }
@@ -678,15 +870,19 @@ public class MediaPlayer extends HudWidget {
         if (seekForwardKey != GLFW.GLFW_KEY_UNKNOWN) {
             boolean down = GLFW.glfwGetKey(handle, seekForwardKey) == GLFW.GLFW_PRESS;
             if (down && !seekForwardWasDown) {
-                seekBy(SEEK_STEP_SECONDS);
+                seekBy(now, SEEK_STEP_SECONDS);
             }
             seekForwardWasDown = down;
         }
     }
 
-    /** Moves the position relative to what is on screen, clamped to the track. */
-    private void seekBy(double deltaSeconds) {
-        seekTo(displayedPosition(System.currentTimeMillis()) + deltaSeconds);
+    /**
+     * Moves the position relative to what is on screen. The base is the displayed clock,
+     * i.e. the local tick when SMTC froze the reported position, never the raw value just
+     * read from media.txt, so a seek always starts from the timecode the player sees.
+     */
+    private void seekBy(long now, double deltaSeconds) {
+        seekTo(displayedPosition(now) + deltaSeconds);
     }
 
     /**
@@ -754,9 +950,10 @@ public class MediaPlayer extends HudWidget {
         return true;
     }
 
+    /** Writes one command for this session's helper, which deletes the file when read. */
     private void command(String action) {
         try {
-            Files.writeString(directory().resolve("media.cmd"), action, StandardCharsets.UTF_8);
+            Files.writeString(commandFile(), action, StandardCharsets.UTF_8);
         } catch (IOException ignored) {
         }
     }
@@ -765,8 +962,24 @@ public class MediaPlayer extends HudWidget {
             $ErrorActionPreference = 'SilentlyContinue'
             $dir = Split-Path -Parent $MyInvocation.MyCommand.Path
             $state = Join-Path $dir 'media.txt'
-            $cmd = Join-Path $dir 'media.cmd'
             $cover = Join-Path $dir 'media-cover.png'
+            # A closed or crashed client leaves its helper process behind, because a JVM
+            # does not kill its children. Such a stale helper keeps polling the same
+            # media session, and an older build rewrites media.txt in the old three-line
+            # format, which made the timecode flash back to "--:--". Keep only this
+            # process: it is the one the current client just started for this directory.
+            try {
+                $scriptPath = $MyInvocation.MyCommand.Path.ToLowerInvariant()
+                $self = $PID
+                Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" |
+                    Where-Object { $_.ProcessId -ne $self -and $_.CommandLine -and $_.CommandLine.ToLowerInvariant().Contains($scriptPath) } |
+                    ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
+            } catch { }
+            # One command file per helper session: a leftover helper from an older build
+            # would otherwise steal a key press written by this client.
+            $token = $env:CHEATCLIENT_MEDIA_TOKEN
+            if (-not $token) { $token = 'default' }
+            $cmd = Join-Path $dir ('media-' + $token + '.cmd')
             function Save-State([string] $text) {
                 [System.IO.File]::WriteAllText($state, $text, (New-Object System.Text.UTF8Encoding($false)))
             }
@@ -837,10 +1050,11 @@ public class MediaPlayer extends HudWidget {
                         }
                     }
                     if ($session -eq $null -and $sessions.Count -gt 0) { $session = $sessions[0] }
-                    # The mod writes one command per key press or GUI click. It is read
-                    # right before the session check, so an existing session always gets
-                    # the command even when the media properties call below fails; the
-                    # command is never left in media.cmd to fire twice.
+                    # The mod writes one command per key press or GUI click to this
+                    # session's own command file. It is read right before the session
+                    # check, so an existing session always gets the command even when the
+                    # media properties call below fails; the command is never left in the
+                    # file to fire twice.
                     $action = ''
                     if (Test-Path $cmd) {
                         $action = Get-Content $cmd -Raw
