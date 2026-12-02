@@ -1,29 +1,29 @@
 [
     {
-        "version":  "1.0.44",
+        "version":  "1.0.45",
         "changes":  [
-                        "TargetHUD: цвет по умолчанию как у остальных, прозрачность 92%"
+                        "ArrayList больше не дублирует HUD-виджеты и не перекрывает правые блоки"
                     ]
     },
     {
         "value":  [
                       {
-                          "version":  "1.0.43",
+                          "version":  "1.0.44",
                           "changes":  [
-                                          "MediaPlayer: рамка и хитбокс совпадают, блок стоит по центру"
+                                          "TargetHUD: цвет по умолчанию как у остальных, прозрачность 92%"
                                       ]
                       },
                       {
                           "value":  [
                                         {
-                                            "version":  "1.0.42",
+                                            "version":  "1.0.43",
                                             "changes":  [
-                                                            "Cooldowns, Keybinds и PlayerList сообщают реальную высоту по строкам"
+                                                            "MediaPlayer: рамка и хитбокс совпадают, блок стоит по центру"
                                                         ]
                                         },
                                         {
                                             "value":  [
-                                                          "@{version=1.0.41; changes=System.Object[]}",
+                                                          "@{version=1.0.42; changes=System.Object[]}",
                                                           "@{value=System.Object[]; Count=2}"
                                                       ],
                                             "Count":  2

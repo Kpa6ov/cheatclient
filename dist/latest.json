@@ -1,10 +1,10 @@
 {
-    "version":  "1.0.44",
-    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.44.jar",
-    "sha256":  "a59f103eb5b476336b4199e9350e058cf0a39671bd625537ddc4b2bf0ebbbe0c",
+    "version":  "1.0.45",
+    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.45.jar",
+    "sha256":  "30b1745aa170da47875bd8f820a6ae791885fc8d282408323d98115925dc0f37",
     "notes":  "",
     "changes":  [
-                    "TargetHUD: цвет по умолчанию как у остальных, прозрачность 92%"
+                    "ArrayList больше не дублирует HUD-виджеты и не перекрывает правые блоки"
                 ],
-    "built":  "2026-12-02 20:29"
+    "built":  "2026-12-02 20:30"
 }
