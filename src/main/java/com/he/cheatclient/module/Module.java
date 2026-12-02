@@ -35,6 +35,12 @@ public abstract class Module {
     }
 
     public void setEnabled(boolean value) {
+        // Toasts for every toggle; the widget decides whether it is visible.
+        try {
+            com.he.cheatclient.module.render.Notifications.push(
+                    name + (value ? " включён" : " выключен"));
+        } catch (Throwable ignored) {
+        }
         if (enabled == value) {
             return;
         }
