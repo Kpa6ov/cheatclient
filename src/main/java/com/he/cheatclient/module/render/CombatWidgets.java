@@ -6,9 +6,14 @@ import com.he.cheatclient.gui.Theme;
 import com.he.cheatclient.gui.UiFont;
 import com.he.cheatclient.setting.KeybindSetting;
 import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.gl.RenderPipelines;
 import net.minecraft.client.gui.DrawContext;
+import net.minecraft.client.gui.hud.InGameHud;
+import net.minecraft.entity.effect.StatusEffect;
 import net.minecraft.entity.effect.StatusEffectInstance;
+import net.minecraft.entity.effect.StatusEffects;
 import net.minecraft.item.ItemStack;
+import net.minecraft.registry.entry.RegistryEntry;
 import org.lwjgl.glfw.GLFW;
 
 import java.util.ArrayList;
@@ -29,22 +34,26 @@ public final class CombatWidgets {
         return y + HudStyle.HEIGHT + 2;
     }
 
-    /** Active effects with a coloured square and a timer. */
+    /** Active effects with the vanilla effect icon and a timer. */
     public static final class Potions extends HudWidget {
+        private static final int ROW_WIDTH = 150;
+        private static final int ICON_WIDTH = 9;
+        private static final int ICON_GAP = 3;
+
         public Potions() {
             super("PotionsWidget", "Активные эффекты и их таймеры", -170, 30);
         }
 
         public int widgetWidth() {
-            return 150;
+            return ROW_WIDTH;
         }
 
         public void renderWidget(DrawContext context, boolean preview) {
             int x = screenX();
             int y = screenY();
             if (preview) {
-                row(context, x, y, 150, HudStyle.Icon.POTION, "Speed II", "1:24", Theme.TEXT, Theme.ACCENT);
-                row(context, x, y + HudStyle.HEIGHT + 2, 150, HudStyle.Icon.POTION, "Strength",
+                effectRow(context, x, y, StatusEffects.SPEED, "Speed II", "1:24", Theme.TEXT, Theme.ACCENT);
+                effectRow(context, x, y + HudStyle.HEIGHT + 2, StatusEffects.STRENGTH, "Strength",
                         "0:41", Theme.TEXT, Theme.ACCENT);
                 setRows(2);
                 return;
@@ -57,18 +66,45 @@ public final class CombatWidgets {
                 }
                 int seconds = effect.getDuration() / 20;
                 String time = String.format(Locale.ROOT, "%d:%02d", seconds / 60, seconds % 60);
-                HudStyle.begin(context, x, rowY, 150, HudStyle.Icon.POTION, Theme.ACCENT);
-                int color = effect.getEffectType().value().getColor();
-                Theme.rounded(context, x + HudStyle.PADDING, rowY + 4, 8, 8, 2, 0xFF000000 | color);
-                UiFont.SMALL.draw(context, mc.textRenderer,
-                        effect.getEffectType().value().getName().getString(),
-                        x + HudStyle.PADDING + HudStyle.ICON + 6, rowY + 4, Theme.TEXT);
-                HudStyle.end(context, x, rowY, 150, time,
+                effectRow(context, x, rowY, effect.getEffectType(),
+                        effect.getEffectType().value().getName().getString(), time, Theme.TEXT,
                         effect.isAmbient() ? 0xFF9A9DA6 : Theme.ACCENT);
                 rowY += HudStyle.HEIGHT + 2;
                 shown++;
             }
             setRows(shown);
+        }
+
+        /** Pill, then the vanilla effect sprite (9x9), 3 px, then the name and the timer. */
+        private static void effectRow(DrawContext context, int x, int y, RegistryEntry<StatusEffect> type,
+                                      String label, String value, int labelColor, int valueColor) {
+            Theme.rounded(context, x, y, ROW_WIDTH, HudStyle.HEIGHT, HudStyle.HEIGHT / 2, 0x990B0C10);
+            Theme.border(context, x, y, ROW_WIDTH, HudStyle.HEIGHT, HudStyle.HEIGHT / 2, 0x33FFFFFF);
+            int iconX = x + HudStyle.PADDING - 2;
+            int iconY = y + (HudStyle.HEIGHT - ICON_WIDTH) / 2;
+            if (!drawEffectIcon(context, type, iconX, iconY)) {
+                // Fallback to the previous coloured square when the sprite is unavailable.
+                Theme.rounded(context, iconX, iconY + 1, 8, 8, 2, 0xFF000000 | type.value().getColor());
+            }
+            UiFont.SMALL.draw(context, MinecraftClient.getInstance().textRenderer, label,
+                    iconX + ICON_WIDTH + ICON_GAP, y + 4, labelColor);
+            HudStyle.end(context, x, y, ROW_WIDTH, value, valueColor);
+        }
+
+        /**
+         * Draws the same mob-effect sprite InGameHud draws in the HUD/inventory: the
+         * 18x18 texture from the GUI atlas, scaled down to 9x9.
+         * Returns false when the sprite cannot be resolved so the caller can fall back.
+         */
+        private static boolean drawEffectIcon(DrawContext context, RegistryEntry<StatusEffect> type,
+                                              int x, int y) {
+            try {
+                context.drawGuiTexture(RenderPipelines.GUI_TEXTURED, InGameHud.getEffectTexture(type),
+                        x, y, ICON_WIDTH, ICON_WIDTH);
+                return true;
+            } catch (RuntimeException unavailable) {
+                return false;
+            }
         }
     }
 

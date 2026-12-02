@@ -39,10 +39,11 @@ public final class SimpleWidgets {
                     (int) Math.floor(mc.player.getZ()));
             String dir = preview ? "N" : facing();
             int textWidth = UiFont.SMALL.width(mc.textRenderer, pos);
-            int dirWidth = UiFont.SMALL_BOLD.width(mc.textRenderer, dir);
+            int dirWidth = UiFont.SMALL.width(mc.textRenderer, dir);
             width = HudStyle.PADDING * 2 + HudStyle.ICON + 8 + textWidth + 8 + dirWidth;
             int textX = HudStyle.begin(context, x, y, width, HudStyle.Icon.COMPASS, Theme.ACCENT);
-            UiFont.SMALL.draw(context, mc.textRenderer, pos, textX, y + 3, Theme.TEXT);
+            UiFont.SMALL.drawBaseline(context, mc.textRenderer, pos, textX,
+                    UiFont.SMALL.baselineInBox(y, HudStyle.HEIGHT), Theme.TEXT);
             HudStyle.end(context, x, y, width, dir, Theme.ACCENT);
         }
 

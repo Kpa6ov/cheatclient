@@ -8,8 +8,8 @@ import net.minecraft.client.gui.DrawContext;
  * scale instead of being scaled textures.
  */
 public final class HudStyle {
-    public static final int HEIGHT = 13;
-    public static final int PADDING = 5;
+    public static final int HEIGHT = 12;
+    public static final int PADDING = 4;
     public static final int ICON = 8;
 
     private static final String[] ICON_SPEED = {
@@ -186,15 +186,15 @@ public final class HudStyle {
 
     /** Draws the pill background plus a left icon frame and returns the text start x. */
     public static int begin(DrawContext context, int x, int y, int width, Icon icon, int accent) {
-        Theme.rounded(context, x, y, width, HEIGHT, HEIGHT / 2, 0x990B0C10);
-        Theme.border(context, x, y, width, HEIGHT, HEIGHT / 2, 0x33FFFFFF);
+        Theme.rounded(context, x, y, width, HEIGHT, HEIGHT / 2, 0x8A0B0C10);
+        Theme.border(context, x, y, width, HEIGHT, HEIGHT / 2, 0x22FFFFFF);
         drawIcon(context, x + PADDING - 2, y + (HEIGHT - ICON) / 2, icon, accent);
         return x + PADDING + ICON + 2;
     }
 
     public static void end(DrawContext context, int x, int y, int width, String value, int color) {
-        UiFont.SMALL_BOLD.drawRight(context, net.minecraft.client.MinecraftClient.getInstance().textRenderer,
-                value, x + width - PADDING, y + 3, color);
+        UiFont.SMALL.drawRightBaseline(context, net.minecraft.client.MinecraftClient.getInstance().textRenderer,
+                value, x + width - PADDING, UiFont.SMALL.baselineInBox(y, HEIGHT), color);
     }
 
     public static void drawIcon(DrawContext context, int x, int y, Icon icon, int color) {
