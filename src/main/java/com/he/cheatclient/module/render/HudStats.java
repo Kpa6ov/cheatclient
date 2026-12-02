@@ -5,6 +5,7 @@ import com.he.cheatclient.gui.UiFont;
 import com.he.cheatclient.setting.BoolSetting;
 import com.he.cheatclient.setting.NumberSetting;
 import com.he.cheatclient.setting.StringListSetting;
+import com.he.cheatclient.setting.TextSetting;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
@@ -29,6 +30,7 @@ public class HudStats extends com.he.cheatclient.module.Module {
     private final StringListSetting items = add(new StringListSetting("Items", List.of(
             "minecraft:ender_pearl", "minecraft:golden_apple", "minecraft:potion",
             "minecraft:wind_charge")));
+    private final TextSetting addItem = add(new TextSetting("Add Item", ""));
     private final NumberSetting offsetX = add(new NumberSetting("Offset X", 0, -400, 400, 1));
     private final NumberSetting offsetY = add(new NumberSetting("Offset Y", -60, -400, 400, 1));
 
@@ -52,6 +54,22 @@ public class HudStats extends com.he.cheatclient.module.Module {
     public void setOffset(int x, int y) {
         offsetX.set((double) Math.max(-400, Math.min(400, x)));
         offsetY.set((double) Math.max(-400, Math.min(400, y)));
+    }
+
+    @Override
+    public void onTick() {
+        String pending = addItem.get();
+        if (pending != null && !pending.isBlank()) {
+            java.util.List<String> current = new java.util.ArrayList<>(items.get());
+            if (!current.contains(pending)) {
+                current.add(pending);
+                items.set(current);
+            }
+            addItem.set("");
+            if (com.he.cheatclient.CheatClient.CONFIG != null) {
+                com.he.cheatclient.CheatClient.CONFIG.save();
+            }
+        }
     }
 
     public void renderHud(DrawContext context) {

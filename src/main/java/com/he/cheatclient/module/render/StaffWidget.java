@@ -1,5 +1,6 @@
 package com.he.cheatclient.module.render;
 
+import com.he.cheatclient.gui.HudStyle;
 import com.he.cheatclient.gui.Theme;
 import com.he.cheatclient.gui.UiFont;
 import com.he.cheatclient.setting.BoolSetting;
@@ -35,16 +36,15 @@ public final class StaffWidget extends HudWidget {
     }
 
     public int widgetHeight() {
-        return 14;
+        return HudStyle.HEIGHT * 2 + 2;
     }
 
     public void renderWidget(DrawContext context, boolean preview) {
         int x = screenX();
         int y = screenY();
-        var tr = MinecraftClient.getInstance().textRenderer;
         if (preview) {
-            UiFont.SMALL.draw(context, tr, "VANISH", x, y, Theme.TEXT_DIM);
-            UiFont.SMALL_BOLD.drawRight(context, tr, "Admin_1", x + widgetWidth(), y, 0xFFE05A5A);
+            row(context, x, y, "Admin_1", 0xFFE05A5A);
+            row(context, x, y + HudStyle.HEIGHT + 2, "Helper_2", 0xFFE0C05A);
             return;
         }
         List<String> found = new ArrayList<>();
@@ -71,18 +71,23 @@ public final class StaffWidget extends HudWidget {
                 }
             }
         }
-        if (found.isEmpty()) {
-            return;
-        }
-        UiFont.SMALL.draw(context, tr, "STAFF", x, y, Theme.TEXT_DIM);
-        int row = 0;
+        int rowY = y;
+        int shown = 0;
         for (String name : found) {
-            if (row > 4) {
+            if (shown > 4) {
                 break;
             }
-            UiFont.SMALL_BOLD.drawRight(context, tr, name, x + widgetWidth(), y + row * 12, 0xFFE05A5A);
-            row++;
+            row(context, x, rowY, name, 0xFFE05A5A);
+            rowY += HudStyle.HEIGHT + 2;
+            shown++;
         }
+    }
+
+    private void row(DrawContext context, int x, int y, String name, int color) {
+        HudStyle.begin(context, x, y, widgetWidth(), HudStyle.Icon.SHIELD, 0xFFE05A5A);
+        UiFont.SMALL.draw(context, MinecraftClient.getInstance().textRenderer, name,
+                x + HudStyle.PADDING + HudStyle.ICON + 2, y + 4, Theme.TEXT);
+        HudStyle.end(context, x, y, widgetWidth(), "STAFF", color);
     }
 
     /** Players present in the world but missing from the server tab list. */

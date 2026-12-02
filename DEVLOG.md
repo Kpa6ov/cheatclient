@@ -142,6 +142,8 @@
 
 - `[02.12]` **Дизайн HUD, пачка 2.** Potions, Cooldowns, Keybinds, PlayerList переведены на пилюли с иконками. `ChestCounterWidget` переименован в `ContainerWidget` с подписью «СУНДУК» и понятным описанием. Инвентарь получил скруглённую плашку.
 
+- `[02.12]` **Пикер предметов и дизайн, пачка 3.** `ItemPickerScreen`: поиск по названию или id, сетка иконок, клик выбирает предмет. Открывается по строке `Add Item` в HudStats и по строке `Item` в SpearSwap, вместо ручного ввода id. `StaffWidget` и `Notifications` переведены на пилюли.
+
 ## Правила сборки
 
 - `[02.12]` **Установка через `install.ps1`.** Скрипт сам находит запущенный клиент (`java`/`javaw` с `ModrinthApp|minecraft|fabric`, стенд `paper.jar` не трогает), закрывает его, копирует jar и проверяет ZIP. Запуск: `powershell -ExecutionPolicy Bypass -File .\install.ps1`. Подменять jar на живом клиенте нельзя — JVM читает классы по старым смещениям и падает с `ZipException: invalid LOC header (bad signature)` в случайном классе.

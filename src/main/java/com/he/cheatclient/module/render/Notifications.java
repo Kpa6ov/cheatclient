@@ -1,5 +1,6 @@
 package com.he.cheatclient.module.render;
 
+import com.he.cheatclient.gui.HudStyle;
 import com.he.cheatclient.gui.Theme;
 import com.he.cheatclient.gui.UiFont;
 import net.minecraft.client.MinecraftClient;
@@ -9,8 +10,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Toast stack for module toggles and update messages. Other code pushes text here;
- * entries fade out on their own.
+ * Toast stack for module toggles and update messages, drawn in the shared pill style.
+ * Entries fade out on their own.
  */
 public class Notifications extends HudWidget {
     private static final List<Entry> ENTRIES = new ArrayList<>();
@@ -34,11 +35,11 @@ public class Notifications extends HudWidget {
     }
 
     public int widgetWidth() {
-        return 150;
+        return 168;
     }
 
     public int widgetHeight() {
-        return 14;
+        return HudStyle.HEIGHT * 2 + 2;
     }
 
     public void renderWidget(DrawContext context, boolean preview) {
@@ -46,8 +47,8 @@ public class Notifications extends HudWidget {
         int y = screenY();
         var tr = MinecraftClient.getInstance().textRenderer;
         if (preview) {
-            UiFont.SMALL.draw(context, tr, "KillAura включён", x, y, Theme.ACCENT);
-            UiFont.SMALL.draw(context, tr, "Обновление 1.0.20", x, y + 12, Theme.TEXT_DIM);
+            pill(context, x, y, "KillAura включён", 255);
+            pill(context, x, y + HudStyle.HEIGHT + 2, "Обновление 1.0.20", 170);
             return;
         }
         long now = System.currentTimeMillis();
@@ -56,15 +57,22 @@ public class Notifications extends HudWidget {
             ENTRIES.removeIf(entry -> now - entry.at > LIFETIME_MS);
             snapshot = new ArrayList<>(ENTRIES);
         }
-        int row = 0;
+        int rowY = y;
         for (Entry entry : snapshot) {
             long age = now - entry.at;
             float fade = 1.0f - Math.max(0.0f, (age - (LIFETIME_MS - 800L)) / 800.0f);
             int alpha = Math.round(255 * Math.max(0.0f, Math.min(1.0f, fade)));
-            UiFont.SMALL.draw(context, tr, entry.text, x, y + row * 12,
-                    (alpha << 24) | (Theme.ACCENT & 0xFFFFFF));
-            row++;
+            pill(context, x, rowY, entry.text, alpha);
+            rowY += HudStyle.HEIGHT + 2;
         }
+    }
+
+    private void pill(DrawContext context, int x, int y, String text, int alpha) {
+        HudStyle.begin(context, x, y, widgetWidth(), HudStyle.Icon.BELL, Theme.ACCENT);
+        int color = (Math.max(0, Math.min(255, alpha)) << 24) | (Theme.TEXT & 0xFFFFFF);
+        UiFont.SMALL.draw(context, MinecraftClient.getInstance().textRenderer,
+                UiFont.SMALL.trim(MinecraftClient.getInstance().textRenderer, text, widgetWidth() - 40),
+                x + HudStyle.PADDING + HudStyle.ICON + 2, y + 4, color);
     }
 
     private record Entry(String text, long at) {
