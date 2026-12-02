@@ -188,8 +188,18 @@ public final class HudStyle {
     public static int begin(DrawContext context, int x, int y, int width, Icon icon, int accent) {
         Theme.rounded(context, x, y, width, HEIGHT, HEIGHT / 2, 0x8A0B0C10);
         Theme.border(context, x, y, width, HEIGHT, HEIGHT / 2, 0x22FFFFFF);
-        drawIcon(context, x + PADDING - 3, y, icon, accent);
-        return x + PADDING + 5;
+        int iconX = x + PADDING - 3;
+        drawIcon(context, iconX, y, icon, accent);
+        // Text starts where the glyph actually ends, not after a fixed slot: the icon
+        // fonts have different advances, and a fixed slot left a visible hole.
+        String glyph = glyph(icon);
+        if (glyph.isEmpty()) {
+            return iconX + ICON;
+        }
+        UiFont iconFont = icon == Icon.POTION ? UiFont.FA : UiFont.ICONS;
+        int advance = Math.round(iconFont.width(
+                net.minecraft.client.MinecraftClient.getInstance().textRenderer, glyph));
+        return iconX + Math.max(ICON, advance) + 2;
     }
 
     public static void end(DrawContext context, int x, int y, int width, String value, int color) {
