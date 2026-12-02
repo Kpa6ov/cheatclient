@@ -68,7 +68,7 @@ public final class SimpleWidgets {
             int y = screenY();
             String fps = preview ? "144" : String.valueOf(MinecraftClient.getInstance().getCurrentFps());
             int ping = preview ? 32 : ping();
-            HudStyle.begin(context, x, y, widgetWidth(), HudStyle.Icon.SERVER, Theme.ACCENT);
+            HudStyle.begin(context, x, y, widgetWidth(), HudStyle.Icon.SPEED, Theme.ACCENT);
             HudStyle.end(context, x, y, widgetWidth(), fps, Theme.TEXT);
             int y2 = y + HudStyle.HEIGHT + 3;
             HudStyle.begin(context, x, y2, widgetWidth(), HudStyle.Icon.SIGNAL, 0xFF9A9DA6);
@@ -108,7 +108,7 @@ public final class SimpleWidgets {
             if (!preview) {
                 update();
             }
-            HudStyle.begin(context, x, y, widgetWidth(), HudStyle.Icon.SERVER, Theme.ACCENT);
+            HudStyle.begin(context, x, y, widgetWidth(), HudStyle.Icon.CHEST, Theme.ACCENT);
             HudStyle.end(context, x, y, widgetWidth(),
                     preview ? "20.0" : String.format(Locale.ROOT, "%.1f", tps), Theme.ACCENT);
         }

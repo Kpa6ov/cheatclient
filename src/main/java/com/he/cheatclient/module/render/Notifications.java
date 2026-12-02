@@ -27,8 +27,12 @@ public class Notifications extends HudWidget {
             return;
         }
         synchronized (ENTRIES) {
+            // One line per module: a quick on/off replaces the previous state instead
+            // of stacking two contradictory toasts.
+            String key = text.split(" ")[0];
+            ENTRIES.removeIf(entry -> entry.text.split(" ")[0].equals(key));
             ENTRIES.add(new Entry(text, System.currentTimeMillis()));
-            while (ENTRIES.size() > 6) {
+            while (ENTRIES.size() > 4) {
                 ENTRIES.remove(0);
             }
         }
