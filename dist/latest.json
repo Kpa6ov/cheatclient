@@ -1,11 +1,13 @@
 {
-    "version":  "1.0.50",
-    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.50.jar",
-    "sha256":  "07bc4b372056e0c4cc822fe069d0d13c33d57f39e29c9aab5826581928cc7f36",
+    "version":  "1.0.51",
+    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.51.jar",
+    "sha256":  "f3167bf82a0aefa088ea0df6668f52e83ea403ac1361633218b401da993c363b",
     "notes":  "",
     "changes":  [
-                    "Иконка зелий: колба Font Awesome",
-                    "Poppins для текста, Material Icons для значков"
+                    "Poppins заменён на Montserrat: в Poppins нет кириллицы, буквы превращались в квадраты",
+                    "Иконки выровнены по базовой линии внутри плашки",
+                    "Координаты получили подписи X Y Z и ширину по тексту",
+                    "Плашки стали на пиксель ниже"
                 ],
-    "built":  "2026-12-02 21:18"
+    "built":  "2026-12-02 21:45"
 }
