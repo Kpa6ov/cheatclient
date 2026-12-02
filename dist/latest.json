@@ -1,10 +1,10 @@
 {
-    "version":  "1.0.38",
-    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.38.jar",
-    "sha256":  "81296d676636ee1e227ebccfdf5a4d5a5a0ed4c2c3adeebe8d0095ce8580ea71",
+    "version":  "1.0.39",
+    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.39.jar",
+    "sha256":  "5196ab5651d09dd6693a9bc0a97c21c3820b8c15431a09b6f4101ae202226a79",
     "notes":  "",
     "changes":  [
-                    "Новые иконки: монитор для FPS, часы для TPS, силуэт игрока, клавиша для биндов"
+                    "Дефолтные позиции виджетов разведены, блоки больше не пересекаются"
                 ],
-    "built":  "2026-12-02 20:18"
+    "built":  "2026-12-02 20:20"
 }
