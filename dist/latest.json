@@ -1,10 +1,10 @@
 {
-    "version":  "1.0.42",
-    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.42.jar",
-    "sha256":  "28c8274f9822089be6f96be3d563832b0463712c0b889cce094897598904ad6c",
+    "version":  "1.0.43",
+    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.43.jar",
+    "sha256":  "52e7384d42680f2c10705638e6bd5296df68181870e6fbbe163b75d1d25c9e2a",
     "notes":  "",
     "changes":  [
-                    "Cooldowns, Keybinds и PlayerList сообщают реальную высоту по строкам"
+                    "MediaPlayer: рамка и хитбокс совпадают, блок стоит по центру"
                 ],
-    "built":  "2026-12-02 20:25"
+    "built":  "2026-12-02 20:27"
 }
