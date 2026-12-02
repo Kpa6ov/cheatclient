@@ -38,7 +38,8 @@
     "ScreenAccessor",
     "ChatHudAccessor",
     "LivingEntityEffectMixin",
-    "WorldWeatherMixin"
+    "WorldWeatherMixin",
+    "InGameHudFoodMixin"
   ],
   "injectors": {
     "defaultRequire": 1

@@ -17,6 +17,8 @@ import net.minecraft.registry.Registries;
  * row of watched items (pearls, apples, potions) with their counts.
  */
 public class HudStats extends Module {
+    private static HudStats INSTANCE;
+    private final BoolSetting saturationBar = add(new BoolSetting("Saturation Bar", true));
     private final BoolSetting armor = add(new BoolSetting("Armor", true));
     private final BoolSetting resources = add(new BoolSetting("Resources", true));
     private final TextSetting watch = add(new TextSetting("Watch",
@@ -26,6 +28,11 @@ public class HudStats extends Module {
 
     public HudStats() {
         super("HudStats", "Броня и предметы иконками на экране", Category.RENDER);
+        INSTANCE = this;
+    }
+
+    public static boolean saturationBarActive() {
+        return INSTANCE != null && INSTANCE.isEnabled() && INSTANCE.saturationBar.get();
     }
 
     public int offsetX() {
