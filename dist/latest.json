@@ -1,10 +1,10 @@
 {
-    "version":  "1.0.24",
-    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.24.jar",
-    "sha256":  "f9c0af9cddef0e4775a7b22e48d78600ed74f76fdd934a721368912d8ad40664",
+    "version":  "1.0.25",
+    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.25.jar",
+    "sha256":  "3bfe5b20b19c0b029fed60a39611f4ee02a290f9d9e3f1e223d471a2f9f0d86c",
     "notes":  "",
     "changes":  [
-                    "HUD редактор: прилипание к центру и краям с направляющими"
+                    "Раскладки HUD: три слота, сохранение и загрузка правой кнопкой"
                 ],
-    "built":  "2026-12-02 16:14"
+    "built":  "2026-12-02 16:16"
 }
