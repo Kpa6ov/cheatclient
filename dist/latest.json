@@ -1,12 +1,12 @@
 {
-    "version":  "1.0.59",
-    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.59.jar",
-    "sha256":  "c7826d8155006b1117ddadb75ec24c0a678b971fe395e061e044719b12925e52",
+    "version":  "1.0.60",
+    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.60.jar",
+    "sha256":  "f10fedfc1453ff2256b87d6f175b7e2d9bab4b3a7d63b5ae48e47fc34aa87ce6",
     "notes":  "",
     "changes":  [
-                    "Зелья: названия и таймеры на одной базовой линии",
-                    "HudStats: плашка под содержимым, дефолт сдвинут влево-вверх",
-                    "Неймтеги: HP акцентом, имя белое, дистанция тусклая"
+                    "Мини-плеер: обложка трека, название, исполнитель, прогресс и таймкод",
+                    "Обложка берётся из SMTC и кэшируется в media-cover.png",
+                    "Неймтеги: HP акцентом, без ванильного дубля"
                 ],
-    "built":  "2026-12-03 00:16"
+    "built":  "2026-12-03 00:21"
 }
