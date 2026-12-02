@@ -1,11 +1,12 @@
 {
-    "version":  "1.0.32",
-    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.32.jar",
-    "sha256":  "d1770fbc75ec4119aa544ac5cc6a8e699f9e074970976636609310b65c817009",
+    "version":  "1.0.33",
+    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.33.jar",
+    "sha256":  "7ad81eb69b16bbbaca2dd22cc03044243e4ccceecdf0babcd20ec4ff33b7e4fc",
     "notes":  "",
     "changes":  [
-                    "Уведомления: одна строка на модуль, повторное переключение заменяет её",
-                    "FPS и TPS получили разные иконки"
+                    "MediaPlayer: починены типы в PowerShell-мосте, файл пишется без BOM",
+                    "Speed: замер строго раз в тик",
+                    "HUD-редактор больше не рисует live-виджеты под превью"
                 ],
-    "built":  "2026-12-02 19:56"
+    "built":  "2026-12-02 20:09"
 }
