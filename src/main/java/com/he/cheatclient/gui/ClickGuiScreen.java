@@ -327,7 +327,7 @@ public class ClickGuiScreen extends Screen {
         int textX = searchX + m.dp(30);
         int textMax = Math.max(m.dp(10), searchW - (textX - searchX) - m.dp(8));
         int searchBaseline = UiFont.TAB.baselineInBox(searchY, m.searchH);
-        String visible = searchText.isEmpty() ? "РџРѕРёСЃРє РјРѕРґСѓР»РµР№..." : UiFont.TAB.tail(textRenderer, searchText, textMax);
+        String visible = searchText.isEmpty() ? "Поиск модулей..." : UiFont.TAB.tail(textRenderer, searchText, textMax);
         int textColor = searchText.isEmpty() ? Theme.TEXT_DIM : Theme.TEXT;
         UiFont.TAB.drawBaseline(context, textRenderer, visible, textX, searchBaseline, textColor);
         if (searchFocused && (System.currentTimeMillis() / 500) % 2 == 0) {
@@ -619,8 +619,8 @@ public class ClickGuiScreen extends Screen {
 
     /** Configs tab: named snapshots, right-click for the create/edit menu. */
     private void drawConfigs(DrawContext context, int mouseX, int mouseY) {
-        drawSection(context, "РљРћРќР¤РР“Р", configMode == ConfigMode.NONE
-                ? "РџРљРњ вЂ” РјРµРЅСЋ" : "РІРІРµРґРё РёРјСЏ");
+        drawSection(context, "КОНФИГИ", configMode == ConfigMode.NONE
+                ? "ПКМ — меню" : "введи имя");
         if (CheatClient.CONFIG == null) {
             return;
         }
@@ -1056,7 +1056,7 @@ public class ClickGuiScreen extends Screen {
                     cardX + cardW - pad, nameBaseline, statusColor);
 
             String address = session == null || session.address == null || session.address.isBlank()
-                    ? "РЅРµ РїРѕРґРєР»СЋС‡С‘РЅ"
+                    ? "не подключён"
                     : session.address;
             List<RowAction> actions = rowActions(multiacc, name, session, playable, active);
             int actionsW = 0;
@@ -1139,7 +1139,7 @@ public class ClickGuiScreen extends Screen {
     private void drawHudPreview(DrawContext context, int x, int y, int w, int h, HUD hud) {
         context.fill(x, y, x + w, y + h, 0x66000000);
         Theme.border(context, x, y, w, h, m.radius(3), Theme.BORDER);
-        UiFont.SMALL_BOLD.drawBaselineTracked(context, textRenderer, "РџР Р•Р’Р¬Р® HUD", x + m.dp(7),
+        UiFont.SMALL_BOLD.drawBaselineTracked(context, textRenderer, "ПРЕВЬЮ HUD", x + m.dp(7),
                 y + m.dp(5) + Math.round(UiFont.SMALL_BOLD.capHeight()), Theme.TEXT_DIM, 1);
 
         int accent = hud.color.get();
@@ -1193,7 +1193,7 @@ public class ClickGuiScreen extends Screen {
         cursor = statusText(context, counts[1] + " онлайн", cursor, statusBaseline, Theme.ACCENT);
         if (counts[2] > 0) {
             cursor = statusText(context, " В· ", cursor, statusBaseline, Theme.TEXT_DIM);
-            statusText(context, counts[2] + " РґСЂСѓРіРѕР№ СЃРµСЂРІРµСЂ", cursor, statusBaseline, Theme.WARNING);
+            statusText(context, counts[2] + " другой сервер", cursor, statusBaseline, Theme.WARNING);
         }
 
         String tps = "TPS вЂ”";
@@ -1298,19 +1298,19 @@ public class ClickGuiScreen extends Screen {
             return List.of();
         }
         if (!multiacc.isEnabled()) {
-            return List.of(new RowAction("Р’РєР»СЋС‡РёС‚СЊ", true, true, () -> {
+            return List.of(new RowAction("Включить", true, true, () -> {
                 multiacc.setEnabled(true);
-                toast("Multiacc РІРєР»СЋС‡С‘РЅ");
+                toast("Multiacc включён");
                 Theme.uiSound();
             }));
         }
         if (session == null) {
             return List.of(
-                    new RowAction("Р’РѕР№С‚Рё", true, true, () -> {
+                    new RowAction("Войти", true, true, () -> {
                         toast(multiacc.connectAndSwitch(name));
                         Theme.uiSound();
                     }),
-                    new RowAction("Р’ С„РѕРЅ", false, true, () -> {
+                    new RowAction("В фон", false, true, () -> {
                         toast(multiacc.connect(name));
                         Theme.uiSound();
                     }));
@@ -1325,14 +1325,14 @@ public class ClickGuiScreen extends Screen {
         }
         if (active) {
             return List.of(
-                    new RowAction("РђРєС‚РёРІРµРЅ", true, false, null),
+                    new RowAction("Активен", true, false, null),
                     new RowAction("Стоп", false, true, () -> {
                         toast(multiacc.stop(name));
                         Theme.uiSound();
                     }));
         }
         return List.of(
-                new RowAction("РџРµСЂРµРєР»СЋС‡РёС‚СЊ", true, true, () -> {
+                new RowAction("Переключить", true, true, () -> {
                     toast(multiacc.switchAccount(name));
                     Theme.uiSound();
                 }),
@@ -1393,13 +1393,13 @@ public class ClickGuiScreen extends Screen {
         int mod10 = count % 10;
         String word;
         if (mod100 >= 11 && mod100 <= 14) {
-            word = "РјРѕРґСѓР»РµР№";
+            word = "модулей";
         } else if (mod10 == 1) {
-            word = "РјРѕРґСѓР»СЊ";
+            word = "модуль";
         } else if (mod10 >= 2 && mod10 <= 4) {
-            word = "РјРѕРґСѓР»СЏ";
+            word = "модуля";
         } else {
-            word = "РјРѕРґСѓР»РµР№";
+            word = "модулей";
         }
         return count + " " + word;
     }
@@ -1437,7 +1437,7 @@ public class ClickGuiScreen extends Screen {
 
     private String accountState() {
         if (client.player == null) {
-            return "РјРµРЅСЋ";
+            return "меню";
         }
         int ping = ping();
         if (sideW < 100) {
@@ -1758,9 +1758,9 @@ public class ClickGuiScreen extends Screen {
     }
 
     private enum Tab {
-        MODULES("РњРѕРґСѓР»Рё"),
+        MODULES("Модули"),
         ACCOUNTS("Аккаунты"),
-        CONFIGS("РљРѕРЅС„РёРіРё"),
+        CONFIGS("Конфиги"),
         HUD("HUD");
 
         private final String label;
