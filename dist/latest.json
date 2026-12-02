@@ -1,11 +1,12 @@
 {
-    "version":  "1.0.68",
-    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.68.jar",
-    "sha256":  "167f8667886730645fb979f9a8d3f35e5b9172e8a267672460342258f3f15f5c",
+    "version":  "1.0.69",
+    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.69.jar",
+    "sha256":  "a6a80bbe59e0278d718fa530ecebecf9a2052097c5020179310edd304faa1646",
     "notes":  "",
     "changes":  [
-                    "Насыщение: золотая обводка по краю иконок еды (как в AppleSkin)",
-                    "Вотермарка cheatclient убрана"
+                    "Медиа: таймауты WinRT ограничены 2 с, пустые метаданные больше не затирают трек",
+                    "Хелперы разных клиентов больше не убивают друг друга (токен + heartbeat)",
+                    "Насыщение: золотая обводка иконок еды"
                 ],
-    "built":  "2026-12-03 02:10"
+    "built":  "2026-12-03 02:25"
 }
