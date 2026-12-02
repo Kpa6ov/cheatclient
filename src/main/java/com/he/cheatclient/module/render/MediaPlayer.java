@@ -84,6 +84,20 @@ public class MediaPlayer extends HudWidget {
      */
     private static final int COVER_CACHE = 64;
     private static final int COVER_DRAW = 32;
+    /**
+     * With a cover the pill is a rounded rectangle instead of a capsule: at a 6px
+     * radius the 32px cover (inset by {@link HudStyle#PADDING} px) never pokes
+     * through a curved edge, which the full capsule radius always did.
+     */
+    private static final int COVER_RADIUS = 6;
+    /** How far one Seek Back / Seek Forward key press moves the position. */
+    private static final double SEEK_STEP_SECONDS = 10.0;
+    /**
+     * Click zones of the pill in the ClickGUI, in GUI pixels: the 32px cover block
+     * (plus its 4px inset) toggles play/pause and the last 20px skip the track.
+     */
+    private static final int COVER_CLICK_WIDTH = HudStyle.PADDING + COVER_DRAW;
+    private static final int NEXT_CLICK_WIDTH = 20;
     /** Shown instead of the clock when the helper has no timeline for the track. */
     private static final String TIME_PLACEHOLDER = "--:--";
     private static final String COVER_FILE = "media-cover.png";
@@ -98,12 +112,18 @@ public class MediaPlayer extends HudWidget {
     private final TextSetting appFilter = add(new TextSetting("App Filter", "yandex"));
     private final KeybindSetting pause = add(new KeybindSetting("Pause Key", GLFW.GLFW_KEY_UNKNOWN));
     private final KeybindSetting next = add(new KeybindSetting("Next Key", GLFW.GLFW_KEY_UNKNOWN));
+    private final KeybindSetting prev = add(new KeybindSetting("Prev Key", GLFW.GLFW_KEY_UNKNOWN));
+    private final KeybindSetting seekBack = add(new KeybindSetting("Seek Back Key", GLFW.GLFW_KEY_UNKNOWN));
+    private final KeybindSetting seekForward = add(new KeybindSetting("Seek Forward Key", GLFW.GLFW_KEY_UNKNOWN));
 
     private Process helper;
     private long lastRead;
     private long lastStart;
     private boolean pauseWasDown;
     private boolean nextWasDown;
+    private boolean prevWasDown;
+    private boolean seekBackWasDown;
+    private boolean seekForwardWasDown;
     private String title = "";
     private String artist = "";
     private String status = "";
@@ -315,13 +335,17 @@ public class MediaPlayer extends HudWidget {
         lastWidth = width;
         lastHeight = height;
 
-        Theme.rounded(context, x, y, width, height, height / 2, 0x8A0B0C10);
-        Theme.border(context, x, y, width, height, height / 2, 0x22FFFFFF);
+        // A cover makes the pill a rounded 6px rectangle (a capsule radius of 20 would
+        // cut through the square 32px art); without one it stays the old capsule.
+        int radius = hasCover ? COVER_RADIUS : height / 2;
+        Theme.rounded(context, x, y, width, height, radius, 0x8A0B0C10);
+        Theme.border(context, x, y, width, height, radius, 0x22FFFFFF);
         if (hasCover) {
             // The cached texture is COVER_CACHE square and is drawn at COVER_DRAW, i.e.
-            // one texel per physical pixel at GUI scale 2.
+            // one texel per physical pixel at GUI scale 2. Inset by PADDING on all four
+            // sides: at the 40px pill height that is exactly (40 - 32) / 2 = 4px.
             context.drawTexture(RenderPipelines.GUI_TEXTURED, COVER_ID,
-                    x + HudStyle.PADDING, y + (height - COVER_DRAW) / 2, 0.0f, 0.0f,
+                    x + HudStyle.PADDING, y + HudStyle.PADDING, 0.0f, 0.0f,
                     COVER_DRAW, COVER_DRAW, COVER_CACHE, COVER_CACHE,
                     COVER_CACHE, COVER_CACHE, 0xFFFFFFFF);
         } else {
@@ -634,6 +658,100 @@ public class MediaPlayer extends HudWidget {
             }
             nextWasDown = down;
         }
+        int prevKey = prev.get();
+        if (prevKey != GLFW.GLFW_KEY_UNKNOWN) {
+            boolean down = GLFW.glfwGetKey(handle, prevKey) == GLFW.GLFW_PRESS;
+            if (down && !prevWasDown) {
+                command("prev");
+            }
+            prevWasDown = down;
+        }
+        int seekBackKey = seekBack.get();
+        if (seekBackKey != GLFW.GLFW_KEY_UNKNOWN) {
+            boolean down = GLFW.glfwGetKey(handle, seekBackKey) == GLFW.GLFW_PRESS;
+            if (down && !seekBackWasDown) {
+                seekBy(-SEEK_STEP_SECONDS);
+            }
+            seekBackWasDown = down;
+        }
+        int seekForwardKey = seekForward.get();
+        if (seekForwardKey != GLFW.GLFW_KEY_UNKNOWN) {
+            boolean down = GLFW.glfwGetKey(handle, seekForwardKey) == GLFW.GLFW_PRESS;
+            if (down && !seekForwardWasDown) {
+                seekBy(SEEK_STEP_SECONDS);
+            }
+            seekForwardWasDown = down;
+        }
+    }
+
+    /** Moves the position relative to what is on screen, clamped to the track. */
+    private void seekBy(double deltaSeconds) {
+        seekTo(displayedPosition(System.currentTimeMillis()) + deltaSeconds);
+    }
+
+    /**
+     * Writes a seek request. The helper converts the seconds to the 100ns ticks that
+     * {@code TryChangePlaybackPositionAsync} expects.
+     */
+    private void seekTo(double seconds) {
+        double target = Math.max(0.0, seconds);
+        if (durationSeconds > 0.0) {
+            target = Math.min(target, durationSeconds);
+        }
+        command("seek:" + Math.round(target));
+    }
+
+    /**
+     * Handles a ClickGUI click that landed on the pill. The ClickGUI checks this before
+     * any of its own widgets, so a hit is always consumed: the cover block on the left
+     * toggles play/pause, the progress bar seeks to the clicked fraction and the last
+     * 20px skip to the next track. A click on the rest of the pill is swallowed too, so
+     * it never activates a GUI element drawn underneath.
+     *
+     * @return true when the point is inside the pill, i.e. the click was consumed
+     */
+    public boolean handleClick(double mouseX, double mouseY, int button) {
+        // The HUD only draws with a player in the world; a stale rect from the last
+        // session must not swallow menu clicks.
+        if (!isEnabled() || mc.player == null || lastWidth <= 0 || lastHeight <= 0) {
+            return false;
+        }
+        int x = screenX();
+        int y = screenY();
+        int width = lastWidth;
+        int height = lastHeight;
+        if (mouseX < x || mouseX >= x + width || mouseY < y || mouseY >= y + height) {
+            return false;
+        }
+        if (button != 0) {
+            // Right/middle clicks over the pill are consumed but do nothing.
+            return true;
+        }
+        // The drawn height is the source of truth: 40 means the track is rendered with
+        // its 32px cover, 28 is the coverless variant and 12 is the "нет трека" pill.
+        boolean hasCover = height == HEIGHT_WITH_COVER;
+        int left = hasCover ? COVER_DRAW : HudStyle.ICON;
+        if (hasCover && mouseX < x + COVER_CLICK_WIDTH) {
+            // The cover sits at x + 4 and is 32px wide; the inset also answers.
+            command("playpause");
+            return true;
+        }
+        int textX = x + HudStyle.PADDING + left + GAP;
+        int trackWidth = Math.max(1, x + width - HudStyle.PADDING - textX);
+        int blockHeight = TRACK_HEIGHT + PROGRESS_HEIGHT + (hasCover ? TIME_ROW_HEIGHT : 0);
+        int barY = y + (height - blockHeight) / 2 + TRACK_HEIGHT;
+        if (height > HudStyle.HEIGHT && durationSeconds > 0.0
+                && mouseX >= textX && mouseX < textX + trackWidth
+                && mouseY >= barY - 2 && mouseY < barY + PROGRESS_HEIGHT + 2) {
+            double fraction = Math.max(0.0, Math.min(1.0,
+                    (mouseX - textX) / (double) trackWidth));
+            seekTo(fraction * durationSeconds);
+            return true;
+        }
+        if (mouseX >= x + width - NEXT_CLICK_WIDTH) {
+            command("next");
+        }
+        return true;
     }
 
     private void command(String action) {
@@ -719,10 +837,31 @@ public class MediaPlayer extends HudWidget {
                         }
                     }
                     if ($session -eq $null -and $sessions.Count -gt 0) { $session = $sessions[0] }
+                    # The mod writes one command per key press or GUI click. It is read
+                    # right before the session check, so an existing session always gets
+                    # the command even when the media properties call below fails; the
+                    # command is never left in media.cmd to fire twice.
+                    $action = ''
+                    if (Test-Path $cmd) {
+                        $action = Get-Content $cmd -Raw
+                        Remove-Item $cmd -Force
+                    }
                     if ($session -eq $null) {
-                        if (Test-Path $cmd) { Remove-Item $cmd -Force }
                         Save-State "none`n"
                     } else {
+                        # Transport commands run before the (slow) properties/timeline
+                        # fetch, so a seek or a skip still happens if that fetch throws.
+                        if ($action) {
+                            if ($action -match 'playpause') { $null = Await ($session.TryTogglePlayPauseAsync()) ([bool]) }
+                            if ($action -match 'prev') { $null = Await ($session.TrySkipPreviousAsync()) ([bool]) }
+                            if ($action -match 'next') { $null = Await ($session.TrySkipNextAsync()) ([bool]) }
+                            # seek:<seconds> is an absolute jump; the mod sends the
+                            # current position +/-10s for the Seek Back / Forward keys.
+                            if ($action -match 'seek:\\s*([0-9]+(?:\\.[0-9]+)?)') {
+                                $ticks = [long]([double]$Matches[1] * 10000000)
+                                $null = Await ($session.TryChangePlaybackPositionAsync($ticks)) ([bool])
+                            }
+                        }
                         $props = Await ($session.TryGetMediaPropertiesAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties])
                         $info = $session.GetPlaybackInfo()
                         $status = 'paused'
@@ -743,12 +882,6 @@ public class MediaPlayer extends HudWidget {
                             }
                         } catch { }
                         $text = "$($props.Title)`n$($props.Artist)`n$status`n$position`n$duration"
-                        if (Test-Path $cmd) {
-                            $action = Get-Content $cmd -Raw
-                            Remove-Item $cmd -Force
-                            if ($action -match 'playpause') { $null = Await ($session.TryTogglePlayPauseAsync()) ([bool]) }
-                            if ($action -match 'next') { $null = Await ($session.TrySkipNextAsync()) ([bool]) }
-                        }
                         Save-State $text
                         # Fetch the cover only when the track changes; Save-Cover hashes the
                         # bytes, so identical art never rewrites the file on later polls.

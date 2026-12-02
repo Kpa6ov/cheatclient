@@ -6,6 +6,7 @@ import com.he.cheatclient.module.Category;
 import com.he.cheatclient.module.Module;
 import com.he.cheatclient.module.misc.Multiacc;
 import com.he.cheatclient.module.render.HUD;
+import com.he.cheatclient.module.render.MediaPlayer;
 import com.he.cheatclient.util.Lang;
 import net.minecraft.client.font.TextRenderer;
 import net.minecraft.client.gui.Click;
@@ -1468,6 +1469,13 @@ public class ClickGuiScreen extends Screen {
     public boolean mouseClicked(Click click, boolean doubled) {
         double mouseX = click.x();
         double mouseY = click.y();
+        // The live media pill is drawn under the GUI, so a click on it must act on the
+        // player and never on whatever widget happens to be drawn beneath the cursor.
+        // This check has to stay the very first one in mouseClicked.
+        MediaPlayer media = CheatClient.MODULES == null ? null : CheatClient.MODULES.get(MediaPlayer.class);
+        if (media != null && media.handleClick(mouseX, mouseY, click.button())) {
+            return true;
+        }
         int hudBtnX = searchRect.x() + searchRect.w() + m.dp(6);
         if (HudEditor.isOpen() || (mouseX >= hudBtnX && mouseX < hudBtnX + m.dp(38)
                 && mouseY >= searchRect.y() && mouseY < searchRect.y() + searchRect.h())) {

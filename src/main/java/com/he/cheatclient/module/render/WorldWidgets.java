@@ -20,67 +20,120 @@ public final class WorldWidgets {
 
     /** Players around you, closest first. */
     public static final class PlayerList extends HudWidget {
+        /** Gap between the icon and the nick, and between the nick and the distance. */
+        private static final int ICON_GAP = 4;
+        private static final int VALUE_GAP = 4;
+        private static final int ROW_STEP = HudStyle.HEIGHT + 2;
+        private static final int PILL_FILL = 0x8A0B0C10;
+        private static final int PILL_BORDER = 0x22FFFFFF;
+
+        /** Width of the last drawn frame; every row of that frame shares it. */
+        private int lastWidth = HudStyle.PADDING * 2 + HudStyle.ICON + ICON_GAP;
+        private int rows;
+
         public PlayerList() {
             super("PlayerListWidget", "Игроки рядом с дистанцией", 240, -60);
         }
 
         public int widgetWidth() {
-            return 150;
+            return lastWidth;
         }
 
         public int widgetHeight() {
-            return Math.max(HudStyle.HEIGHT, dynamicHeight);
+            return rows <= 0 ? 0 : rows * ROW_STEP - 2;
         }
 
         public void renderWidget(DrawContext context, boolean preview) {
             int x = screenX();
             int y = screenY();
             if (preview) {
-                row(context, x, y, "Player123", "8m");
-                row(context, x, y + HudStyle.HEIGHT + 2, "Friend", "21m");
+                drawRows(context, x, y, List.of(
+                        new String[]{"Player123", "8m"},
+                        new String[]{"Friend", "21m"}));
                 return;
             }
             List<PlayerEntity> players = new ArrayList<>(mc.world.getPlayers());
             players.remove(mc.player);
             players.sort(Comparator.comparingDouble(p -> mc.player.distanceTo(p)));
-            int rowY = y;
-            int shown = 0;
+            List<String[]> entries = new ArrayList<>();
             for (PlayerEntity player : players) {
-                if (shown > 5) {
+                if (entries.size() >= 6) {
                     break;
                 }
                 double distance = mc.player.distanceTo(player);
                 if (distance > 64.0) {
                     continue;
                 }
-                row(context, x, rowY, player.getName().getString(), Math.round(distance) + "m");
-                rowY += HudStyle.HEIGHT + 2;
-                shown++;
+                entries.add(new String[]{player.getName().getString(), Math.round(distance) + "m"});
             }
-            setRows(shown);
+            drawRows(context, x, y, entries);
         }
 
-        private void row(DrawContext context, int x, int y, String name, String distance) {
-            HudStyle.begin(context, x, y, widgetWidth(), HudStyle.Icon.PLAYER, Theme.ACCENT);
-            UiFont.HUD.drawBaseline(context, MinecraftClient.getInstance().textRenderer, name,
-                    x + HudStyle.PADDING + HudStyle.ICON - 1,
-                    UiFont.HUD.baselineInBox(y, HudStyle.HEIGHT), Theme.TEXT);
-            HudStyle.end(context, x, y, widgetWidth(), distance, Theme.ACCENT);
+        /**
+         * Two passes over the rows: the first measures the nick/distance pairs, the second
+         * draws every pill at the widest pair so the right edge of the list stays even.
+         */
+        private void drawRows(DrawContext context, int x, int y, List<String[]> entries) {
+            var renderer = MinecraftClient.getInstance().textRenderer;
+            int width = 0;
+            for (String[] entry : entries) {
+                int nameWidth = UiFont.HUD.width(renderer, entry[0]);
+                int valueWidth = UiFont.HUD.width(renderer, entry[1]);
+                width = Math.max(width, rowWidth(nameWidth, valueWidth));
+            }
+            lastWidth = width;
+            int rowY = y;
+            for (int index = 0; index < entries.size(); index++) {
+                row(context, x, rowY, lastWidth, entries.get(index)[0], entries.get(index)[1]);
+                rowY += ROW_STEP;
+            }
+            rows = entries.size();
+        }
+
+        /**
+         * PADDING + icon + gap + nick + gap + value + PADDING. Only the parts that are
+         * actually drawn are counted, so no fixed 150/168-style box is used.
+         */
+        private static int rowWidth(int nameWidth, int valueWidth) {
+            return HudStyle.PADDING + HudStyle.ICON + ICON_GAP + nameWidth
+                    + VALUE_GAP + valueWidth + HudStyle.PADDING;
+        }
+
+        private void row(DrawContext context, int x, int y, int width, String name, String distance) {
+            // HudStyle.begin() shifts its icon three pixels left and returns a text x that
+            // overlaps it, so the pill and the icon are placed from the same constants the
+            // width uses; the nick starts exactly ICON_GAP after the 8 px icon frame.
+            Theme.rounded(context, x, y, width, HudStyle.HEIGHT, HudStyle.HEIGHT / 2, PILL_FILL);
+            Theme.border(context, x, y, width, HudStyle.HEIGHT, HudStyle.HEIGHT / 2, PILL_BORDER);
+            HudStyle.drawIcon(context, x + HudStyle.PADDING, y, HudStyle.Icon.PLAYER, Theme.ACCENT);
+            var renderer = MinecraftClient.getInstance().textRenderer;
+            int baseline = UiFont.HUD.baselineInBox(y, HudStyle.HEIGHT);
+            UiFont.HUD.drawBaseline(context, renderer, name,
+                    x + HudStyle.PADDING + HudStyle.ICON + ICON_GAP, baseline, Theme.TEXT);
+            UiFont.HUD.drawRightBaseline(context, renderer, distance,
+                    x + width - HudStyle.PADDING, baseline, Theme.ACCENT);
         }
     }
 
     /** Compact inventory grid: three rows of nine. */
     public static final class Inventory extends HudWidget {
+        private static final int COLUMNS = 9;
+        private static final int ROWS = 3;
+        /** Slot pitch; the item sprite is 16 px and the last slot has no trailing gap. */
+        private static final int SLOT = 18;
+        private static final int ITEM = 16;
+        private static final int GRID_OFFSET = 9;
+
         public Inventory() {
             super("InventoryWidget", "Содержимое инвентаря сеткой", 240, -10);
         }
 
         public int widgetWidth() {
-            return 166;
+            return (COLUMNS - 1) * SLOT + ITEM;
         }
 
         public int widgetHeight() {
-            return 58;
+            return (ROWS - 1) * SLOT + ITEM;
         }
 
         public void renderWidget(DrawContext context, boolean preview) {
@@ -88,14 +141,14 @@ public final class WorldWidgets {
             int y = screenY();
             Theme.rounded(context, x - 3, y - 3, widgetWidth() + 6, widgetHeight() + 6, 6, 0x990B0C10);
             Theme.border(context, x - 3, y - 3, widgetWidth() + 6, widgetHeight() + 6, 6, 0x33FFFFFF);
-            for (int row = 0; row < 3; row++) {
-                for (int col = 0; col < 9; col++) {
-                    int slot = 9 + row * 9 + col;
-                    ItemStack stack = preview ? previewStack(row * 9 + col) : mc.player.getInventory().getStack(slot);
+            for (int row = 0; row < ROWS; row++) {
+                for (int col = 0; col < COLUMNS; col++) {
+                    int slot = GRID_OFFSET + row * COLUMNS + col;
+                    ItemStack stack = preview ? previewStack(row * COLUMNS + col) : mc.player.getInventory().getStack(slot);
                     if (stack.isEmpty()) {
                         continue;
                     }
-                    context.drawItem(stack, x + col * 18, y + row * 18);
+                    context.drawItem(stack, x + col * SLOT, y + row * SLOT);
                 }
             }
         }
