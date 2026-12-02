@@ -23,6 +23,8 @@ import java.util.Locale;
  * helper, because the mod itself has no native bridge.
  */
 public class MediaPlayer extends HudWidget {
+    private final com.he.cheatclient.setting.TextSetting appFilter =
+            add(new com.he.cheatclient.setting.TextSetting("App Filter", "yandex"));
     private final BoolSetting expanded = add(new BoolSetting("Expanded", true));
     private final BoolSetting controls = add(new BoolSetting("Keys", true));
     private final NumberSetting width = add(new NumberSetting("Width", 190, 120, 320, 10));
@@ -65,11 +67,13 @@ public class MediaPlayer extends HudWidget {
         try {
             Path script = directory().resolve("media.ps1");
             Files.writeString(script, SCRIPT, StandardCharsets.UTF_8);
-            helper = new ProcessBuilder("powershell", "-NoProfile", "-ExecutionPolicy", "Bypass",
-                    "-File", script.toString())
+            ProcessBuilder builder = new ProcessBuilder("powershell", "-NoProfile",
+                    "-ExecutionPolicy", "Bypass", "-File", script.toString())
                     .redirectErrorStream(true)
-                    .redirectOutput(ProcessBuilder.Redirect.DISCARD)
-                    .start();
+                    .redirectOutput(ProcessBuilder.Redirect.DISCARD);
+            builder.environment().put("CHEATCLIENT_MEDIA_FILTER",
+                    appFilter.get() == null ? "" : appFilter.get().trim());
+            helper = builder.start();
         } catch (IOException exception) {
             CheatClient.LOGGER.warn("Media helper failed to start", exception);
         }
@@ -183,7 +187,15 @@ public class MediaPlayer extends HudWidget {
             while ($true) {
                 try {
                     $mgr = Await ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]::RequestAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager])
-                    $session = $mgr.GetCurrentSession()
+                    $sessions = $mgr.GetSessions()
+                    $session = $null
+                    $filter = $env:CHEATCLIENT_MEDIA_FILTER
+                    if ($filter) {
+                        foreach ($candidate in $sessions) {
+                            if ($candidate.SourceAppUserModelId -and $candidate.SourceAppUserModelId.ToLower().Contains($filter.ToLower())) { $session = $candidate; break }
+                        }
+                    }
+                    if ($session -eq $null -and $sessions.Count -gt 0) { $session = $sessions[0] }
                     if ($session -ne $null) {
                         $props = Await ($session.TryGetMediaPropertiesAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsMediaProperties])
                         $info = $session.GetPlaybackInfo()
