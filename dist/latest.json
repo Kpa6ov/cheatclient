@@ -1,14 +1,12 @@
 {
-    "version":  "1.0.3",
-    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.3.jar",
-    "sha256":  "ad2beaa3a0da78533118b0c2f3b7b8d0b28b4af991c7cc74acc54439c8b8b0a2",
+    "version":  "1.0.4",
+    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.4.jar",
+    "sha256":  "a1043339e5effe18a56f166b20debe676a790bfb7e248cc3aa04c916c958801b",
     "notes":  "",
     "changes":  [
-                    "Автообновление: манифест, скачивание с проверкой sha256, подмена jar при выходе",
-                    "Список изменений в чате: -update install печатает изменения, -update notes — отдельно",
-                    "Манифест пишется без BOM, updater срезает BOM на всякий случай",
-                    "UI Scale, подсказки настроек, меню конфигов по ПКМ",
-                    "NoBlind и NoWeather, модули рассортированы по категориям"
+                    "Починен swap после обновления: команда start запускалась без пустого заголовка окна, из-за чего скрипт не выполнялся",
+                    "swap.cmd теперь пишет swap.log и не удаляет себя при ошибке — видно, что пошло не так",
+                    "Список изменений печатается в чат после -update install, отдельно -update notes"
                 ],
-    "built":  "2026-12-02 03:09"
+    "built":  "2026-12-02 03:15"
 }
