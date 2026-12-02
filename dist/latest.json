@@ -1,12 +1,13 @@
 {
-    "version":  "1.0.28",
-    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.28.jar",
-    "sha256":  "1e708a10eda905f66ddd3b399ff33fb607875dafc97d5d4df9f7ff7b0f4f05c0",
+    "version":  "1.0.29",
+    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.29.jar",
+    "sha256":  "107a3c8ccb851884173087047e43771dcdbb82ce050b22f26f357063351cef2c",
     "notes":  "",
     "changes":  [
-                    "Дизайн: Potions, Cooldowns, Keybinds, PlayerList в пилюлях",
-                    "ContainerWidget вместо ChestCounter, понятная подпись",
-                    "Инвентарь в скруглённой плашке"
+                    "Пикер предметов: поиск по названию с иконками",
+                    "HudStats: строка Add Item открывает пикер",
+                    "SpearSwap: выбор предмета пикером",
+                    "Staff и Notifications в пилюлях"
                 ],
-    "built":  "2026-12-02 19:29"
+    "built":  "2026-12-02 19:32"
 }

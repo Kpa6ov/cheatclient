@@ -1,37 +1,38 @@
 [
     {
-        "version":  "1.0.28",
+        "version":  "1.0.29",
         "changes":  [
-                        "Дизайн: Potions, Cooldowns, Keybinds, PlayerList в пилюлях",
-                        "ContainerWidget вместо ChestCounter, понятная подпись",
-                        "Инвентарь в скруглённой плашке"
+                        "Пикер предметов: поиск по названию с иконками",
+                        "HudStats: строка Add Item открывает пикер",
+                        "SpearSwap: выбор предмета пикером",
+                        "Staff и Notifications в пилюлях"
                     ]
     },
     {
         "value":  [
                       {
-                          "version":  "1.0.27",
+                          "version":  "1.0.28",
                           "changes":  [
-                                          "Potions: значок эффекта",
-                                          "TargetHUD: предмет иконкой",
-                                          "MiddleClick вместо MiddleClickPearl",
-                                          "Клик по File открывает файл, пункт Open File убран",
-                                          "Кнопка Переподключиться на экране отключения"
+                                          "Дизайн: Potions, Cooldowns, Keybinds, PlayerList в пилюлях",
+                                          "ContainerWidget вместо ChestCounter, понятная подпись",
+                                          "Инвентарь в скруглённой плашке"
                                       ]
                       },
                       {
                           "value":  [
                                         {
-                                            "version":  "1.0.26",
+                                            "version":  "1.0.27",
                                             "changes":  [
-                                                            "Дизайн HUD: плашки-пилюли с иконками",
-                                                            "Coord, Fps, Tps, Speed в новом стиле",
-                                                            "Speed и TPS плавные, с десятыми"
+                                                            "Potions: значок эффекта",
+                                                            "TargetHUD: предмет иконкой",
+                                                            "MiddleClick вместо MiddleClickPearl",
+                                                            "Клик по File открывает файл, пункт Open File убран",
+                                                            "Кнопка Переподключиться на экране отключения"
                                                         ]
                                         },
                                         {
                                             "value":  [
-                                                          "@{version=1.0.25; changes=System.Object[]}",
+                                                          "@{version=1.0.26; changes=System.Object[]}",
                                                           "@{value=System.Object[]; Count=2}"
                                                       ],
                                             "Count":  2
