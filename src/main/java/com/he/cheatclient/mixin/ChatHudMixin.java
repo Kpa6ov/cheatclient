@@ -107,32 +107,35 @@ public class ChatHudMixin {
 
     /** Rewrites the newest matching line so the history keeps one entry with a counter. */
     private static void rewriteLast(ChatHud hud, String base, int repeat) {
-        com.he.cheatclient.mixin.ChatHudAccessor accessor =
-                (com.he.cheatclient.mixin.ChatHudAccessor) hud;
-        java.util.List<net.minecraft.client.gui.hud.ChatHudLine> messages = accessor.cheatclient$messages();
-        int index = -1;
-        for (int i = 0; i < Math.min(messages.size(), 8); i++) {
-            if (AntiSpam.baseText(messages.get(i).content().getString()).equals(base)) {
-                index = i;
-                break;
+        // Touching chat internals from a tick can race vanilla's removal queue and
+        // crash with an NPE, so the whole rewrite is defensive: on any doubt we skip.
+        try {
+            com.he.cheatclient.mixin.ChatHudAccessor accessor =
+                    (com.he.cheatclient.mixin.ChatHudAccessor) hud;
+            java.util.List<net.minecraft.client.gui.hud.ChatHudLine> messages = accessor.cheatclient$messages();
+            if (messages == null || messages.isEmpty()) {
+                return;
             }
-        }
-        if (index < 0) {
-            return;
-        }
-        net.minecraft.client.gui.hud.ChatHudLine line = messages.get(index);
-        Text updated = line.content().copy().append(Text.literal(" (" + repeat + ")"));
-        messages.set(index, new net.minecraft.client.gui.hud.ChatHudLine(
-                line.creationTick(), updated, line.signature(), line.indicator()));
-        java.util.List<net.minecraft.client.gui.hud.ChatHudLine.Visible> visible =
-                accessor.cheatclient$visibleMessages();
-        if (!visible.isEmpty()) {
-            net.minecraft.client.gui.hud.ChatHudLine.Visible entry = visible.get(0);
-            visible.set(0, new net.minecraft.client.gui.hud.ChatHudLine.Visible(
-                    entry.addedTime(), updated.asOrderedText(), entry.indicator(), entry.endOfEntry()));
+            int index = -1;
+            for (int i = 0; i < Math.min(messages.size(), 8); i++) {
+                net.minecraft.client.gui.hud.ChatHudLine line = messages.get(i);
+                if (line != null && line.content() != null
+                        && AntiSpam.baseText(line.content().getString()).equals(base)) {
+                    index = i;
+                    break;
+                }
+            }
+            if (index < 0) {
+                return;
+            }
+            net.minecraft.client.gui.hud.ChatHudLine line = messages.get(index);
+            Text updated = line.content().copy().append(Text.literal(" (" + repeat + ")"));
+            messages.set(index, new net.minecraft.client.gui.hud.ChatHudLine(
+                    line.creationTick(), updated, line.signature(), line.indicator()));
+        } catch (Throwable ignored) {
+            // Chat keeps the original line; a missing counter is better than a crash.
         }
     }
-
     private static void addTransformed(ChatHud hud, Text message, MessageSignatureData signature,
                                        MessageIndicator indicator) {
         bypass = true;
