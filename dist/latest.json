@@ -1,11 +1,12 @@
 {
-    "version":  "1.0.56",
-    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.56.jar",
-    "sha256":  "eeb55b53674a2030fc16603c77c59d6fdc38c7d0dac7ba27badfcc802b17b557",
+    "version":  "1.0.57",
+    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.57.jar",
+    "sha256":  "e0beee268758904d7b80b63a70326cf77176c3d8aa20a2180de7246d371c070c",
     "notes":  "",
     "changes":  [
-                    "DebugShot: F6 сохраняет кадр в screenshots для проверки HUD",
-                    "Автоподключение к стенду и автоснимок по таймеру для отладки"
+                    "Координаты без направления, плашки плотнее к иконкам",
+                    "Подписи списков и стаффа выровнены по базовой линии",
+                    "Медиаплеер: две строки, название и исполнитель"
                 ],
-    "built":  "2026-12-02 22:57"
+    "built":  "2026-12-02 23:15"
 }
