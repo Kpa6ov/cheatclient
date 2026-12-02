@@ -1,11 +1,10 @@
 {
-    "version":  "1.0.37",
-    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.37.jar",
-    "sha256":  "f0244bc2c7280f9f1c482340cda4236eeeade9f41d887602ab948ffd6d19a9c5",
+    "version":  "1.0.38",
+    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.38.jar",
+    "sha256":  "81296d676636ee1e227ebccfdf5a4d5a5a0ed4c2c3adeebe8d0095ce8580ea71",
     "notes":  "",
     "changes":  [
-                    "Cooldowns: время идёт от полного к нулю",
-                    "Container: не считает слоты инвентаря игрока"
+                    "Новые иконки: монитор для FPS, часы для TPS, силуэт игрока, клавиша для биндов"
                 ],
-    "built":  "2026-12-02 20:16"
+    "built":  "2026-12-02 20:18"
 }
