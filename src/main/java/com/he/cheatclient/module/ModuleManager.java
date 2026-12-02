@@ -28,6 +28,7 @@ import com.he.cheatclient.module.misc.AutoUpdate;
 import com.he.cheatclient.module.render.HudStats;
 import com.he.cheatclient.module.render.CombatWidgets;
 import com.he.cheatclient.module.render.SimpleWidgets;
+import com.he.cheatclient.module.render.MediaPlayer;
 import com.he.cheatclient.module.render.Notifications;
 import com.he.cheatclient.module.render.StaffWidget;
 import com.he.cheatclient.module.render.WorldWidgets;
@@ -153,6 +154,7 @@ public final class ModuleManager {
         register(new WorldWidgets.ChestCounter(), ModuleTag.VISION);
         register(new StaffWidget(), ModuleTag.VISION);
         register(new Notifications(), ModuleTag.VISION);
+        register(new MediaPlayer(), ModuleTag.VISION);
         register(new NoBlind(), ModuleTag.VISION);
         register(new NoWeather(), ModuleTag.VISION);
 
