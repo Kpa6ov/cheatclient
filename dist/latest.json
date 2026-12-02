@@ -1,12 +1,10 @@
 {
-    "version":  "1.0.33",
-    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.33.jar",
-    "sha256":  "7ad81eb69b16bbbaca2dd22cc03044243e4ccceecdf0babcd20ec4ff33b7e4fc",
+    "version":  "1.0.34",
+    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.34.jar",
+    "sha256":  "ae6f6cf83d0851dd70db0a0a26180b16aedb792380eff294f400b36b5170bbc7",
     "notes":  "",
     "changes":  [
-                    "MediaPlayer: починены типы в PowerShell-мосте, файл пишется без BOM",
-                    "Speed: замер строго раз в тик",
-                    "HUD-редактор больше не рисует live-виджеты под превью"
+                    "Виджеты со списками сообщают реальную высоту, рамка редактора совпадает с содержимым"
                 ],
-    "built":  "2026-12-02 20:09"
+    "built":  "2026-12-02 20:11"
 }
