@@ -433,8 +433,36 @@ public class MediaPlayer extends HudWidget {
             title = first;
             artist = lines.length > 1 ? lines[1].trim() : "";
             status = lines.length > 2 ? lines[2].trim() : "";
+            // Lines 4 and 5 are the position and the track length in seconds. A file
+            // written by an older helper has only three lines, so it keeps the old
+            // two-row pill with no progress bar and no timecode.
+            positionSeconds = parseSeconds(lines, 3);
+            durationSeconds = parseSeconds(lines, 4);
+            if (durationSeconds <= 0.0) {
+                positionSeconds = 0.0;
+                durationSeconds = 0.0;
+            } else {
+                positionSeconds = Math.max(0.0, Math.min(positionSeconds, durationSeconds));
+            }
         } catch (IOException ignored) {
             resetTrack();
+        }
+    }
+
+    /** Reads one non-negative finite seconds value from a media.txt line, or zero. */
+    private static double parseSeconds(String[] lines, int index) {
+        if (index >= lines.length) {
+            return 0.0;
+        }
+        String value = lines[index].trim();
+        if (value.isEmpty()) {
+            return 0.0;
+        }
+        try {
+            double seconds = Double.parseDouble(value);
+            return Double.isFinite(seconds) && seconds > 0.0 ? seconds : 0.0;
+        } catch (NumberFormatException ignored) {
+            return 0.0;
         }
     }
 
