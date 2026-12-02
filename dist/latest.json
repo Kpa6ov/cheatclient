@@ -1,10 +1,10 @@
 {
-    "version":  "1.0.45",
-    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.45.jar",
-    "sha256":  "30b1745aa170da47875bd8f820a6ae791885fc8d282408323d98115925dc0f37",
+    "version":  "1.0.46",
+    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.46.jar",
+    "sha256":  "0ef9bd225c849774558cf7ecb64f25001be489896feb9301b187c91df99f3bcf",
     "notes":  "",
     "changes":  [
-                    "ArrayList больше не дублирует HUD-виджеты и не перекрывает правые блоки"
+                    "Плашки HUD стали ниже и плотнее: высота 14, иконка 8, отступ 5"
                 ],
-    "built":  "2026-12-02 20:30"
+    "built":  "2026-12-02 20:32"
 }
