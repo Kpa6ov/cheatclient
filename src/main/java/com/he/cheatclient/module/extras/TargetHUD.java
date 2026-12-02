@@ -30,6 +30,27 @@ public class TargetHUD extends Module {
         super("TargetHUD", "Цель, здоровье, дистанция и предмет в руке", Category.RENDER);
     }
 
+    public int offsetX() {
+        return offsetX.get().intValue();
+    }
+
+    public int offsetY() {
+        return offsetY.get().intValue();
+    }
+
+    public void setOffset(int x, int y) {
+        offsetX.set((double) Math.max(-400, Math.min(400, x)));
+        offsetY.set((double) Math.max(-400, Math.min(400, y)));
+    }
+
+    public int panelWidth() {
+        return 146;
+    }
+
+    public int panelHeight() {
+        return 46;
+    }
+
     public void renderHud(DrawContext context) {
         if (mc.player == null) {
             return;

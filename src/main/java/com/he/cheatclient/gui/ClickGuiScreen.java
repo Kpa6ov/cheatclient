@@ -183,6 +183,7 @@ public class ClickGuiScreen extends Screen {
         }
         drawStatusbar(context);
         drawToast(context);
+        HudEditor.render(context, mouseX, mouseY, m);
         drawSettingHint(context, mouseX, mouseY);
         drawConfigMenu(context, mouseX, mouseY);
         UiFont.setScale(1f);
@@ -252,8 +253,8 @@ public class ClickGuiScreen extends Screen {
         int subtitleBaseline = brandBaseline + brandGap + subtitleCap;
         int brandX = logoX + logo + m.dp(10);
         String subtitleText = m.u >= 0.9f
-                ? "v1.0 · Fabric 1.21.11 · " + Theme.preset.label
-                : "v1.0 · " + Theme.preset.label;
+                ? "v1.0 В· Fabric 1.21.11 В· " + Theme.preset.label
+                : "v1.0 В· " + Theme.preset.label;
         int brandW = Math.max(UiFont.TITLE_BOLD.width(textRenderer, "cheatclient"),
                 UiFont.BODY.width(textRenderer, subtitleText));
         brandW = GuiMetrics.clamp(brandW, m.dp(58), m.dp(230));
@@ -262,13 +263,13 @@ public class ClickGuiScreen extends Screen {
         int closeX = wx + ww - m.pad - closeW;
         int closeY = wy + (titleH - closeW) / 2;
         boolean closeHover = inside(mouseX, mouseY, closeX, closeY, closeW, closeW);
-        UiFont.CLOSE.drawCenteredY(context, textRenderer, "×", closeX + closeW / 2,
+        UiFont.CLOSE.drawCenteredY(context, textRenderer, "Г—", closeX + closeW / 2,
                 closeY + closeW / 2, closeHover ? Theme.TEXT : Theme.TEXT_DIM);
         hits.add(new Hit(new Rect(closeX, closeY, closeW, closeW), this::close));
 
         int rightCursor = closeX - m.dp(10);
         if (ww >= m.dp(520)) {
-            String closeHint = "закрыть";
+            String closeHint = "Р·Р°РєСЂС‹С‚СЊ";
             int closeHintW = UiFont.BODY.width(textRenderer, closeHint);
             UiFont.BODY.drawRightBaseline(context, textRenderer, closeHint, rightCursor,
                     titleBaseline, Theme.TEXT_DIM);
@@ -289,13 +290,14 @@ public class ClickGuiScreen extends Screen {
 
         int searchX = brandX + brandW + m.dp(28);
         int searchY = wy + (titleH - m.searchH) / 2;
-        int searchW = Math.min(m.dp(300), rightCursor - searchX);
+        int searchW = Math.min(m.dp(300), rightCursor - searchX - m.dp(44));
         if (searchW < m.dp(64)) {
             searchW = Math.max(m.dp(44), rightCursor - searchX);
             searchX = Math.max(brandX + Math.min(m.dp(48), brandW), rightCursor - searchW);
         }
         searchW = Math.max(m.dp(40), Math.min(searchW, wx + ww - m.pad - searchX));
         searchRect = new Rect(searchX, searchY, searchW, m.searchH);
+        HudEditor.drawButton(context, textRenderer, m, searchRect.x() + searchRect.w() + m.dp(6), searchRect.y(), m.dp(38), searchRect.h(), mouseX, mouseY);
 
         int brandMax = Math.max(m.dp(40), searchX - brandX - m.dp(6));
         String brand = UiFont.TITLE_BOLD.trim(textRenderer, "cheatclient", brandMax);
@@ -325,7 +327,7 @@ public class ClickGuiScreen extends Screen {
         int textX = searchX + m.dp(30);
         int textMax = Math.max(m.dp(10), searchW - (textX - searchX) - m.dp(8));
         int searchBaseline = UiFont.TAB.baselineInBox(searchY, m.searchH);
-        String visible = searchText.isEmpty() ? "Поиск модулей..." : UiFont.TAB.tail(textRenderer, searchText, textMax);
+        String visible = searchText.isEmpty() ? "РџРѕРёСЃРє РјРѕРґСѓР»РµР№..." : UiFont.TAB.tail(textRenderer, searchText, textMax);
         int textColor = searchText.isEmpty() ? Theme.TEXT_DIM : Theme.TEXT;
         UiFont.TAB.drawBaseline(context, textRenderer, visible, textX, searchBaseline, textColor);
         if (searchFocused && (System.currentTimeMillis() / 500) % 2 == 0) {
@@ -347,7 +349,7 @@ public class ClickGuiScreen extends Screen {
         int labelY = wy + titleH + sidePad + m.dp(2);
         int navTop = labelY + m.dp(18);
         int labelBaseline = labelY + Math.round(UiFont.SMALL_BOLD.capHeight());
-        UiFont.SMALL_BOLD.drawBaselineTracked(context, textRenderer, "КАТЕГОРИИ",
+        UiFont.SMALL_BOLD.drawBaselineTracked(context, textRenderer, "РљРђРўР•Р“РћР РР",
                 wx + sidePad + inset - 1, labelBaseline, Theme.TEXT_DIM, 1);
 
         int rowX = wx + sidePad;
@@ -446,7 +448,7 @@ public class ClickGuiScreen extends Screen {
         }));
 
         int[] counts = accountCounts();
-        String line = counts[0] + accountsWord(counts[0]) + " · " + counts[1] + " онлайн";
+        String line = counts[0] + accountsWord(counts[0]) + " В· " + counts[1] + " РѕРЅР»Р°Р№РЅ";
         int lineX = wx + sidePad + m.dp(2);
         int lineBaseline = lineY + Math.round(UiFont.SMALL.capHeight());
         Theme.circle(context, lineX + 2 * m.u, lineBaseline - UiFont.SMALL.capHeight() / 2f,
@@ -497,13 +499,13 @@ public class ClickGuiScreen extends Screen {
         }
 
         String hint = switch (tab) {
-            case MODULES -> "ЛКМ — включить · ПКМ — настройки";
-            case ACCOUNTS -> "ЛКМ — действия с аккаунтом";
-            case CONFIGS -> "ЛКМ — загрузить · × — удалить";
-            case HUD -> "Настройки HUD и превью";
+            case MODULES -> "Р›РљРњ вЂ” РІРєР»СЋС‡РёС‚СЊ В· РџРљРњ вЂ” РЅР°СЃС‚СЂРѕР№РєРё";
+            case ACCOUNTS -> "Р›РљРњ вЂ” РґРµР№СЃС‚РІРёСЏ СЃ Р°РєРєР°СѓРЅС‚РѕРј";
+            case CONFIGS -> "Р›РљРњ вЂ” Р·Р°РіСЂСѓР·РёС‚СЊ В· Г— вЂ” СѓРґР°Р»РёС‚СЊ";
+            case HUD -> "РќР°СЃС‚СЂРѕР№РєРё HUD Рё РїСЂРµРІСЊСЋ";
         };
         if (UiFont.BODY.width(textRenderer, hint) > contentX + contentW - contentPad - cursor - m.dp(8)) {
-            hint = tab == Tab.MODULES ? "ЛКМ · ПКМ" : "";
+            hint = tab == Tab.MODULES ? "Р›РљРњ В· РџРљРњ" : "";
         }
         if (!hint.isEmpty()) {
             UiFont.BODY.drawRightBaseline(context, textRenderer, hint, contentX + contentW - contentPad,
@@ -571,7 +573,7 @@ public class ClickGuiScreen extends Screen {
         panelMaxScroll = 0f;
 
         if (hovered == null) {
-            UiFont.SMALL.drawCentered(context, textRenderer, "наведись на модуль",
+            UiFont.SMALL.drawCentered(context, textRenderer, "РЅР°РІРµРґРёСЃСЊ РЅР° РјРѕРґСѓР»СЊ",
                     px + pw / 2, py + ph / 2 - 4, Theme.TEXT_DIM);
             return;
         }
@@ -600,7 +602,7 @@ public class ClickGuiScreen extends Screen {
             shownCount++;
         }
         top += m.dp(6);
-        UiFont.SMALL.draw(context, textRenderer, "ЛКМ — включить · ПКМ — открыть", innerX, top, Theme.TEXT_DIM);
+        UiFont.SMALL.draw(context, textRenderer, "Р›РљРњ вЂ” РІРєР»СЋС‡РёС‚СЊ В· РџРљРњ вЂ” РѕС‚РєСЂС‹С‚СЊ", innerX, top, Theme.TEXT_DIM);
     }
 
     private void drawPanelScrollbar(DrawContext context, int x, int top, int bottom) {
@@ -617,8 +619,8 @@ public class ClickGuiScreen extends Screen {
 
     /** Configs tab: named snapshots, right-click for the create/edit menu. */
     private void drawConfigs(DrawContext context, int mouseX, int mouseY) {
-        drawSection(context, "КОНФИГИ", configMode == ConfigMode.NONE
-                ? "ПКМ — меню" : "введи имя");
+        drawSection(context, "РљРћРќР¤РР“Р", configMode == ConfigMode.NONE
+                ? "РџРљРњ вЂ” РјРµРЅСЋ" : "РІРІРµРґРё РёРјСЏ");
         if (CheatClient.CONFIG == null) {
             return;
         }
@@ -628,7 +630,7 @@ public class ClickGuiScreen extends Screen {
         int y = listTop;
         configRows.clear();
         if (names.isEmpty()) {
-            UiFont.SMALL.draw(context, textRenderer, "конфигов нет — ПКМ и «Создать»",
+            UiFont.SMALL.draw(context, textRenderer, "РєРѕРЅС„РёРіРѕРІ РЅРµС‚ вЂ” РџРљРњ Рё В«РЎРѕР·РґР°С‚СЊВ»",
                     contentX + contentPad + m.dp(4), y + m.dp(6), Theme.TEXT_DIM);
         }
         for (String name : names) {
@@ -648,7 +650,7 @@ public class ClickGuiScreen extends Screen {
             UiFont.BODY.draw(context, textRenderer, name, contentX + contentPad + m.dp(8),
                     y + m.dp(6), editing || active ? Theme.ACCENT : Theme.TEXT);
             if (editing) {
-                UiFont.SMALL.drawRight(context, textRenderer, "правится",
+                UiFont.SMALL.drawRight(context, textRenderer, "РїСЂР°РІРёС‚СЃСЏ",
                         contentX + contentW - contentPad - m.dp(10), y + m.dp(7), Theme.ACCENT);
             }
             configRows.add(new ConfigRow(name, y, rowH));
@@ -658,7 +660,7 @@ public class ClickGuiScreen extends Screen {
         int fieldW = Math.max(m.dp(120), contentW - 2 * contentPad - m.dp(90));
         if (configMode == ConfigMode.NONE) {
             UiFont.SMALL.draw(context, textRenderer,
-                    "ЛКМ — загрузить · ПКМ — настроить / переименовать / удалить",
+                    "Р›РљРњ вЂ” Р·Р°РіСЂСѓР·РёС‚СЊ В· РџРљРњ вЂ” РЅР°СЃС‚СЂРѕРёС‚СЊ / РїРµСЂРµРёРјРµРЅРѕРІР°С‚СЊ / СѓРґР°Р»РёС‚СЊ",
                     contentX + contentPad + m.dp(4), fieldY + m.dp(6), Theme.TEXT_DIM);
             return;
         }
@@ -667,7 +669,7 @@ public class ClickGuiScreen extends Screen {
         Theme.border(context, contentX + contentPad, fieldY, fieldW, m.dp(20), m.radius(3),
                 configNameFocused ? Theme.ACCENT : Theme.BORDER);
         String shown = configName.isEmpty() && !configNameFocused
-                ? (configMode == ConfigMode.RENAME ? "новое имя" : "имя конфига") : configName;
+                ? (configMode == ConfigMode.RENAME ? "РЅРѕРІРѕРµ РёРјСЏ" : "РёРјСЏ РєРѕРЅС„РёРіР°") : configName;
         UiFont.SMALL.draw(context, textRenderer, shown, contentX + contentPad + m.dp(6),
                 fieldY + m.dp(6), configName.isEmpty() ? Theme.TEXT_DIM : Theme.TEXT);
         int saveX = contentX + contentPad + fieldW + m.dp(6);
@@ -675,7 +677,7 @@ public class ClickGuiScreen extends Screen {
         Theme.rounded(context, saveX, fieldY, m.dp(80), m.dp(20), m.radius(3),
                 saveHovered ? Theme.mix(Theme.ACCENT, 0xFFFFFFFF, 0.12f) : Theme.ACCENT);
         UiFont.SMALL.drawCentered(context, textRenderer, configMode == ConfigMode.RENAME
-                        ? "Переименовать" : "Создать", saveX + m.dp(40),
+                        ? "РџРµСЂРµРёРјРµРЅРѕРІР°С‚СЊ" : "РЎРѕР·РґР°С‚СЊ", saveX + m.dp(40),
                 fieldY + m.dp(6), 0xFF0B0C0F);
     }
 
@@ -697,7 +699,7 @@ public class ClickGuiScreen extends Screen {
         List<String> items = new ArrayList<>();
         List<Runnable> actions = new ArrayList<>();
         if (menuTarget == null) {
-            items.add("Создать");
+            items.add("РЎРѕР·РґР°С‚СЊ");
             actions.add(() -> {
                 configMode = ConfigMode.CREATE;
                 configName = "";
@@ -706,19 +708,19 @@ public class ClickGuiScreen extends Screen {
             });
         } else {
             String name = menuTarget;
-            items.add("Загрузить");
+            items.add("Р—Р°РіСЂСѓР·РёС‚СЊ");
             actions.add(() -> {
                 showToast(CheatClient.CONFIG.loadProfile(name));
                 menuOpen = false;
             });
-            items.add("Настроить");
+            items.add("РќР°СЃС‚СЂРѕРёС‚СЊ");
             actions.add(() -> {
                 showToast(CheatClient.CONFIG.loadProfile(name));
                 editingConfig = name;
                 tab = Tab.MODULES;
                 menuOpen = false;
             });
-            items.add("Переименовать");
+            items.add("РџРµСЂРµРёРјРµРЅРѕРІР°С‚СЊ");
             actions.add(() -> {
                 configMode = ConfigMode.RENAME;
                 configRenameFrom = name;
@@ -726,7 +728,7 @@ public class ClickGuiScreen extends Screen {
                 configNameFocused = true;
                 menuOpen = false;
             });
-            items.add("Удалить");
+            items.add("РЈРґР°Р»РёС‚СЊ");
             actions.add(() -> {
                 showToast(CheatClient.CONFIG.deleteProfile(name));
                 if (name.equals(editingConfig)) {
@@ -753,7 +755,7 @@ public class ClickGuiScreen extends Screen {
                 Theme.rounded(context, menuX + pad, itemY, width - pad * 2, itemH,
                         m.radius(2), Theme.alpha(Theme.ACCENT, 30));
             }
-            int color = "Удалить".equals(item) ? Theme.DANGER : hovered ? Theme.ACCENT : Theme.TEXT;
+            int color = "РЈРґР°Р»РёС‚СЊ".equals(item) ? Theme.DANGER : hovered ? Theme.ACCENT : Theme.TEXT;
             UiFont.SMALL.draw(context, textRenderer, item, menuX + m.dp(10), itemY + m.dp(6), color);
             hits.add(new Hit(new Rect(menuX + pad, itemY, width - pad * 2, itemH), actions.get(index)));
             itemY += itemH;
@@ -769,7 +771,7 @@ public class ClickGuiScreen extends Screen {
             showToast(CheatClient.CONFIG.saveProfile(configName));
         } else if (configMode == ConfigMode.RENAME) {
             String error = CheatClient.CONFIG.renameProfile(configRenameFrom, configName);
-            showToast(error == null ? "Переименован: " + configName : error);
+            showToast(error == null ? "РџРµСЂРµРёРјРµРЅРѕРІР°РЅ: " + configName : error);
         }
         configMode = ConfigMode.NONE;
         configName = "";
@@ -778,13 +780,13 @@ public class ClickGuiScreen extends Screen {
 
     /**
      * While a config is being edited, this chip writes the live module state back
-     * into it — no need to leave the module tab.
+     * into it вЂ” no need to leave the module tab.
      */
     private void drawEditingChip(DrawContext context) {
         if (editingConfig.isEmpty() || CheatClient.CONFIG == null) {
             return;
         }
-        String label = "Записать: " + editingConfig;
+        String label = "Р—Р°РїРёСЃР°С‚СЊ: " + editingConfig;
         int w = UiFont.SMALL.width(textRenderer, label) + m.dp(18);
         int x = contentX + contentW - contentPad - w - m.dp(16);
         int y = contentY + m.pad + m.dp(1);
@@ -795,15 +797,15 @@ public class ClickGuiScreen extends Screen {
             CheatClient.CONFIG.save();
         }));
         int closeX = x - m.dp(14);
-        UiFont.SMALL.draw(context, textRenderer, "×", closeX, y + m.dp(3), Theme.TEXT_DIM);
+        UiFont.SMALL.draw(context, textRenderer, "Г—", closeX, y + m.dp(3), Theme.TEXT_DIM);
         hits.add(new Hit(new Rect(closeX - m.dp(2), y, m.dp(14), m.dp(16)),
                 () -> editingConfig = ""));
     }
 
     private void drawModules(DrawContext context, int mouseX, int mouseY) {
         List<Module> modules = filteredModules();
-        String section = searchText.isEmpty() ? category.label.toUpperCase(Locale.ROOT) : "ПОИСК";
-        String count = searchText.isEmpty() ? moduleCount(modules.size()) : modules.size() + " найдено";
+        String section = searchText.isEmpty() ? category.label.toUpperCase(Locale.ROOT) : "РџРћРРЎРљ";
+        String count = searchText.isEmpty() ? moduleCount(modules.size()) : modules.size() + " РЅР°Р№РґРµРЅРѕ";
         drawSection(context, section, count);
         drawEditingChip(context);
 
@@ -841,9 +843,9 @@ public class ClickGuiScreen extends Screen {
         if (modules.isEmpty()) {
             int emptyCenter = listTop + Math.max(m.dp(20), listH / 3)
                     + Math.round(UiFont.BODY.capHeight() / 2f);
-            UiFont.BODY.drawCenteredY(context, textRenderer, "Ничего не найдено",
+            UiFont.BODY.drawCenteredY(context, textRenderer, "РќРёС‡РµРіРѕ РЅРµ РЅР°Р№РґРµРЅРѕ",
                     contentX + contentW / 2, emptyCenter, Theme.TEXT_DIM);
-            UiFont.SMALL.drawCenteredY(context, textRenderer, "Попробуй другое название или описание",
+            UiFont.SMALL.drawCenteredY(context, textRenderer, "РџРѕРїСЂРѕР±СѓР№ РґСЂСѓРіРѕРµ РЅР°Р·РІР°РЅРёРµ РёР»Рё РѕРїРёСЃР°РЅРёРµ",
                     contentX + contentW / 2, emptyCenter + m.dp(14), Theme.TEXT_DIM);
         }
         drawScrollbar(context);
@@ -984,7 +986,7 @@ public class ClickGuiScreen extends Screen {
     private void drawAccounts(DrawContext context, int mouseX, int mouseY) {
         Multiacc multiacc = CheatClient.MODULES.get(Multiacc.class);
         List<String> roster = multiacc == null ? List.of() : multiacc.accounts.get();
-        drawSection(context, "АККАУНТЫ", roster.size() + " из 5");
+        drawSection(context, "РђРљРљРђРЈРќРўР«", roster.size() + " РёР· 5");
 
         int gap = m.rowGap;
         int pad = m.dp(8);
@@ -1017,9 +1019,9 @@ public class ClickGuiScreen extends Screen {
             int secondBaseline = firstBaseline + m.dp(4) + Math.round(UiFont.SMALL.capHeight());
             Theme.rounded(context, cardX, listTop, cardW, emptyH, m.radius(3), Theme.SURFACE);
             Theme.border(context, cardX, listTop, cardW, emptyH, m.radius(3), Theme.BORDER);
-            UiFont.BODY.drawBaseline(context, textRenderer, "Список аккаунтов пуст",
+            UiFont.BODY.drawBaseline(context, textRenderer, "РЎРїРёСЃРѕРє Р°РєРєР°СѓРЅС‚РѕРІ РїСѓСЃС‚",
                     textX, firstBaseline, Theme.TEXT);
-            UiFont.SMALL.drawBaseline(context, textRenderer, "Добавь ники в меню аккаунтов (Правый Ctrl)",
+            UiFont.SMALL.drawBaseline(context, textRenderer, "Р”РѕР±Р°РІСЊ РЅРёРєРё РІ РјРµРЅСЋ Р°РєРєР°СѓРЅС‚РѕРІ (РџСЂР°РІС‹Р№ Ctrl)",
                     textX, secondBaseline, Theme.TEXT_DIM);
         }
 
@@ -1042,7 +1044,7 @@ public class ClickGuiScreen extends Screen {
             Theme.circle(context, cardX + pad + m.dp(4), nameBaseline - nameCap / 2f,
                     2.5f * m.u, dotColor);
 
-            String status = session == null ? "офлайн" : !playable ? "подключение..." : active ? "активен" : "онлайн";
+            String status = session == null ? "РѕС„Р»Р°Р№РЅ" : !playable ? "РїРѕРґРєР»СЋС‡РµРЅРёРµ..." : active ? "Р°РєС‚РёРІРµРЅ" : "РѕРЅР»Р°Р№РЅ";
             int statusColor = session == null ? Theme.TEXT_DIM
                     : !playable ? Theme.WARNING
                     : active ? Theme.ACCENT : dotColor;
@@ -1054,7 +1056,7 @@ public class ClickGuiScreen extends Screen {
                     cardX + cardW - pad, nameBaseline, statusColor);
 
             String address = session == null || session.address == null || session.address.isBlank()
-                    ? "не подключён"
+                    ? "РЅРµ РїРѕРґРєР»СЋС‡С‘РЅ"
                     : session.address;
             List<RowAction> actions = rowActions(multiacc, name, session, playable, active);
             int actionsW = 0;
@@ -1078,7 +1080,7 @@ public class ClickGuiScreen extends Screen {
         }
         context.disableScissor();
 
-        String manage = "Управление аккаунтами";
+        String manage = "РЈРїСЂР°РІР»РµРЅРёРµ Р°РєРєР°СѓРЅС‚Р°РјРё";
         int manageW = Math.min(cardW, Math.max(m.dp(140),
                 UiFont.BODY.width(textRenderer, manage) + m.dp(24)));
         int manageX = cardX + (cardW - manageW) / 2;
@@ -1098,9 +1100,9 @@ public class ClickGuiScreen extends Screen {
 
     private void drawHudTab(DrawContext context, int mouseX, int mouseY) {
         HUD hud = CheatClient.MODULES.get(HUD.class);
-        drawSection(context, "HUD", "элементы экрана");
+        drawSection(context, "HUD", "СЌР»РµРјРµРЅС‚С‹ СЌРєСЂР°РЅР°");
         if (hud == null) {
-            UiFont.BODY.drawBaseline(context, textRenderer, "Модуль HUD не найден",
+            UiFont.BODY.drawBaseline(context, textRenderer, "РњРѕРґСѓР»СЊ HUD РЅРµ РЅР°Р№РґРµРЅ",
                     contentX + m.pad, listTop + m.dp(12) + Math.round(UiFont.BODY.capHeight()),
                     Theme.TEXT_DIM);
             return;
@@ -1137,7 +1139,7 @@ public class ClickGuiScreen extends Screen {
     private void drawHudPreview(DrawContext context, int x, int y, int w, int h, HUD hud) {
         context.fill(x, y, x + w, y + h, 0x66000000);
         Theme.border(context, x, y, w, h, m.radius(3), Theme.BORDER);
-        UiFont.SMALL_BOLD.drawBaselineTracked(context, textRenderer, "ПРЕВЬЮ HUD", x + m.dp(7),
+        UiFont.SMALL_BOLD.drawBaselineTracked(context, textRenderer, "РџР Р•Р’Р¬Р® HUD", x + m.dp(7),
                 y + m.dp(5) + Math.round(UiFont.SMALL_BOLD.capHeight()), Theme.TEXT_DIM, 1);
 
         int accent = hud.color.get();
@@ -1187,24 +1189,24 @@ public class ClickGuiScreen extends Screen {
                 2.5f * m.u, Theme.ACCENT);
         cursor += m.dp(16);
         cursor = statusText(context, counts[0] + accountsWord(counts[0]), cursor, statusBaseline, Theme.TEXT_DIM);
-        cursor = statusText(context, " · ", cursor, statusBaseline, Theme.TEXT_DIM);
-        cursor = statusText(context, counts[1] + " онлайн", cursor, statusBaseline, Theme.ACCENT);
+        cursor = statusText(context, " В· ", cursor, statusBaseline, Theme.TEXT_DIM);
+        cursor = statusText(context, counts[1] + " РѕРЅР»Р°Р№РЅ", cursor, statusBaseline, Theme.ACCENT);
         if (counts[2] > 0) {
-            cursor = statusText(context, " · ", cursor, statusBaseline, Theme.TEXT_DIM);
-            statusText(context, counts[2] + " другой сервер", cursor, statusBaseline, Theme.WARNING);
+            cursor = statusText(context, " В· ", cursor, statusBaseline, Theme.TEXT_DIM);
+            statusText(context, counts[2] + " РґСЂСѓРіРѕР№ СЃРµСЂРІРµСЂ", cursor, statusBaseline, Theme.WARNING);
         }
 
-        String tps = "TPS —";
-        String ping = ping() >= 0 ? ping() + " ms" : "— ms";
+        String tps = "TPS вЂ”";
+        String ping = ping() >= 0 ? ping() + " ms" : "вЂ” ms";
         String fps = "FPS " + client.getCurrentFps();
-        int separator = UiFont.SMALL.width(textRenderer, " · ");
+        int separator = UiFont.SMALL.width(textRenderer, " В· ");
         int total = UiFont.SMALL.width(textRenderer, tps) + UiFont.SMALL.width(textRenderer, ping)
                 + UiFont.SMALL.width(textRenderer, fps) + separator * 2;
         int right = wx + ww - m.pad - total;
         right = statusText(context, tps, right, statusBaseline, Theme.TEXT_DIM);
-        right = statusText(context, " · ", right, statusBaseline, Theme.TEXT_DIM);
+        right = statusText(context, " В· ", right, statusBaseline, Theme.TEXT_DIM);
         right = statusText(context, ping, right, statusBaseline, Theme.TEXT_DIM);
-        right = statusText(context, " · ", right, statusBaseline, Theme.TEXT_DIM);
+        right = statusText(context, " В· ", right, statusBaseline, Theme.TEXT_DIM);
         statusText(context, fps, right, statusBaseline, Theme.TEXT_DIM);
     }
 
@@ -1217,12 +1219,12 @@ public class ClickGuiScreen extends Screen {
         int mod100 = count % 100;
         int mod10 = count % 10;
         if (mod10 == 1 && mod100 != 11) {
-            return " аккаунт";
+            return " Р°РєРєР°СѓРЅС‚";
         }
         if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) {
-            return " аккаунта";
+            return " Р°РєРєР°СѓРЅС‚Р°";
         }
-        return " аккаунтов";
+        return " Р°РєРєР°СѓРЅС‚РѕРІ";
     }
 
     private int smoothScroll() {
@@ -1296,45 +1298,45 @@ public class ClickGuiScreen extends Screen {
             return List.of();
         }
         if (!multiacc.isEnabled()) {
-            return List.of(new RowAction("Включить", true, true, () -> {
+            return List.of(new RowAction("Р’РєР»СЋС‡РёС‚СЊ", true, true, () -> {
                 multiacc.setEnabled(true);
-                toast("Multiacc включён");
+                toast("Multiacc РІРєР»СЋС‡С‘РЅ");
                 Theme.uiSound();
             }));
         }
         if (session == null) {
             return List.of(
-                    new RowAction("Войти", true, true, () -> {
+                    new RowAction("Р’РѕР№С‚Рё", true, true, () -> {
                         toast(multiacc.connectAndSwitch(name));
                         Theme.uiSound();
                     }),
-                    new RowAction("В фон", false, true, () -> {
+                    new RowAction("Р’ С„РѕРЅ", false, true, () -> {
                         toast(multiacc.connect(name));
                         Theme.uiSound();
                     }));
         }
         if (!playable) {
             return List.of(
-                    new RowAction("Ожидание", false, false, null),
-                    new RowAction("Стоп", false, true, () -> {
+                    new RowAction("РћР¶РёРґР°РЅРёРµ", false, false, null),
+                    new RowAction("РЎС‚РѕРї", false, true, () -> {
                         toast(multiacc.stop(name));
                         Theme.uiSound();
                     }));
         }
         if (active) {
             return List.of(
-                    new RowAction("Активен", true, false, null),
-                    new RowAction("Стоп", false, true, () -> {
+                    new RowAction("РђРєС‚РёРІРµРЅ", true, false, null),
+                    new RowAction("РЎС‚РѕРї", false, true, () -> {
                         toast(multiacc.stop(name));
                         Theme.uiSound();
                     }));
         }
         return List.of(
-                new RowAction("Переключить", true, true, () -> {
+                new RowAction("РџРµСЂРµРєР»СЋС‡РёС‚СЊ", true, true, () -> {
                     toast(multiacc.switchAccount(name));
                     Theme.uiSound();
                 }),
-                new RowAction("Стоп", false, true, () -> {
+                new RowAction("РЎС‚РѕРї", false, true, () -> {
                     toast(multiacc.stop(name));
                     Theme.uiSound();
                 }));
@@ -1391,13 +1393,13 @@ public class ClickGuiScreen extends Screen {
         int mod10 = count % 10;
         String word;
         if (mod100 >= 11 && mod100 <= 14) {
-            word = "модулей";
+            word = "РјРѕРґСѓР»РµР№";
         } else if (mod10 == 1) {
-            word = "модуль";
+            word = "РјРѕРґСѓР»СЊ";
         } else if (mod10 >= 2 && mod10 <= 4) {
-            word = "модуля";
+            word = "РјРѕРґСѓР»СЏ";
         } else {
-            word = "модулей";
+            word = "РјРѕРґСѓР»РµР№";
         }
         return count + " " + word;
     }
@@ -1430,18 +1432,18 @@ public class ClickGuiScreen extends Screen {
         if (multiacc != null && multiacc.manager().active() != null) {
             return multiacc.manager().active().name;
         }
-        return "нет аккаунта";
+        return "РЅРµС‚ Р°РєРєР°СѓРЅС‚Р°";
     }
 
     private String accountState() {
         if (client.player == null) {
-            return "меню";
+            return "РјРµРЅСЋ";
         }
         int ping = ping();
         if (sideW < 100) {
             return ping >= 0 ? ping + " ms" : "world";
         }
-        return ping >= 0 ? ping + " ms · world" : "world";
+        return ping >= 0 ? ping + " ms В· world" : "world";
     }
 
     private int ping() {
@@ -1466,6 +1468,18 @@ public class ClickGuiScreen extends Screen {
     public boolean mouseClicked(Click click, boolean doubled) {
         double mouseX = click.x();
         double mouseY = click.y();
+        int hudBtnX = searchRect.x() + searchRect.w() + m.dp(6);
+        if (HudEditor.isOpen() || (mouseX >= hudBtnX && mouseX < hudBtnX + m.dp(38)
+                && mouseY >= searchRect.y() && mouseY < searchRect.y() + searchRect.h())) {
+            if (mouseX >= hudBtnX && mouseX < hudBtnX + m.dp(38)
+                    && mouseY >= searchRect.y() && mouseY < searchRect.y() + searchRect.h()) {
+                HudEditor.toggle();
+                return true;
+            }
+        }
+        if (HudEditor.click(mouseX, mouseY)) {
+            return true;
+        }
         if (!inside(mouseX, mouseY, searchRect.x(), searchRect.y(), searchRect.w(), searchRect.h())) {
             searchFocused = false;
         }
@@ -1522,7 +1536,7 @@ public class ClickGuiScreen extends Screen {
                 if (mouseY >= listTop && mouseY < listBottom
                         && card(shown.get(i)).mouseClicked(mouseX, mouseY, click.button())) {
                     // Settings live in one shared panel, so opening a second module has
-                    // to close the first — otherwise the panel keeps showing the old one.
+                    // to close the first вЂ” otherwise the panel keeps showing the old one.
                     if (click.button() == 1) {
                         Module opened = shown.get(i);
                         for (Module module : shown) {
@@ -1544,6 +1558,7 @@ public class ClickGuiScreen extends Screen {
 
     @Override
     public boolean mouseReleased(Click click) {
+        HudEditor.release();
         for (ModuleCard card : cards.values()) {
             card.mouseReleased();
         }
@@ -1558,6 +1573,9 @@ public class ClickGuiScreen extends Screen {
 
     @Override
     public boolean mouseDragged(Click click, double deltaX, double deltaY) {
+        if (HudEditor.drag(click.x(), click.y())) {
+            return true;
+        }
         if (inside(click.x(), click.y(), panelRect.x(), panelRect.y(), panelRect.w(), panelRect.h())
                 && panelModule != null && card(panelModule).dragRows(click.x(), click.y())) {
             return true;
@@ -1740,9 +1758,9 @@ public class ClickGuiScreen extends Screen {
     }
 
     private enum Tab {
-        MODULES("Модули"),
-        ACCOUNTS("Аккаунты"),
-        CONFIGS("Конфиги"),
+        MODULES("РњРѕРґСѓР»Рё"),
+        ACCOUNTS("РђРєРєР°СѓРЅС‚С‹"),
+        CONFIGS("РљРѕРЅС„РёРіРё"),
         HUD("HUD");
 
         private final String label;

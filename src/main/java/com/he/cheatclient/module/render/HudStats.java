@@ -13,12 +13,11 @@ import net.minecraft.item.Items;
 import net.minecraft.registry.Registries;
 
 /**
- * Small block of extra HUD readouts: armor, saturation, and counts of the items the
- * player cares about before a fight (pearls, potions, apples).
+ * Extra HUD readouts drawn as icons: armor pieces with durability on the left, and a
+ * row of watched items (pearls, apples, potions) with their counts.
  */
 public class HudStats extends Module {
     private final BoolSetting armor = add(new BoolSetting("Armor", true));
-    private final BoolSetting food = add(new BoolSetting("Saturation", true));
     private final BoolSetting resources = add(new BoolSetting("Resources", true));
     private final TextSetting watch = add(new TextSetting("Watch",
             "minecraft:ender_pearl,minecraft:golden_apple,minecraft:potion"));
@@ -26,27 +25,49 @@ public class HudStats extends Module {
     private final NumberSetting offsetY = add(new NumberSetting("Offset Y", -60, -400, 400, 1));
 
     public HudStats() {
-        super("HudStats", "Броня, сытость и счётчики предметов на экране", Category.RENDER);
+        super("HudStats", "Броня и предметы иконками на экране", Category.RENDER);
+    }
+
+    public int offsetX() {
+        return offsetX.get().intValue();
+    }
+
+    public int offsetY() {
+        return offsetY.get().intValue();
+    }
+
+    public void setOffset(int x, int y) {
+        offsetX.set((double) Math.max(-400, Math.min(400, x)));
+        offsetY.set((double) Math.max(-400, Math.min(400, y)));
     }
 
     public void renderHud(DrawContext context) {
         if (mc.player == null) {
             return;
         }
-        int left = mc.getWindow().getScaledWidth() / 2 - 60 + offsetX.get().intValue();
-        int top = mc.getWindow().getScaledHeight() / 2 + offsetY.get().intValue();
-        int line = 0;
+        int left = mc.getWindow().getScaledWidth() / 2 - 60 + offsetX();
+        int top = mc.getWindow().getScaledHeight() / 2 + offsetY();
+        int x = left;
 
         if (armor.get()) {
-            int points = mc.player.getArmor();
-            drawBar(context, left, top + line * 12, "ARMOR", points / 20f, String.valueOf(points));
-            line++;
-        }
-        if (food.get()) {
-            float saturation = mc.player.getHungerManager().getSaturationLevel();
-            drawBar(context, left, top + line * 12, "SAT", saturation / 20f,
-                    String.valueOf(Math.round(saturation)));
-            line++;
+            for (net.minecraft.entity.EquipmentSlot slot : new net.minecraft.entity.EquipmentSlot[]{
+                    net.minecraft.entity.EquipmentSlot.HEAD, net.minecraft.entity.EquipmentSlot.CHEST,
+                    net.minecraft.entity.EquipmentSlot.LEGS, net.minecraft.entity.EquipmentSlot.FEET}) {
+                ItemStack stack = mc.player.getEquippedStack(slot);
+                if (stack.isEmpty()) {
+                    continue;
+                }
+                context.drawItem(stack, x, top);
+                if (stack.isDamageable() && stack.getMaxDamage() > 0) {
+                    int durability = stack.getMaxDamage() - stack.getDamage();
+                    UiFont.SMALL_BOLD.draw(context, mc.textRenderer, String.valueOf(durability),
+                            x + 1, top + 9, 0xFFEAEAEA);
+                }
+                x += 18;
+            }
+            if (x > left) {
+                x += 4;
+            }
         }
         if (resources.get()) {
             for (String id : watch.get().split(",")) {
@@ -54,30 +75,31 @@ public class HudStats extends Module {
                 if (trimmed.isEmpty()) {
                     continue;
                 }
-                int count = countOf(trimmed);
-                if (count <= 0) {
+                ItemStack stack = findStack(trimmed);
+                if (stack.isEmpty()) {
                     continue;
                 }
-                String label = shortName(trimmed);
-                UiFont.SMALL.draw(context, mc.textRenderer, label, left, top + line * 12, 0xFF9A9DA6);
-                UiFont.SMALL_BOLD.drawRight(context, mc.textRenderer, String.valueOf(count),
-                        left + 110, top + line * 12, Theme.ACCENT);
-                line++;
+                context.drawItem(stack, x, top);
+                int count = countOf(trimmed);
+                UiFont.SMALL_BOLD.draw(context, mc.textRenderer, String.valueOf(count),
+                        x + 17, top + 9, Theme.ACCENT);
+                x += 26;
             }
         }
     }
 
-    private void drawBar(DrawContext context, int x, int y, String label, float ratio, String value) {
-        UiFont.SMALL.draw(context, mc.textRenderer, label, x, y, 0xFF9A9DA6);
-        int barX = x + 34;
-        int barY = y + 4;
-        int width = 56;
-        context.fill(barX, barY, barX + width, barY + 3, 0x30FFFFFF);
-        int filled = Math.round(width * Math.max(0.0f, Math.min(1.0f, ratio)));
-        if (filled > 0) {
-            context.fill(barX, barY, barX + filled, barY + 3, Theme.ACCENT);
+    private ItemStack findStack(String id) {
+        for (int slot = 0; slot < mc.player.getInventory().size(); slot++) {
+            ItemStack stack = mc.player.getInventory().getStack(slot);
+            if (stack.isEmpty()) {
+                continue;
+            }
+            if (id.equals("minecraft:potion") ? stack.isOf(Items.POTION)
+                    : Registries.ITEM.getId(stack.getItem()).toString().equals(id)) {
+                return stack;
+            }
         }
-        UiFont.SMALL_BOLD.drawRight(context, mc.textRenderer, value, x + 110, y, 0xFFFFFFFF);
+        return ItemStack.EMPTY;
     }
 
     private int countOf(String id) {
@@ -87,16 +109,11 @@ public class HudStats extends Module {
             if (stack.isEmpty()) {
                 continue;
             }
-            String stackId = Registries.ITEM.getId(stack.getItem()).toString();
-            if (id.equals("minecraft:potion") ? stack.isOf(Items.POTION) : stackId.equals(id)) {
+            if (id.equals("minecraft:potion") ? stack.isOf(Items.POTION)
+                    : Registries.ITEM.getId(stack.getItem()).toString().equals(id)) {
                 total += stack.getCount();
             }
         }
         return total;
-    }
-
-    private static String shortName(String id) {
-        String name = id.contains(":") ? id.substring(id.indexOf(':') + 1) : id;
-        return name.replace('_', ' ').toUpperCase(java.util.Locale.ROOT);
     }
 }
