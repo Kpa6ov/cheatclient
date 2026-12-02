@@ -1,23 +1,48 @@
 package com.he.cheatclient.gui;
 
+import com.he.cheatclient.CheatClient;
+import com.he.cheatclient.module.Module;
+import com.he.cheatclient.module.extras.TargetHUD;
+import com.he.cheatclient.module.render.HudStats;
+import com.he.cheatclient.module.render.HudWidget;
+import net.minecraft.client.gui.Click;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.client.gui.Click;
 import net.minecraft.client.input.KeyInput;
 import net.minecraft.text.Text;
 import org.lwjgl.glfw.GLFW;
 
+import java.util.ArrayList;
+import java.util.List;
+
 /**
- * Standalone HUD layout screen. The ClickGUI closes and this takes over, so the
- * elements can be dragged without the module list sitting on top of them.
+ * Standalone HUD layout screen: a list of every element with a checkbox on the left,
+ * the draggable previews on the right. The ClickGUI is closed while this is open.
  */
 public class HudEditScreen extends Screen {
     private final Screen parent;
+    private final List<Row> rows = new ArrayList<>();
+
+    private record Row(Module module, int x, int y, int w, int h) {
+    }
 
     public HudEditScreen(Screen parent) {
         super(Text.literal("HUD"));
         this.parent = parent;
         HudEditor.setOpen(true);
+    }
+
+    private List<Module> elements() {
+        List<Module> list = new ArrayList<>();
+        if (CheatClient.MODULES == null) {
+            return list;
+        }
+        for (Module module : CheatClient.MODULES.all()) {
+            if (module instanceof HudWidget || module instanceof TargetHUD || module instanceof HudStats) {
+                list.add(module);
+            }
+        }
+        return list;
     }
 
     @Override
@@ -27,13 +52,56 @@ public class HudEditScreen extends Screen {
         GuiMetrics metrics = GuiMetrics.of(1f);
         UiFont.TAB_BOLD.draw(context, textRenderer, "HUD — расстановка", 16, 14, Theme.TEXT);
         UiFont.SMALL.draw(context, textRenderer,
-                "Тяни элементы мышью · Esc — сохранить и выйти · H — вернуть список модулей",
+                "Галочка — показать элемент · тяни рамку мышью · Esc — выход",
                 16, 32, Theme.TEXT_DIM);
+
+        rows.clear();
+        int x = 16;
+        int y = 56;
+        int rowW = 190;
+        int rowH = 20;
+        int barBottom = height - 20;
+        for (Module module : elements()) {
+            if (y + rowH > barBottom) {
+                break;
+            }
+            boolean enabled = module.isEnabled();
+            boolean hovered = inside(mouseX, mouseY, x, y, rowW, rowH - 2);
+            if (hovered) {
+                Theme.rounded(context, x, y, rowW, rowH - 2, metrics.radius(3), Theme.alpha(Theme.TEXT, 18));
+            }
+            int box = 12;
+            Theme.rounded(context, x + 4, y + 4, box, box, 3,
+                    enabled ? Theme.ACCENT : Theme.SURFACE_ALT);
+            if (enabled) {
+                UiFont.SMALL_BOLD.draw(context, textRenderer, "v", x + 7, y + 5, 0xFF0B0C0F);
+            }
+            UiFont.SMALL.draw(context, textRenderer, module.name, x + 22, y + 5,
+                    enabled ? Theme.TEXT : Theme.TEXT_DIM);
+            UiFont.SMALL_BOLD.drawRight(context, textRenderer, enabled ? "вкл" : "выкл",
+                    x + rowW - 6, y + 5, enabled ? Theme.ACCENT : Theme.TEXT_DIM);
+            rows.add(new Row(module, x, y, rowW, rowH - 2));
+            y += rowH;
+        }
+
         HudEditor.render(context, mouseX, mouseY, metrics);
+    }
+
+    private static boolean inside(double mouseX, double mouseY, int x, int y, int w, int h) {
+        return mouseX >= x && mouseX < x + w && mouseY >= y && mouseY < y + h;
     }
 
     @Override
     public boolean mouseClicked(Click click, boolean doubled) {
+        for (Row row : rows) {
+            if (inside(click.x(), click.y(), row.x(), row.y(), row.w(), row.h())) {
+                row.module().setEnabled(!row.module().isEnabled());
+                if (CheatClient.CONFIG != null) {
+                    CheatClient.CONFIG.save();
+                }
+                return true;
+            }
+        }
         HudEditor.click(click.x(), click.y());
         return true;
     }
@@ -56,8 +124,8 @@ public class HudEditScreen extends Screen {
         if (key == GLFW.GLFW_KEY_ESCAPE || key == GLFW.GLFW_KEY_H) {
             HudEditor.setOpen(false);
             HudEditor.release();
-            if (com.he.cheatclient.CheatClient.CONFIG != null) {
-                com.he.cheatclient.CheatClient.CONFIG.save();
+            if (CheatClient.CONFIG != null) {
+                CheatClient.CONFIG.save();
             }
             client.setScreen(null);
             return true;
