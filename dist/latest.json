@@ -1,12 +1,14 @@
 {
-    "version":  "1.0.26",
-    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.26.jar",
-    "sha256":  "8ccbd7408feae216f86ce492c76f5c1294080b0ac36bde240964e708596065a2",
+    "version":  "1.0.27",
+    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.27.jar",
+    "sha256":  "470ba89a6da6db94a5426377d10f020fceabe0bb9f07abdfe30b9676758f5ef3",
     "notes":  "",
     "changes":  [
-                    "Дизайн HUD: плашки-пилюли с иконками",
-                    "Coord, Fps, Tps, Speed в новом стиле",
-                    "Speed и TPS плавные, с десятыми"
+                    "Potions: значок эффекта",
+                    "TargetHUD: предмет иконкой",
+                    "MiddleClick вместо MiddleClickPearl",
+                    "Клик по File открывает файл, пункт Open File убран",
+                    "Кнопка Переподключиться на экране отключения"
                 ],
-    "built":  "2026-12-02 19:24"
+    "built":  "2026-12-02 19:27"
 }

@@ -1,31 +1,35 @@
 [
     {
-        "version":  "1.0.26",
+        "version":  "1.0.27",
         "changes":  [
-                        "Дизайн HUD: плашки-пилюли с иконками",
-                        "Coord, Fps, Tps, Speed в новом стиле",
-                        "Speed и TPS плавные, с десятыми"
+                        "Potions: значок эффекта",
+                        "TargetHUD: предмет иконкой",
+                        "MiddleClick вместо MiddleClickPearl",
+                        "Клик по File открывает файл, пункт Open File убран",
+                        "Кнопка Переподключиться на экране отключения"
                     ]
     },
     {
         "value":  [
                       {
-                          "version":  "1.0.25",
+                          "version":  "1.0.26",
                           "changes":  [
-                                          "Раскладки HUD: три слота, сохранение и загрузка правой кнопкой"
+                                          "Дизайн HUD: плашки-пилюли с иконками",
+                                          "Coord, Fps, Tps, Speed в новом стиле",
+                                          "Speed и TPS плавные, с десятыми"
                                       ]
                       },
                       {
                           "value":  [
                                         {
-                                            "version":  "1.0.24",
+                                            "version":  "1.0.25",
                                             "changes":  [
-                                                            "HUD редактор: прилипание к центру и краям с направляющими"
+                                                            "Раскладки HUD: три слота, сохранение и загрузка правой кнопкой"
                                                         ]
                                         },
                                         {
                                             "value":  [
-                                                          "@{version=1.0.23; changes=System.Object[]}",
+                                                          "@{version=1.0.24; changes=System.Object[]}",
                                                           "@{value=System.Object[]; Count=2}"
                                                       ],
                                             "Count":  2
