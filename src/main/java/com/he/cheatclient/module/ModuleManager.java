@@ -13,6 +13,7 @@ import com.he.cheatclient.module.combat.Hitboxes;
 import com.he.cheatclient.module.combat.KillAura;
 import com.he.cheatclient.module.combat.MaceKiller;
 import com.he.cheatclient.module.combat.Reach;
+import com.he.cheatclient.module.combat.SpearSwap;
 import com.he.cheatclient.module.combat.Velocity;
 import com.he.cheatclient.module.extras.AntiSpam;
 import com.he.cheatclient.module.extras.AutoArmor;
@@ -80,6 +81,7 @@ public final class ModuleManager {
         register(new AimAssist(), ModuleTag.ATTACK);
         register(new AutoClicker(), ModuleTag.ATTACK);
         register(new Reach(), ModuleTag.ATTACK);
+        register(new SpearSwap(), ModuleTag.ATTACK);
         register(new Criticals(), ModuleTag.ATTACK);
         register(new Velocity(), ModuleTag.DEFENSE);
 

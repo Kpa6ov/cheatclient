@@ -24,6 +24,7 @@ public class ClientPlayerInteractionManagerMixin {
     private void cheatclient$hitMarker(PlayerEntity player, Entity target, CallbackInfo info) {
         if (player == MinecraftClient.getInstance().player) {
             HitMarker.onAttack(target);
+            com.he.cheatclient.module.combat.SpearSwap.onAttack(player, target);
         }
     }
 }
