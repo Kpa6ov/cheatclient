@@ -1,10 +1,12 @@
 {
-    "version":  "1.0.25",
-    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.25.jar",
-    "sha256":  "3bfe5b20b19c0b029fed60a39611f4ee02a290f9d9e3f1e223d471a2f9f0d86c",
+    "version":  "1.0.26",
+    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.26.jar",
+    "sha256":  "8ccbd7408feae216f86ce492c76f5c1294080b0ac36bde240964e708596065a2",
     "notes":  "",
     "changes":  [
-                    "Раскладки HUD: три слота, сохранение и загрузка правой кнопкой"
+                    "Дизайн HUD: плашки-пилюли с иконками",
+                    "Coord, Fps, Tps, Speed в новом стиле",
+                    "Speed и TPS плавные, с десятыми"
                 ],
-    "built":  "2026-12-02 16:16"
+    "built":  "2026-12-02 19:24"
 }
