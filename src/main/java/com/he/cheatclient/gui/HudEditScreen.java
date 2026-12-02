@@ -22,6 +22,8 @@ import java.util.List;
 public class HudEditScreen extends Screen {
     private final Screen parent;
     private final List<Row> rows = new ArrayList<>();
+    private final List<int[]> slots = new ArrayList<>();
+    private static final String[] SLOT_NAMES = {"layout1", "layout2", "layout3"};
 
     private record Row(Module module, int x, int y, int w, int h) {
     }
@@ -84,6 +86,25 @@ public class HudEditScreen extends Screen {
             y += rowH;
         }
 
+        slots.clear();
+        int slotY = height - 84;
+        List<String> existing = HudLayouts.names();
+        for (String name : SLOT_NAMES) {
+            boolean has = existing.contains(name);
+            boolean hovered = inside(mouseX, mouseY, 16, slotY, 190, 18);
+            if (hovered) {
+                Theme.rounded(context, 16, slotY, 190, 18, metrics.radius(3), Theme.alpha(Theme.TEXT, 18));
+            }
+            UiFont.SMALL.draw(context, textRenderer, name, 22, slotY + 5,
+                    has ? Theme.TEXT : Theme.TEXT_DIM);
+            UiFont.SMALL_BOLD.drawRight(context, textRenderer, has ? "загрузить" : "пусто",
+                    200, slotY + 5, has ? Theme.ACCENT : Theme.TEXT_DIM);
+            slots.add(new int[]{16, slotY, 190, 18});
+            slotY += 20;
+        }
+        UiFont.SMALL.draw(context, textRenderer, "ЛКМ по слоту — сохранить · ПКМ — загрузить",
+                16, height - 16, Theme.TEXT_DIM);
+
         HudEditor.render(context, mouseX, mouseY, metrics);
         HudEditor.renderGuides(context);
     }
@@ -94,6 +115,16 @@ public class HudEditScreen extends Screen {
 
     @Override
     public boolean mouseClicked(Click click, boolean doubled) {
+        for (int i = 0; i < slots.size() && i < SLOT_NAMES.length; i++) {
+            int[] slot = slots.get(i);
+            if (inside(click.x(), click.y(), slot[0], slot[1], slot[2], slot[3])) {
+                String name = SLOT_NAMES[i];
+                boolean saved = click.button() == 1 ? HudLayouts.load(name) : HudLayouts.save(name);
+                com.he.cheatclient.CheatClient.LOGGER.info("[hud] layout {} {}", name,
+                        saved ? "ok" : "failed");
+                return true;
+            }
+        }
         for (Row row : rows) {
             if (inside(click.x(), click.y(), row.x(), row.y(), row.w(), row.h())) {
                 row.module().setEnabled(!row.module().isEnabled());
