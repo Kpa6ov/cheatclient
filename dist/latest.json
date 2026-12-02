@@ -1,10 +1,11 @@
 {
-    "version":  "1.0.36",
-    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.36.jar",
-    "sha256":  "fac69712dd93753c458ce5a6494d3aa31c3d74eded18326af690b19bdc9d19d4",
+    "version":  "1.0.37",
+    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.37.jar",
+    "sha256":  "f0244bc2c7280f9f1c482340cda4236eeeade9f41d887602ab948ffd6d19a9c5",
     "notes":  "",
     "changes":  [
-                    "Уведомления не появляются при загрузке конфига и смене раскладки"
+                    "Cooldowns: время идёт от полного к нулю",
+                    "Container: не считает слоты инвентаря игрока"
                 ],
-    "built":  "2026-12-02 20:14"
+    "built":  "2026-12-02 20:16"
 }
