@@ -1,13 +1,10 @@
 {
-    "version":  "1.0.29",
-    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.29.jar",
-    "sha256":  "107a3c8ccb851884173087047e43771dcdbb82ce050b22f26f357063351cef2c",
+    "version":  "1.0.30",
+    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.30.jar",
+    "sha256":  "9114a3e832c2fcf23ac05e3298ef69c4247bee9ed505da8d492f6033f49ee0bb",
     "notes":  "",
     "changes":  [
-                    "Пикер предметов: поиск по названию с иконками",
-                    "HudStats: строка Add Item открывает пикер",
-                    "SpearSwap: выбор предмета пикером",
-                    "Staff и Notifications в пилюлях"
+                    "MediaPlayer: фильтр источника, по умолчанию Яндекс.Музыка"
                 ],
-    "built":  "2026-12-02 19:32"
+    "built":  "2026-12-02 19:34"
 }
