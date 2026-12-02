@@ -45,6 +45,7 @@ import com.he.cheatclient.module.extras.TargetHUD;
 import com.he.cheatclient.module.misc.AntiAFK;
 import com.he.cheatclient.module.misc.AutoRespawn;
 import com.he.cheatclient.module.misc.ChatSpammer;
+import com.he.cheatclient.module.misc.DebugShot;
 import com.he.cheatclient.module.misc.Multiacc;
 import com.he.cheatclient.module.misc.NameProtect;
 import com.he.cheatclient.module.misc.PacketLogger;
@@ -134,6 +135,7 @@ public final class ModuleManager {
         register(new HitMarker(), ModuleTag.VISION);
         register(new AutoReconnect(), ModuleTag.UTILITY);
         register(new AutoUpdate(), ModuleTag.UTILITY);
+        register(new DebugShot(), ModuleTag.UTILITY);
         register(new InventoryMove(), ModuleTag.MOVEMENT);
         register(new ChatFilter(), ModuleTag.UTILITY);
         register(new ChatTimestamp(), ModuleTag.UTILITY);
