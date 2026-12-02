@@ -1,10 +1,11 @@
 {
-    "version":  "1.0.34",
-    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.34.jar",
-    "sha256":  "ae6f6cf83d0851dd70db0a0a26180b16aedb792380eff294f400b36b5170bbc7",
+    "version":  "1.0.35",
+    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.35.jar",
+    "sha256":  "aadf81942d799f0ffdefa00c09f25893b55c72070d843e64239e15daaefb46db",
     "notes":  "",
     "changes":  [
-                    "Виджеты со списками сообщают реальную высоту, рамка редактора совпадает с содержимым"
+                    "Броня: ванильная полоска прочности вместо цифр",
+                    "Счётчики ресурсов больше не наезжают на соседнюю иконку"
                 ],
-    "built":  "2026-12-02 20:11"
+    "built":  "2026-12-02 20:12"
 }
