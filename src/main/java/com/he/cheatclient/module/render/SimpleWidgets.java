@@ -91,7 +91,7 @@ public final class SimpleWidgets {
         private double tps = 20.0;
 
         public Tps() {
-            super("TpsWidget", "TPS сервера", -170, -20);
+            super("TpsWidget", "Частота клиентских тиков (серверный TPS недоступен клиенту)", -170, -20);
         }
 
         public int widgetWidth() {
