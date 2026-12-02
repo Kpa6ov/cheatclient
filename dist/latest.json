@@ -1,10 +1,10 @@
 {
-    "version":  "1.0.47",
-    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.47.jar",
-    "sha256":  "f20a7ef11f8fbb7ffccbfd68df691e608e72fc10b62294da01c7a2a62f8d9500",
+    "version":  "1.0.48",
+    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.48.jar",
+    "sha256":  "492c8f88d368abcbe2b8352712ce0813d65769a7281b3ae4806cea003e8039fc",
     "notes":  "",
     "changes":  [
-                    "Новый значок скорости: двойной шеврон вместо кольца"
+                    "Значок скорости: циферблат со стрелкой (вариант B1)"
                 ],
-    "built":  "2026-12-02 20:52"
+    "built":  "2026-12-02 20:57"
 }
