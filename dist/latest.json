@@ -1,10 +1,10 @@
 {
-    "version":  "1.0.41",
-    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.41.jar",
-    "sha256":  "7da32ac8d7a0becb4072349d511c7018e18592a82198f7b099539c391af69ead",
+    "version":  "1.0.42",
+    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.42.jar",
+    "sha256":  "28c8274f9822089be6f96be3d563832b0463712c0b889cce094897598904ad6c",
     "notes":  "",
     "changes":  [
-                    "Staff и Notifications сообщают реальную высоту по числу строк"
+                    "Cooldowns, Keybinds и PlayerList сообщают реальную высоту по строкам"
                 ],
-    "built":  "2026-12-02 20:24"
+    "built":  "2026-12-02 20:25"
 }
