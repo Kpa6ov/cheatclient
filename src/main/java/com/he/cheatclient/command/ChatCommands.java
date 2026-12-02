@@ -112,7 +112,10 @@ public final class ChatCommands {
 
     /** Change lines of the newest build, one chat line each. */
     private static void printChanges() {
-        java.util.List<String> changes = com.he.cheatclient.util.Updater.latestChanges();
+        java.util.List<String> changes = com.he.cheatclient.util.Updater.pendingChanges();
+        if (changes.isEmpty()) {
+            changes = com.he.cheatclient.util.Updater.latestChanges();
+        }
         if (changes.isEmpty()) {
             reply("Список изменений не опубликован для этой версии");
             return;

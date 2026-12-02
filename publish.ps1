@@ -79,6 +79,21 @@ Get-ChildItem $dist -Filter "cheatclient-*.jar" |
 Write-Host "published $version ($([math]::Round((Get-Item $target).Length / 1kb)) KB, sha $($hash.Substring(0, 12)))"
 $Changes | ForEach-Object { Write-Host "  - $_" }
 
+# Changelog history, so a client two versions behind sees everything it missed.
+$historyPath = Join-Path $dist "changelog.json"
+$history = @()
+if (Test-Path $historyPath) {
+    try {
+        $history = @(Get-Content $historyPath -Raw -Encoding UTF8 | ConvertFrom-Json)
+    } catch {
+        $history = @()
+    }
+}
+$history = @([pscustomobject]@{ version = $version; changes = @($Changes) }) + @($history | Where-Object { $_.version -ne $version })
+$history = @($history | Select-Object -First 20)
+[System.IO.File]::WriteAllText($historyPath, ($history | ConvertTo-Json -Depth 5),
+    (New-Object System.Text.UTF8Encoding($false)))
+
 git -C $root add dist gradle.properties
 git -C $root commit -m "Release $version" | Out-Null
 if (-not $NoPush) {

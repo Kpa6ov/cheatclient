@@ -38,6 +38,7 @@ public final class Updater {
     private static volatile String latestUrl = "";
     private static volatile String latestSha = "";
     private static final java.util.List<String> latestChanges = new java.util.ArrayList<>();
+    private static final java.util.List<String> pendingChanges = new java.util.ArrayList<>();
     private static volatile Path staged;
     private static volatile boolean running;
 
@@ -52,6 +53,13 @@ public final class Updater {
 
     public static String latestVersion() {
         return latestVersion;
+    }
+
+    /** Everything that changed between this build and the newest one. */
+    public static java.util.List<String> pendingChanges() {
+        synchronized (pendingChanges) {
+            return java.util.List.copyOf(pendingChanges);
+        }
     }
 
     /** Change lines for the latest build, as published in the manifest. */
@@ -98,6 +106,7 @@ public final class Updater {
                         }
                     }
                 }
+                loadHistory(manifestUrl);
                 if (!isNewer(version, currentVersion())) {
                     report.accept("Обновлений нет: " + currentVersion());
                     return;
@@ -187,6 +196,42 @@ public final class Updater {
         }
     }
 
+
+    /** Collects every changelog entry newer than this build, oldest last. */
+    private static void loadHistory(String manifestUrl) {
+        String url = manifestUrl.replace("latest.json", "changelog.json");
+        if (url.equals(manifestUrl)) {
+            return;
+        }
+        synchronized (pendingChanges) {
+            pendingChanges.clear();
+            try {
+                String body = get(url);
+                if (!body.startsWith("[")) {
+                    return;
+                }
+                var array = JsonParser.parseString(body).getAsJsonArray();
+                String current = currentVersion();
+                for (var element : array) {
+                    if (!element.isJsonObject()) {
+                        continue;
+                    }
+                    JsonObject entry = element.getAsJsonObject();
+                    String version = entry.has("version") ? entry.get("version").getAsString() : "";
+                    if (version.isEmpty() || !isNewer(version, current)) {
+                        continue;
+                    }
+                    if (entry.has("changes") && entry.get("changes").isJsonArray()) {
+                        for (var change : entry.getAsJsonArray("changes")) {
+                            pendingChanges.add(version + ": " + change.getAsString());
+                        }
+                    }
+                }
+            } catch (Exception exception) {
+                CheatClient.LOGGER.warn("Update changelog failed", exception);
+            }
+        }
+    }
     private static Path installedJar() {
         return FabricLoader.getInstance().getModContainer(CheatClient.MOD_ID)
                 .flatMap(container -> container.getOrigin().getPaths().stream().findFirst())

@@ -121,7 +121,7 @@ public class ChatHudMixin {
             return;
         }
         net.minecraft.client.gui.hud.ChatHudLine line = messages.get(index);
-        Text updated = Text.literal(base + " (" + repeat + ")").setStyle(line.content().getStyle());
+        Text updated = line.content().copy().append(Text.literal(" (" + repeat + ")"));
         messages.set(index, new net.minecraft.client.gui.hud.ChatHudLine(
                 line.creationTick(), updated, line.signature(), line.indicator()));
         java.util.List<net.minecraft.client.gui.hud.ChatHudLine.Visible> visible =

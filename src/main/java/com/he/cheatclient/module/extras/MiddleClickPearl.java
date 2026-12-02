@@ -74,7 +74,12 @@ public class MiddleClickPearl extends Module {
             return;
         }
         if (entity instanceof PlayerEntity player) {
-            Friends.remove(player.getName().getString());
+            String name = player.getName().getString();
+            if (Friends.contains(name)) {
+                Friends.remove(name);
+                ChatCommands.reply("Убран из друзей: " + name);
+                return;
+            }
             pendingFriend = entity;
             pendingFriendAt = now;
         }
