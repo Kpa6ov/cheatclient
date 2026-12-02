@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>cheatclient — варианты шрифтов и иконок</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700&family=Plus+Jakarta+Sans:wght@400;600;700&family=Poppins:wght@400;600;700&family=Inter:wght@400;600;700&family=JetBrains+Mono:wght@500;700&family=Geist+Mono:wght@500;700&family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20,300,1,0&family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20,300,0,0&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #0b0c10;
+    --card: #15171d;
+    --pill: rgba(11, 12, 16, 0.72);
+    --border: rgba(255, 255, 255, 0.12);
+    --text: #e8e8ec;
+    --dim: #8a8c94;
+    --accent: #6bd98a;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 28px;
+    background: radial-gradient(1200px 600px at 20% -10%, #1b2030 0%, var(--bg) 60%);
+    color: var(--text);
+    font-family: 'Inter', system-ui, sans-serif;
+  }
+  h1 { font-size: 20px; font-weight: 600; margin: 0 0 4px; }
+  .sub { color: var(--dim); font-size: 13px; margin-bottom: 24px; }
+  .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+  .panel {
+    background: var(--card); border: 1px solid var(--border); border-radius: 12px;
+    padding: 16px; display: flex; flex-direction: column; gap: 12px;
+  }
+  .panel h2 { font-size: 14px; font-weight: 600; margin: 0; }
+  .panel .note { font-size: 11px; color: var(--dim); }
+  .hud { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
+  .pill {
+    display: flex; align-items: center; gap: 7px;
+    background: var(--pill); border: 1px solid var(--border);
+    border-radius: 999px; padding: 3px 9px 3px 6px;
+    min-width: 96px; font-size: 11px; font-weight: 600;
+    backdrop-filter: blur(6px);
+  }
+  .pill .ico { font-size: 13px; line-height: 1; color: var(--accent); }
+  .pill .val { margin-left: auto; font-variant-numeric: tabular-nums; }
+  .pill .lbl { color: var(--dim); font-size: 10px; letter-spacing: .04em; }
+  .card {
+    border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px;
+    display: flex; flex-direction: column; gap: 8px; background: rgba(255,255,255,0.02);
+  }
+  .rowc { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+  .rowc .name { color: var(--dim); }
+  .rowc .v { margin-left: auto; font-weight: 600; }
+  .toggle { width: 26px; height: 14px; border-radius: 999px; background: var(--accent); position: relative; }
+  .toggle::after { content: ""; position: absolute; right: 1px; top: 1px; width: 12px; height: 12px; border-radius: 50%; background: #0b0c10; }
+  .slider { height: 3px; border-radius: 2px; background: rgba(255,255,255,0.14); position: relative; flex: 1; }
+  .slider i { position: absolute; left: 0; top: 0; bottom: 0; width: 62%; border-radius: 2px; background: var(--accent); }
+  .mono { font-family: 'JetBrains Mono', monospace; font-variant-numeric: tabular-nums; }
+
+  .manrope { font-family: 'Manrope', sans-serif; }
+  .jakarta { font-family: 'Plus Jakarta Sans', sans-serif; }
+  .poppins { font-family: 'Poppins', sans-serif; }
+  .inter { font-family: 'Inter', sans-serif; }
+
+  .msr { font-family: 'Material Symbols Rounded'; }
+  .mso { font-family: 'Material Symbols Outlined'; }
+  .msr, .mso { font-weight: normal; font-style: normal; line-height: 1; letter-spacing: normal;
+    text-transform: none; display: inline-block; white-space: nowrap; direction: ltr;
+    -webkit-font-feature-settings: 'liga'; -webkit-font-smoothing: antialiased; }
+</style>
+</head>
+<body>
+  <h1>cheatclient — варианты шрифтов и иконок</h1>
+  <div class="sub">Открой файл в браузере (нужен интернет для подгрузки шрифтов). Каждая панель — один вариант: текст интерфейса + иконки HUD.</div>
+
+  <div class="grid">
+    <div class="panel manrope">
+      <h2>Manrope + Material Symbols Rounded</h2>
+      <div class="note">Геометричный, «дорогой». Цифры — Geist Mono.</div>
+      <div class="hud">
+        <div class="pill"><span class="ico msr">monitor</span><span class="lbl">FPS</span><span class="val mono">144</span></div>
+        <div class="pill"><span class="ico msr">signal_cellular_alt</span><span class="lbl">PING</span><span class="val mono">32ms</span></div>
+        <div class="pill"><span class="ico msr">schedule</span><span class="lbl">TPS</span><span class="val mono">19.9</span></div>
+        <div class="pill"><span class="ico msr">speed</span><span class="lbl">SPEED</span><span class="val mono">5.7</span></div>
+        <div class="pill"><span class="ico msr">explore</span><span class="lbl"></span><span class="val mono">128 64 -342</span></div>
+      </div>
+      <div class="card">
+        <div class="rowc"><span class="name">Range</span><div class="slider"><i></i></div><span class="v mono">3.0</span></div>
+        <div class="rowc"><span class="name">Silent Aim</span><span class="v"><div class="toggle"></div></span></div>
+        <div class="rowc"><span class="name">Trigger Lock</span><span class="v"><div class="toggle"></div></span></div>
+      </div>
+    </div>
+
+    <div class="panel jakarta">
+      <h2>Plus Jakarta Sans + Material Symbols Rounded</h2>
+      <div class="note">Самый «современный интерфейс», близко к CatLean.</div>
+      <div class="hud">
+        <div class="pill"><span class="ico msr">monitor</span><span class="lbl">FPS</span><span class="val mono">144</span></div>
+        <div class="pill"><span class="ico msr">signal_cellular_alt</span><span class="lbl">PING</span><span class="val mono">32ms</span></div>
+        <div class="pill"><span class="ico msr">schedule</span><span class="lbl">TPS</span><span class="val mono">19.9</span></div>
+        <div class="pill"><span class="ico msr">speed</span><span class="lbl">SPEED</span><span class="val mono">5.7</span></div>
+        <div class="pill"><span class="ico msr">explore</span><span class="lbl"></span><span class="val mono">128 64 -342</span></div>
+      </div>
+      <div class="card">
+        <div class="rowc"><span class="name">Range</span><div class="slider"><i></i></div><span class="v mono">3.0</span></div>
+        <div class="rowc"><span class="name">Silent Aim</span><span class="v"><div class="toggle"></div></span></div>
+        <div class="rowc"><span class="name">Trigger Lock</span><span class="v"><div class="toggle"></div></span></div>
+      </div>
+    </div>
+
+    <div class="panel poppins">
+      <h2>Poppins + Material Symbols Outlined</h2>
+      <div class="note">Круглее и дружелюбнее, тонкие контурные иконки.</div>
+      <div class="hud">
+        <div class="pill"><span class="ico mso">monitor</span><span class="lbl">FPS</span><span class="val mono">144</span></div>
+        <div class="pill"><span class="ico mso">signal_cellular_alt</span><span class="lbl">PING</span><span class="val mono">32ms</span></div>
+        <div class="pill"><span class="ico mso">schedule</span><span class="lbl">TPS</span><span class="val mono">19.9</span></div>
+        <div class="pill"><span class="ico mso">speed</span><span class="lbl">SPEED</span><span class="val mono">5.7</span></div>
+        <div class="pill"><span class="ico mso">explore</span><span class="lbl"></span><span class="val mono">128 64 -342</span></div>
+      </div>
+      <div class="card">
+        <div class="rowc"><span class="name">Range</span><div class="slider"><i></i></div><span class="v mono">3.0</span></div>
+        <div class="rowc"><span class="name">Silent Aim</span><span class="v"><div class="toggle"></div></span></div>
+        <div class="rowc"><span class="name">Trigger Lock</span><span class="v"><div class="toggle"></div></span></div>
+      </div>
+    </div>
+
+    <div class="panel inter">
+      <h2>Inter (как сейчас) + текущие маски</h2>
+      <div class="note">Для сравнения: то, что уже в моде.</div>
+      <div class="hud">
+        <div class="pill"><span class="ico">▣</span><span class="lbl">FPS</span><span class="val">144</span></div>
+        <div class="pill"><span class="ico">▮▮</span><span class="lbl">PING</span><span class="val">32ms</span></div>
+        <div class="pill"><span class="ico">○</span><span class="lbl">TPS</span><span class="val">19.9</span></div>
+        <div class="pill"><span class="ico">◠</span><span class="lbl">SPEED</span><span class="val">5.7</span></div>
+        <div class="pill"><span class="ico">◈</span><span class="lbl"></span><span class="val">128 64 -342</span></div>
+      </div>
+      <div class="card">
+        <div class="rowc"><span class="name">Range</span><div class="slider"><i></i></div><span class="v">3.0</span></div>
+        <div class="rowc"><span class="name">Silent Aim</span><span class="v"><div class="toggle"></div></span></div>
+        <div class="rowc"><span class="name">Trigger Lock</span><span class="v"><div class="toggle"></div></span></div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

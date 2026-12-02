@@ -37,7 +37,8 @@ public enum UiFont {
     NAME_BOLD("semibold", 11.5f),
     TITLE("medium", 14.0f),
     TITLE_BOLD("semibold", 14.0f),
-    CLOSE("medium", 16.0f);
+    CLOSE("medium", 16.0f),
+    ICONS("icons", 9.5f);
 
     private static final int CACHE_LIMIT = 192;
     private static final long DESTROY_DELAY_NS = 200_000_000L;
@@ -52,8 +53,9 @@ public enum UiFont {
         }
     };
     private static final ArrayDeque<Pending> PENDING = new ArrayDeque<>();
-    private static final Font MEDIUM = load("inter_medium.ttf");
-    private static final Font SEMIBOLD = load("inter_semibold.ttf");
+    private static final Font MEDIUM = load("poppins_regular.ttf");
+    private static final Font SEMIBOLD = load("poppins_semibold.ttf");
+    private static final Font ICON_FONT = load("material_icons_outlined.otf");
 
     private Font cachedFont;
     private FontMetrics cachedMetrics;
@@ -310,6 +312,9 @@ public enum UiFont {
     }
 
     private Font base() {
+        if ("icons".equals(weight)) {
+            return ICON_FONT;
+        }
         return "semibold".equals(weight) ? SEMIBOLD : MEDIUM;
     }
 

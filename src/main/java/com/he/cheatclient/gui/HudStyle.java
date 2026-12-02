@@ -198,30 +198,35 @@ public final class HudStyle {
     }
 
     public static void drawIcon(DrawContext context, int x, int y, Icon icon, int color) {
-        String[] mask = switch (icon) {
-            case SPEED -> ICON_SPEED;
-            case SIGNAL -> ICON_SIGNAL;
-            case SERVER -> ICON_SERVER;
-            case COMPASS -> ICON_COMPASS;
-            case POTION -> ICON_POTION;
-            case CHEST -> ICON_CHEST;
-            case LIST -> ICON_LIST;
-            case BAG -> ICON_BAG;
-            case SHIELD -> ICON_SHIELD;
-            case BELL -> ICON_BELL;
-            case MEDIA -> ICON_MEDIA;
-            case MONITOR -> ICON_MONITOR;
-            case CLOCK -> ICON_CLOCK;
-            case PLAYER -> ICON_PLAYER;
-            case KEY -> ICON_KEY;
-        };
-        for (int row = 0; row < mask.length; row++) {
-            String line = mask[row];
-            for (int col = 0; col < line.length(); col++) {
-                if (line.charAt(col) == '#') {
-                    context.fill(x + col, y + row, x + col + 1, y + row + 1, color);
-                }
-            }
+        String glyph = glyph(icon);
+        if (glyph.isEmpty()) {
+            return;
         }
+        UiFont.ICONS.draw(context, net.minecraft.client.MinecraftClient.getInstance().textRenderer,
+                glyph, x - 1, y - 1, color);
+    }
+
+    /**
+     * Material Icons Outlined codepoints. Verified by rendering the font and looking
+     * at the glyphs, so these are not guesses.
+     */
+    private static String glyph(Icon icon) {
+        return switch (icon) {
+            case MONITOR -> "\uE30C";
+            case SIGNAL -> "\uE202";
+            case CLOCK -> "\uE8B5";
+            case SPEED -> "\uE9E4";
+            case COMPASS -> "\uE87A";
+            case PLAYER -> "\uE7FD";
+            case KEY -> "\uE312";
+            case SHIELD -> "\uE32A";
+            case BELL -> "\uE7F4";
+            case CHEST -> "\uE1A1";
+            case LIST -> "\uE8EF";
+            case BAG -> "\uE1B1";
+            case MEDIA -> "\uE405";
+            case SERVER -> "\uE1DB";
+            case POTION -> "";
+        };
     }
 }
