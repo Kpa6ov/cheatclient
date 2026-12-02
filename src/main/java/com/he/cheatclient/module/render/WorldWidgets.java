@@ -133,6 +133,10 @@ public final class WorldWidgets {
                 int total = 0;
                 int used = 0;
                 for (var slot : screen.getScreenHandler().slots) {
+                    // Player inventory slots are not part of the container we opened.
+                    if (slot.inventory == mc.player.getInventory()) {
+                        continue;
+                    }
                     total++;
                     if (!slot.getStack().isEmpty()) {
                         used++;

@@ -104,7 +104,10 @@ public final class CombatWidgets {
                     continue;
                 }
                 float progress = manager.getCooldownProgress(stack, 0.0f);
-                String time = String.format(Locale.ROOT, "%.1fs", (1.0f - progress) * 20.0f);
+                net.minecraft.component.type.UseCooldownComponent use =
+                        stack.get(net.minecraft.component.DataComponentTypes.USE_COOLDOWN);
+                float total = use == null ? 1.0f : use.seconds();
+                String time = String.format(Locale.ROOT, "%.1fs", progress * total);
                 row(context, x, rowY, 150, HudStyle.Icon.CHEST, stack.getName().getString(), time,
                         Theme.TEXT, 0xFFE0C05A);
                 rowY += HudStyle.HEIGHT + 2;
