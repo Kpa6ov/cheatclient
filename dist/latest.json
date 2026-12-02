@@ -1,12 +1,13 @@
 {
-    "version":  "1.0.60",
-    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.60.jar",
-    "sha256":  "f10fedfc1453ff2256b87d6f175b7e2d9bab4b3a7d63b5ae48e47fc34aa87ce6",
+    "version":  "1.0.61",
+    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.61.jar",
+    "sha256":  "1d755a25595e71a3bf656c48f3855278485e7b830ca6b4cdd6d670e40bc5a23e",
     "notes":  "",
     "changes":  [
-                    "Мини-плеер: обложка трека, название, исполнитель, прогресс и таймкод",
-                    "Обложка берётся из SMTC и кэшируется в media-cover.png",
-                    "Неймтеги: HP акцентом, без ванильного дубля"
+                    "Ванильный ник полностью скрыт при включённых неймтегах",
+                    "Одна надпись над игроком: TargetHUD не дублирует неймтеги",
+                    "Цвета неймтегов и TargetHUD берутся из темы",
+                    "Отступ между иконкой и текстом уменьшен"
                 ],
-    "built":  "2026-12-03 00:21"
+    "built":  "2026-12-03 00:45"
 }
