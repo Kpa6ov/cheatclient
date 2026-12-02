@@ -1,10 +1,10 @@
 {
-    "version":  "1.0.43",
-    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.43.jar",
-    "sha256":  "52e7384d42680f2c10705638e6bd5296df68181870e6fbbe163b75d1d25c9e2a",
+    "version":  "1.0.44",
+    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.44.jar",
+    "sha256":  "a59f103eb5b476336b4199e9350e058cf0a39671bd625537ddc4b2bf0ebbbe0c",
     "notes":  "",
     "changes":  [
-                    "MediaPlayer: рамка и хитбокс совпадают, блок стоит по центру"
+                    "TargetHUD: цвет по умолчанию как у остальных, прозрачность 92%"
                 ],
-    "built":  "2026-12-02 20:27"
+    "built":  "2026-12-02 20:29"
 }

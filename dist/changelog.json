@@ -1,29 +1,29 @@
 [
     {
-        "version":  "1.0.43",
+        "version":  "1.0.44",
         "changes":  [
-                        "MediaPlayer: рамка и хитбокс совпадают, блок стоит по центру"
+                        "TargetHUD: цвет по умолчанию как у остальных, прозрачность 92%"
                     ]
     },
     {
         "value":  [
                       {
-                          "version":  "1.0.42",
+                          "version":  "1.0.43",
                           "changes":  [
-                                          "Cooldowns, Keybinds и PlayerList сообщают реальную высоту по строкам"
+                                          "MediaPlayer: рамка и хитбокс совпадают, блок стоит по центру"
                                       ]
                       },
                       {
                           "value":  [
                                         {
-                                            "version":  "1.0.41",
+                                            "version":  "1.0.42",
                                             "changes":  [
-                                                            "Staff и Notifications сообщают реальную высоту по числу строк"
+                                                            "Cooldowns, Keybinds и PlayerList сообщают реальную высоту по строкам"
                                                         ]
                                         },
                                         {
                                             "value":  [
-                                                          "@{version=1.0.40; changes=System.Object[]}",
+                                                          "@{version=1.0.41; changes=System.Object[]}",
                                                           "@{value=System.Object[]; Count=2}"
                                                       ],
                                             "Count":  2
