@@ -1,5 +1,6 @@
 package com.he.cheatclient.module.render;
 
+import com.he.cheatclient.gui.HudStyle;
 import com.he.cheatclient.gui.Theme;
 import com.he.cheatclient.gui.UiFont;
 import net.minecraft.client.MinecraftClient;
@@ -11,9 +12,8 @@ import net.minecraft.item.ItemStack;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
-import java.util.Locale;
 
-/** World-side readouts: nearby players, inventory contents and container usage. */
+/** World-side readouts in the shared pill style. */
 public final class WorldWidgets {
     private WorldWidgets() {
     }
@@ -25,41 +25,45 @@ public final class WorldWidgets {
         }
 
         public int widgetWidth() {
-            return 140;
+            return 150;
         }
 
         public int widgetHeight() {
-            return 14;
+            return HudStyle.HEIGHT * 2 + 2;
         }
 
         public void renderWidget(DrawContext context, boolean preview) {
             int x = screenX();
             int y = screenY();
-            var tr = MinecraftClient.getInstance().textRenderer;
             if (preview) {
-                UiFont.SMALL.draw(context, tr, "Player123", x, y, Theme.TEXT);
-                UiFont.SMALL_BOLD.drawRight(context, tr, "8m", x + widgetWidth(), y, Theme.ACCENT);
-                UiFont.SMALL.draw(context, tr, "Friend", x, y + 12, Theme.TEXT);
-                UiFont.SMALL_BOLD.drawRight(context, tr, "21m", x + widgetWidth(), y + 12, Theme.ACCENT);
+                row(context, x, y, "Player123", "8m");
+                row(context, x, y + HudStyle.HEIGHT + 2, "Friend", "21m");
                 return;
             }
             List<PlayerEntity> players = new ArrayList<>(mc.world.getPlayers());
             players.remove(mc.player);
             players.sort(Comparator.comparingDouble(p -> mc.player.distanceTo(p)));
-            int row = 0;
+            int rowY = y;
+            int shown = 0;
             for (PlayerEntity player : players) {
-                if (row > 5) {
+                if (shown > 5) {
                     break;
                 }
                 double distance = mc.player.distanceTo(player);
                 if (distance > 64.0) {
                     continue;
                 }
-                UiFont.SMALL.draw(context, tr, player.getName().getString(), x, y + row * 12, Theme.TEXT);
-                UiFont.SMALL_BOLD.drawRight(context, tr, Math.round(distance) + "m",
-                        x + widgetWidth(), y + row * 12, Theme.ACCENT);
-                row++;
+                row(context, x, rowY, player.getName().getString(), Math.round(distance) + "m");
+                rowY += HudStyle.HEIGHT + 2;
+                shown++;
             }
+        }
+
+        private void row(DrawContext context, int x, int y, String name, String distance) {
+            HudStyle.begin(context, x, y, widgetWidth(), HudStyle.Icon.LIST, Theme.ACCENT);
+            UiFont.SMALL.draw(context, MinecraftClient.getInstance().textRenderer, name,
+                    x + HudStyle.PADDING + HudStyle.ICON + 2, y + 4, Theme.TEXT);
+            HudStyle.end(context, x, y, widgetWidth(), distance, Theme.ACCENT);
         }
     }
 
@@ -70,17 +74,18 @@ public final class WorldWidgets {
         }
 
         public int widgetWidth() {
-            return 162;
+            return 166;
         }
 
         public int widgetHeight() {
-            return 54;
+            return 58;
         }
 
         public void renderWidget(DrawContext context, boolean preview) {
             int x = screenX();
             int y = screenY();
-            Theme.panel(context, x - 2, y - 2, widgetWidth() + 4, widgetHeight() + 4, 4, 0xC00E0F12);
+            Theme.rounded(context, x - 3, y - 3, widgetWidth() + 6, widgetHeight() + 6, 6, 0x990B0C10);
+            Theme.border(context, x - 3, y - 3, widgetWidth() + 6, widgetHeight() + 6, 6, 0x33FFFFFF);
             for (int row = 0; row < 3; row++) {
                 for (int col = 0; col < 9; col++) {
                     int slot = 9 + row * 9 + col;
@@ -104,24 +109,23 @@ public final class WorldWidgets {
         }
     }
 
-    /** Used slots in the container that is currently open. */
-    public static final class ChestCounter extends HudWidget {
-        public ChestCounter() {
-            super("ChestCounterWidget", "Заполненность открытого контейнера", 40, 40);
+    /** How full the open container is. */
+    public static final class Container extends HudWidget {
+        public Container() {
+            super("ContainerWidget", "Сколько слотов занято в открытом сундуке или бочке", 40, 40);
         }
 
         public int widgetWidth() {
-            return 120;
+            return 150;
         }
 
         public int widgetHeight() {
-            return 14;
+            return HudStyle.HEIGHT;
         }
 
         public void renderWidget(DrawContext context, boolean preview) {
             int x = screenX();
             int y = screenY();
-            var tr = MinecraftClient.getInstance().textRenderer;
             String text;
             if (preview) {
                 text = "18 / 27";
@@ -138,12 +142,10 @@ public final class WorldWidgets {
             } else {
                 text = "—";
             }
-            UiFont.SMALL.draw(context, tr, "CHEST", x, y, Theme.TEXT_DIM);
-            UiFont.SMALL_BOLD.drawRight(context, tr, text, x + widgetWidth(), y, Theme.ACCENT);
+            HudStyle.begin(context, x, y, widgetWidth(), HudStyle.Icon.CHEST, Theme.ACCENT);
+            UiFont.SMALL.draw(context, MinecraftClient.getInstance().textRenderer, "СУНДУК",
+                    x + HudStyle.PADDING + HudStyle.ICON + 2, y + 4, Theme.TEXT);
+            HudStyle.end(context, x, y, widgetWidth(), text, Theme.ACCENT);
         }
-    }
-
-    static String format(double value) {
-        return String.format(Locale.ROOT, "%.1f", value);
     }
 }

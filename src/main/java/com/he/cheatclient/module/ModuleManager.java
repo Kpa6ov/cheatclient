@@ -151,7 +151,7 @@ public final class ModuleManager {
         register(new CombatWidgets.Keybinds(), ModuleTag.VISION);
         register(new WorldWidgets.PlayerList(), ModuleTag.VISION);
         register(new WorldWidgets.Inventory(), ModuleTag.VISION);
-        register(new WorldWidgets.ChestCounter(), ModuleTag.VISION);
+        register(new WorldWidgets.Container(), ModuleTag.VISION);
         register(new StaffWidget(), ModuleTag.VISION);
         register(new Notifications(), ModuleTag.VISION);
         register(new MediaPlayer(), ModuleTag.VISION);

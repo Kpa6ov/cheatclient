@@ -1,6 +1,7 @@
 package com.he.cheatclient.module.render;
 
 import com.he.cheatclient.CheatClient;
+import com.he.cheatclient.gui.HudStyle;
 import com.he.cheatclient.gui.Theme;
 import com.he.cheatclient.gui.UiFont;
 import com.he.cheatclient.setting.KeybindSetting;
@@ -14,55 +15,61 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
-/** Combat-side readouts: active potions, item cooldowns and module keybinds. */
+/** Combat-side readouts in the shared pill style: potions, cooldowns, keybinds. */
 public final class CombatWidgets {
     private CombatWidgets() {
     }
 
-    private static void line(DrawContext context, String left, String right, int x, int y,
-                             int width, int leftColor, int rightColor) {
-        var tr = MinecraftClient.getInstance().textRenderer;
-        UiFont.SMALL.draw(context, tr, left, x, y, leftColor);
-        UiFont.SMALL_BOLD.drawRight(context, tr, right, x + width, y, rightColor);
+    private static int row(DrawContext context, int x, int y, int width, HudStyle.Icon icon,
+                           String label, String value, int labelColor, int valueColor) {
+        HudStyle.begin(context, x, y, width, icon, Theme.ACCENT);
+        UiFont.SMALL.draw(context, MinecraftClient.getInstance().textRenderer, label,
+                x + HudStyle.PADDING + HudStyle.ICON + 2, y + 4, labelColor);
+        HudStyle.end(context, x, y, width, value, valueColor);
+        return y + HudStyle.HEIGHT + 2;
     }
 
-    /** Active effects with the seconds left. */
+    /** Active effects with a coloured square and a timer. */
     public static final class Potions extends HudWidget {
         public Potions() {
             super("PotionsWidget", "Активные эффекты и их таймеры", -170, 40);
         }
 
         public int widgetWidth() {
-            return 132;
+            return 150;
         }
 
         public int widgetHeight() {
-            return 14;
+            return HudStyle.HEIGHT * 2 + 2;
         }
 
         public void renderWidget(DrawContext context, boolean preview) {
             int x = screenX();
             int y = screenY();
             if (preview) {
-                line(context, "Speed II", "1:24", x, y, widgetWidth(), Theme.TEXT, Theme.ACCENT);
-                line(context, "Strength", "0:41", x, y + 12, widgetWidth(), Theme.TEXT, Theme.ACCENT);
+                row(context, x, y, 150, HudStyle.Icon.POTION, "Speed II", "1:24", Theme.TEXT, Theme.ACCENT);
+                row(context, x, y + HudStyle.HEIGHT + 2, 150, HudStyle.Icon.POTION, "Strength",
+                        "0:41", Theme.TEXT, Theme.ACCENT);
                 return;
             }
-            int row = 0;
+            int rowY = y;
+            int shown = 0;
             for (StatusEffectInstance effect : mc.player.getStatusEffects()) {
-                if (row > 5) {
+                if (shown > 5) {
                     break;
                 }
                 int seconds = effect.getDuration() / 20;
                 String time = String.format(Locale.ROOT, "%d:%02d", seconds / 60, seconds % 60);
-                int rowY = y + row * 12;
+                HudStyle.begin(context, x, rowY, 150, HudStyle.Icon.POTION, Theme.ACCENT);
                 int color = effect.getEffectType().value().getColor();
-                Theme.rounded(context, x, rowY, 9, 9, 2, 0xFF000000 | color);
-                int secondsText = effect.getDuration() / 20;
-                line(context, effect.getEffectType().value().getName().getString(), time,
-                        x + 12, rowY, widgetWidth() - 12, Theme.TEXT,
+                Theme.rounded(context, x + HudStyle.PADDING, rowY + 4, 8, 8, 2, 0xFF000000 | color);
+                UiFont.SMALL.draw(context, mc.textRenderer,
+                        effect.getEffectType().value().getName().getString(),
+                        x + HudStyle.PADDING + HudStyle.ICON + 6, rowY + 4, Theme.TEXT);
+                HudStyle.end(context, x, rowY, 150, time,
                         effect.isAmbient() ? 0xFF9A9DA6 : Theme.ACCENT);
-                row++;
+                rowY += HudStyle.HEIGHT + 2;
+                shown++;
             }
         }
     }
@@ -74,33 +81,36 @@ public final class CombatWidgets {
         }
 
         public int widgetWidth() {
-            return 132;
+            return 150;
         }
 
         public int widgetHeight() {
-            return 14;
+            return HudStyle.HEIGHT * 2 + 2;
         }
 
         public void renderWidget(DrawContext context, boolean preview) {
             int x = screenX();
             int y = screenY();
             if (preview) {
-                line(context, "Ender Pearl", "3.2s", x, y, widgetWidth(), Theme.TEXT, 0xFFE0C05A);
-                line(context, "Wind Charge", "0.8s", x, y + 12, widgetWidth(), Theme.TEXT, 0xFFE0C05A);
+                row(context, x, y, 150, HudStyle.Icon.CHEST, "Ender Pearl", "3.2s", Theme.TEXT, 0xFFE0C05A);
+                row(context, x, y + HudStyle.HEIGHT + 2, 150, HudStyle.Icon.CHEST, "Wind Charge",
+                        "0.8s", Theme.TEXT, 0xFFE0C05A);
                 return;
             }
             var manager = mc.player.getItemCooldownManager();
-            int row = 0;
-            for (int slot = 0; slot < 9 && row < 6; slot++) {
+            int rowY = y;
+            int shown = 0;
+            for (int slot = 0; slot < 9 && shown < 6; slot++) {
                 ItemStack stack = mc.player.getInventory().getStack(slot);
                 if (stack.isEmpty() || !manager.isCoolingDown(stack)) {
                     continue;
                 }
                 float progress = manager.getCooldownProgress(stack, 0.0f);
-                String name = stack.getName().getString();
                 String time = String.format(Locale.ROOT, "%.1fs", (1.0f - progress) * 20.0f);
-                line(context, name, time, x, y + row * 12, widgetWidth(), Theme.TEXT, 0xFFE0C05A);
-                row++;
+                row(context, x, rowY, 150, HudStyle.Icon.CHEST, stack.getName().getString(), time,
+                        Theme.TEXT, 0xFFE0C05A);
+                rowY += HudStyle.HEIGHT + 2;
+                shown++;
             }
         }
     }
@@ -112,19 +122,20 @@ public final class CombatWidgets {
         }
 
         public int widgetWidth() {
-            return 140;
+            return 150;
         }
 
         public int widgetHeight() {
-            return 14;
+            return HudStyle.HEIGHT * 2 + 2;
         }
 
         public void renderWidget(DrawContext context, boolean preview) {
             int x = screenX();
             int y = screenY();
             if (preview) {
-                line(context, "KillAura", "R", x, y, widgetWidth(), Theme.TEXT, Theme.ACCENT);
-                line(context, "SpearSwap", "V", x, y + 12, widgetWidth(), Theme.TEXT, Theme.ACCENT);
+                row(context, x, y, 150, HudStyle.Icon.LIST, "KillAura", "R", Theme.TEXT, Theme.ACCENT);
+                row(context, x, y + HudStyle.HEIGHT + 2, 150, HudStyle.Icon.LIST, "SpearSwap",
+                        "V", Theme.TEXT, Theme.ACCENT);
                 return;
             }
             if (CheatClient.MODULES == null) {
@@ -141,13 +152,15 @@ public final class CombatWidgets {
                     }
                 }
             }
-            int row = 0;
+            int rowY = y;
+            int shown = 0;
             for (String[] entry : entries) {
-                if (row > 6) {
+                if (shown > 6) {
                     break;
                 }
-                line(context, entry[0], entry[1], x, y + row * 12, widgetWidth(), Theme.TEXT, Theme.ACCENT);
-                row++;
+                row(context, x, rowY, 150, HudStyle.Icon.LIST, entry[0], entry[1], Theme.TEXT, Theme.ACCENT);
+                rowY += HudStyle.HEIGHT + 2;
+                shown++;
             }
         }
 
