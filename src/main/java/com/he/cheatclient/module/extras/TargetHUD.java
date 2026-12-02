@@ -81,7 +81,8 @@ public class TargetHUD extends Module {
         int top = mc.getWindow().getScaledHeight() / 2 + 42 + offsetY.get().intValue();
         int alpha = Math.round(255f * opacity.get().intValue() / 100f);
 
-        Theme.panel(context, left, top, width, height, 4, (alpha << 24) | 0x0E0F12);
+        Theme.rounded(context, left, top, width, height, 6, (alpha << 24) | 0x0B0C10);
+        Theme.border(context, left, top, width, height, 6, 0x33FFFFFF);
         context.fill(left + 1, top + 1, left + 3, top + height - 1, color.get());
 
         int textY = top + 7;

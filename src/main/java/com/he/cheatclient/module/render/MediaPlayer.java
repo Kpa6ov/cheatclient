@@ -107,8 +107,10 @@ public class MediaPlayer extends HudWidget {
         String sub = preview ? "M83" : (artist.isEmpty() ? (status.isEmpty() ? "—" : status) : artist);
         String state = preview ? "PLAY" : (status.equalsIgnoreCase("playing") ? "PLAY" : "PAUSE");
 
-        Theme.panel(context, x, y, w, h, h / 2, 0xE00B0C0F);
-        Theme.border(context, x, y, w, h, h / 2, Theme.alpha(Theme.ACCENT, 90));
+        Theme.rounded(context, x, y, w, h, h / 2, 0x990B0C10);
+        Theme.border(context, x, y, w, h, h / 2, 0x33FFFFFF);
+        com.he.cheatclient.gui.HudStyle.drawIcon(context, x + 8, y + (h - 9) / 2,
+                com.he.cheatclient.gui.HudStyle.Icon.MEDIA, Theme.ACCENT);
         var tr = MinecraftClient.getInstance().textRenderer;
         if (expanded.get()) {
             UiFont.SMALL.draw(context, tr, track, x + 12, y + 6, Theme.TEXT);
