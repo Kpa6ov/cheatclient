@@ -26,6 +26,7 @@ import com.he.cheatclient.module.extras.ChatTimestamp;
 import com.he.cheatclient.module.extras.ClientChat;
 import com.he.cheatclient.module.misc.AutoUpdate;
 import com.he.cheatclient.module.render.HudStats;
+import com.he.cheatclient.module.render.SimpleWidgets;
 import com.he.cheatclient.module.render.NoBlind;
 import com.he.cheatclient.module.render.NoWeather;
 import com.he.cheatclient.module.extras.DeathCoords;
@@ -136,6 +137,10 @@ public final class ModuleManager {
         register(new DeathCoords(), ModuleTag.UTILITY);
         register(new ClientChat(), ModuleTag.UTILITY);
         register(new HudStats(), ModuleTag.VISION);
+        register(new SimpleWidgets.Coord(), ModuleTag.VISION);
+        register(new SimpleWidgets.Fps(), ModuleTag.VISION);
+        register(new SimpleWidgets.Tps(), ModuleTag.VISION);
+        register(new SimpleWidgets.Speed(), ModuleTag.VISION);
         register(new NoBlind(), ModuleTag.VISION);
         register(new NoWeather(), ModuleTag.VISION);
 

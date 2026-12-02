@@ -19,6 +19,7 @@ public final class HudEditor {
     private static int grabY;
     private static int startX;
     private static int startY;
+    private static com.he.cheatclient.module.render.HudWidget draggingWidget;
 
     private HudEditor() {
     }
@@ -70,6 +71,24 @@ public final class HudEditor {
             int top = screenH / 2 + stats.offsetY();
             previewStats(context, m, left, top, w, h, mouseX, mouseY);
         }
+
+        for (var module : CheatClient.MODULES.all()) {
+            if (module instanceof com.he.cheatclient.module.render.HudWidget widget) {
+                widget.renderWidget(context, true);
+                frame(context, m, widget.screenX() - 2, widget.screenY() - 2,
+                        widget.widgetWidth() + 4, widget.widgetHeight() + 4, widget.name, mouseX, mouseY);
+            }
+        }
+    }
+
+    /** Thin outline with a caption, drawn around every draggable element. */
+    private static void frame(DrawContext context, GuiMetrics m, int x, int y, int w, int h,
+                              String label, int mouseX, int mouseY) {
+        boolean hovered = inside(mouseX, mouseY, x, y, w, h);
+        Theme.rounded(context, x, y, w, h, m.radius(3), Theme.alpha(Theme.ACCENT, hovered ? 26 : 12));
+        Theme.border(context, x, y, w, h, m.radius(3), Theme.alpha(Theme.ACCENT, hovered ? 200 : 100));
+        UiFont.SMALL_BOLD.draw(context, MinecraftClient.getInstance().textRenderer, label,
+                x + 3, y - 10, Theme.ACCENT);
     }
 
     /** Sample target panel: name, HP, distance, held item and health bar. */
@@ -159,6 +178,19 @@ public final class HudEditor {
                 return true;
             }
         }
+        for (var module : CheatClient.MODULES.all()) {
+            if (module instanceof com.he.cheatclient.module.render.HudWidget widget
+                    && inside(mouseX, mouseY, widget.screenX() - 2, widget.screenY() - 2,
+                    widget.widgetWidth() + 4, widget.widgetHeight() + 4)) {
+                dragging = 2;
+                draggingWidget = widget;
+                grabX = (int) mouseX;
+                grabY = (int) mouseY;
+                startX = widget.offsetX();
+                startY = widget.offsetY();
+                return true;
+            }
+        }
         return false;
     }
 
@@ -173,6 +205,8 @@ public final class HudEditor {
             if (target != null) {
                 target.setOffset(startX + dx, startY + dy);
             }
+        } else if (dragging == 2 && draggingWidget != null) {
+            draggingWidget.setOffset(startX + dx, startY + dy);
         } else {
             HudStats stats = CheatClient.MODULES.get(HudStats.class);
             if (stats != null) {

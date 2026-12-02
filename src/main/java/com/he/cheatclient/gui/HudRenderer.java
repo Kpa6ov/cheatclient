@@ -61,6 +61,12 @@ public final class HudRenderer {
             targetHud.renderHud(context);
         }
 
+        for (com.he.cheatclient.module.Module module : CheatClient.MODULES.all()) {
+            if (module instanceof com.he.cheatclient.module.render.HudWidget widget && widget.isEnabled()) {
+                widget.renderHud(context);
+            }
+        }
+
         com.he.cheatclient.module.render.HudStats hudStats =
                 CheatClient.MODULES.get(com.he.cheatclient.module.render.HudStats.class);
         if (hudStats != null && hudStats.isEnabled()) {
