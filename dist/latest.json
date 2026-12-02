@@ -1,11 +1,11 @@
 {
-    "version":  "1.0.15",
-    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.15.jar",
-    "sha256":  "84f95e456575d0751a9adf60c7f24591ec009292086be59363e9a70e28e3c8fb",
+    "version":  "1.0.16",
+    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.16.jar",
+    "sha256":  "40e602d9800b697d5f8ed6b9a453556456dbaadb4a1190d942c39a380235dc89",
     "notes":  "",
     "changes":  [
-                    "Кнопка HUD открывает отдельный экран расстановки, список модулей закрывается",
-                    "На экране HUD видны все элементы, включая выключенные"
+                    "В редакторе HUD у каждого блока появился пример содержимого",
+                    "HudStats: броня с прочностью, еда, пёрлы и яблоки в примере"
                 ],
-    "built":  "2026-12-02 15:33"
+    "built":  "2026-12-02 15:46"
 }
