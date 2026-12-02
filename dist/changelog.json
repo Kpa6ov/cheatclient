@@ -1,33 +1,34 @@
 [
     {
-        "version":  "1.0.17",
+        "version":  "1.0.18",
         "changes":  [
-                        "HudWidget: база для виджетов HUD",
-                        "CoordWidget, FpsWidget, TpsWidget, SpeedWidget",
-                        "Все виджеты тянутся в редакторе HUD и показывают пример"
+                        "PotionsWidget: активные эффекты с таймером",
+                        "CooldownsWidget: кулдауны предметов хотбара",
+                        "KeybindsWidget: клавиши включённых модулей"
                     ]
     },
     {
         "value":  [
                       {
-                          "version":  "1.0.16",
+                          "version":  "1.0.17",
                           "changes":  [
-                                          "В редакторе HUD у каждого блока появился пример содержимого",
-                                          "HudStats: броня с прочностью, еда, пёрлы и яблоки в примере"
+                                          "HudWidget: база для виджетов HUD",
+                                          "CoordWidget, FpsWidget, TpsWidget, SpeedWidget",
+                                          "Все виджеты тянутся в редакторе HUD и показывают пример"
                                       ]
                       },
                       {
                           "value":  [
                                         {
-                                            "version":  "1.0.15",
+                                            "version":  "1.0.16",
                                             "changes":  [
-                                                            "Кнопка HUD открывает отдельный экран расстановки, список модулей закрывается",
-                                                            "На экране HUD видны все элементы, включая выключенные"
+                                                            "В редакторе HUD у каждого блока появился пример содержимого",
+                                                            "HudStats: броня с прочностью, еда, пёрлы и яблоки в примере"
                                                         ]
                                         },
                                         {
                                             "value":  [
-                                                          "@{version=1.0.14; changes=System.Object[]}",
+                                                          "@{version=1.0.15; changes=System.Object[]}",
                                                           "@{value=System.Object[]; Count=2}"
                                                       ],
                                             "Count":  2

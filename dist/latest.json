@@ -1,12 +1,12 @@
 {
-    "version":  "1.0.17",
-    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.17.jar",
-    "sha256":  "4cfd98af005998e25b67dd6b9f9c4419ab9628dc747c2b6f4cb0ed4511c5ef8c",
+    "version":  "1.0.18",
+    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.18.jar",
+    "sha256":  "ba2c208ba6171ebef42cae2294e7e2682a6e9bc8e7b8d2d7b1c22849342c2589",
     "notes":  "",
     "changes":  [
-                    "HudWidget: база для виджетов HUD",
-                    "CoordWidget, FpsWidget, TpsWidget, SpeedWidget",
-                    "Все виджеты тянутся в редакторе HUD и показывают пример"
+                    "PotionsWidget: активные эффекты с таймером",
+                    "CooldownsWidget: кулдауны предметов хотбара",
+                    "KeybindsWidget: клавиши включённых модулей"
                 ],
-    "built":  "2026-12-02 15:57"
+    "built":  "2026-12-02 15:59"
 }
