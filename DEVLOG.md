@@ -89,6 +89,14 @@
 - `[01.12]` `orbit-target` — мишени: орбита жителя (`/orbit spawn`), ходячий зомби (`/orbit walker`), бафф (`/orbit buff`), платформа (`/orbit platform`), чистка фантомов каждые 5 секунд.
 - `[01.12]` Консоль сервера управляется через `console-command.txt` (запуск `run-managed.ps1`).
 
+## Автообновление
+
+- `[02.12]` **`AutoUpdate` (Misc).** Читает публичный манифест `dist/latest.json` (версия, ссылка, sha256), сравнивает с текущей, при новой версии пишет в чат. `-update` — проверить, `-update install` — скачать с проверкой sha256 и подменить jar.
+- `[02.12]` **Подмена на выходе.** JVM держит jar открытым, поэтому скачанный файл кладётся в `mods/.cheatclient/`, а на `CLIENT_STOPPING` пишется `swap.cmd`, который ждёт исчезновения процесса и делает `move /Y`. Следующий запуск — уже новая версия.
+- `[02.12]` **Публикация.** `publish.ps1 -Bump 1.0.2` собирает, кладёт jar в `dist/`, считает sha256, пишет `latest.json`, коммитит и пушит. Старые jar из `dist/` удаляются.
+- `[02.12]` **BOM в манифесте.** `Set-Content -Encoding UTF8` в PowerShell 5.1 пишет BOM, и `Gson`/`ConvertFrom-Json` его не принимают. Манифест теперь пишется через `UTF8Encoding(false)`, а `Updater` дополнительно срезает `\uFEFF`. Проверено: 1.0.2 качается, sha256 совпадает, `fabric.mod.json` внутри — 1.0.2.
+- `[02.12]` **Задержка raw.githubusercontent ~4 минуты** — после пуша CDN отдаёт старый `latest.json`. Это не ошибка сборки, просто нужно подождать.
+
 ## Правила сборки
 
 - `[02.12]` **Установка через `install.ps1`.** Скрипт сам находит запущенный клиент (`java`/`javaw` с `ModrinthApp|minecraft|fabric`, стенд `paper.jar` не трогает), закрывает его, копирует jar и проверяет ZIP. Запуск: `powershell -ExecutionPolicy Bypass -File .\install.ps1`. Подменять jar на живом клиенте нельзя — JVM читает классы по старым смещениям и падает с `ZipException: invalid LOC header (bad signature)` в случайном классе.
