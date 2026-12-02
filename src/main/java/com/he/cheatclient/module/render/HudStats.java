@@ -69,6 +69,16 @@ public class HudStats extends Module {
                 x += 4;
             }
         }
+        if (true) {
+            float saturation = mc.player.getHungerManager().getSaturationLevel();
+            if (saturation > 0.01f) {
+                context.drawItem(new ItemStack(Items.COOKED_BEEF), x, top);
+                int gold = 0xFFFFC24A;
+                UiFont.SMALL_BOLD.draw(context, mc.textRenderer,
+                        String.valueOf(Math.round(saturation)), x + 17, top + 9, gold);
+                x += 26;
+            }
+        }
         if (resources.get()) {
             for (String id : watch.get().split(",")) {
                 String trimmed = id.trim();
