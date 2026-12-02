@@ -1,12 +1,11 @@
 {
-    "version":  "1.0.57",
-    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.57.jar",
-    "sha256":  "e0beee268758904d7b80b63a70326cf77176c3d8aa20a2180de7246d371c070c",
+    "version":  "1.0.58",
+    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.58.jar",
+    "sha256":  "0f2a91289a312b23ba435d6621fa9427a1b72583e70bb0529584e3b8843ce058",
     "notes":  "",
     "changes":  [
-                    "Координаты без направления, плашки плотнее к иконкам",
-                    "Подписи списков и стаффа выровнены по базовой линии",
-                    "Медиаплеер: две строки, название и исполнитель"
+                    "NameTags в стиле плашек: имя, здоровье, дистанция; друзья акцентом",
+                    "Медиаплеер: две строки (название/исполнитель), каркас обложки 16x16"
                 ],
-    "built":  "2026-12-02 23:15"
+    "built":  "2026-12-02 23:20"
 }
