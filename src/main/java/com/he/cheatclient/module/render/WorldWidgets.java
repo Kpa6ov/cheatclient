@@ -21,7 +21,7 @@ public final class WorldWidgets {
     /** Players around you, closest first. */
     public static final class PlayerList extends HudWidget {
         public PlayerList() {
-            super("PlayerListWidget", "Игроки рядом с дистанцией", 40, -60);
+            super("PlayerListWidget", "Игроки рядом с дистанцией", 240, -60);
         }
 
         public int widgetWidth() {
@@ -70,7 +70,7 @@ public final class WorldWidgets {
     /** Compact inventory grid: three rows of nine. */
     public static final class Inventory extends HudWidget {
         public Inventory() {
-            super("InventoryWidget", "Содержимое инвентаря сеткой", 40, -20);
+            super("InventoryWidget", "Содержимое инвентаря сеткой", 240, -10);
         }
 
         public int widgetWidth() {
@@ -112,7 +112,7 @@ public final class WorldWidgets {
     /** How full the open container is. */
     public static final class Container extends HudWidget {
         public Container() {
-            super("ContainerWidget", "Сколько слотов занято в открытом сундуке или бочке", 40, 40);
+            super("ContainerWidget", "Сколько слотов занято в открытом сундуке или бочке", 240, 60);
         }
 
         public int widgetWidth() {

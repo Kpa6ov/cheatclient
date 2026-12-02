@@ -18,7 +18,7 @@ public class Notifications extends HudWidget {
     private static final long LIFETIME_MS = 3000L;
 
     public Notifications() {
-        super("Notifications", "Всплывающие уведомления", 40, 110);
+        super("Notifications", "Всплывающие уведомления", 240, 110);
     }
 
     /** Adds a toast; safe to call from any thread. */

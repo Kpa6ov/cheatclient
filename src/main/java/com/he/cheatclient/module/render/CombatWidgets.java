@@ -32,7 +32,7 @@ public final class CombatWidgets {
     /** Active effects with a coloured square and a timer. */
     public static final class Potions extends HudWidget {
         public Potions() {
-            super("PotionsWidget", "Активные эффекты и их таймеры", -170, 40);
+            super("PotionsWidget", "Активные эффекты и их таймеры", -170, 30);
         }
 
         public int widgetWidth() {
@@ -75,7 +75,7 @@ public final class CombatWidgets {
     /** Hotbar items that are still on cooldown. */
     public static final class Cooldowns extends HudWidget {
         public Cooldowns() {
-            super("CooldownsWidget", "Кулдауны предметов в хотбаре", -170, 70);
+            super("CooldownsWidget", "Кулдауны предметов в хотбаре", -170, 110);
         }
 
         public int widgetWidth() {
@@ -119,7 +119,7 @@ public final class CombatWidgets {
     /** Enabled modules that answer to a key. */
     public static final class Keybinds extends HudWidget {
         public Keybinds() {
-            super("KeybindsWidget", "Клавиши включённых модулей", -170, 100);
+            super("KeybindsWidget", "Клавиши включённых модулей", -170, 190);
         }
 
         public int widgetWidth() {

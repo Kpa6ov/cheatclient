@@ -28,7 +28,7 @@ public final class StaffWidget extends HudWidget {
     private final Set<String> announced = new HashSet<>();
 
     public StaffWidget() {
-        super("StaffWidget", "Игроки в ванише и отмеченный стафф", 40, 70);
+        super("StaffWidget", "Игроки в ванише и отмеченный стафф", 40, -120);
     }
 
     public int widgetWidth() {
