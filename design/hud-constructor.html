@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>cheatclient — конструктор HUD</title>
+<style>
+  :root { --accent: #6bd98a; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 24px; background: #0b0c10; color: #e8e8ec;
+    font-family: 'Inter', system-ui, sans-serif;
+    display: grid; grid-template-columns: 380px 1fr; gap: 24px;
+  }
+  h1 { font-size: 16px; margin: 0 0 4px; font-weight: 600; }
+  .sub { font-size: 12px; color: #8a8c94; margin-bottom: 18px; }
+  .panel { background: #15171d; border: 1px solid rgba(255,255,255,.1); border-radius: 12px; padding: 16px; }
+  .row { display: grid; grid-template-columns: 130px 1fr 46px; gap: 10px; align-items: center; margin-bottom: 10px; font-size: 12px; }
+  .row label { color: #8a8c94; }
+  .row output { text-align: right; font-variant-numeric: tabular-nums; color: #e8e8ec; }
+  input[type=range] { width: 100%; accent-color: var(--accent); }
+  .stage {
+    position: relative; border-radius: 12px; overflow: hidden; min-height: 420px;
+    background:
+      linear-gradient(180deg, #2a3550 0%, #3a4460 45%, #4a5260 55%, #37404e 100%);
+    display: flex; align-items: center; justify-content: center;
+  }
+  .hud { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+  .pill {
+    display: flex; align-items: center; background: rgba(11,12,16,.54);
+    border: 1px solid rgba(255,255,255,.13); border-radius: 999px;
+    color: #e8e8ec; white-space: nowrap;
+  }
+  .pill .ico { color: var(--accent); display: inline-flex; }
+  .pill .val { margin-left: auto; }
+  .media {
+    display: grid; grid-template-columns: auto 1fr auto;
+    align-items: center; background: rgba(11,12,16,.54);
+    border: 1px solid rgba(255,255,255,.13); color: #e8e8ec;
+  }
+  .cover { background: linear-gradient(135deg,#7f5af0,#2cb67d); border-radius: 2px; }
+  .mtitle { font-weight: 600; line-height: 1.15; }
+  .martist { color: #9a9ca6; line-height: 1.15; }
+  .bar { background: rgba(255,255,255,.13); position: relative; overflow: hidden; }
+  .bar i { position: absolute; inset: 0 auto 0 0; background: var(--accent); }
+  .time { color: #9a9ca6; font-variant-numeric: tabular-nums; }
+  pre { background: #0e0f14; border: 1px solid rgba(255,255,255,.08); border-radius: 8px;
+    padding: 10px; font-size: 11px; color: #9fe0b5; overflow: auto; margin: 12px 0 0; }
+  button { background: var(--accent); color: #0b0c10; border: 0; border-radius: 8px;
+    padding: 8px 12px; font-weight: 600; font-size: 12px; cursor: pointer; margin-top: 10px; }
+</style>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=Material+Icons+Outlined&display=swap" rel="stylesheet">
+</head>
+<body>
+  <div>
+    <h1>Конструктор плеера и плашек</h1>
+    <div class="sub">Двигай ползунки — превью справа меняется сразу. Потом нажми «Скопировать настройки» и пришли JSON.</div>
+    <div class="panel" id="controls"></div>
+    <pre id="out"></pre>
+    <button onclick="copyOut()">Скопировать настройки</button>
+  </div>
+
+  <div class="stage">
+    <div class="hud" id="hud"></div>
+  </div>
+
+<script>
+const DEFAULTS = {
+  pillHeight: 12, pillPadding: 4, iconSize: 10, iconGap: 2, pillFont: 8.5,
+  pillRadius: 6, coverSize: 32, coverRadius: 6, coverInset: 4,
+  mediaGap: 4, titleSize: 8.5, artistSize: 8.5, barHeight: 2, timeSize: 8.5,
+  mediaWidth: 190, panelRadius: 6
+};
+
+const META = [
+  ['pillHeight', 'Высота плашки', 8, 20, 1],
+  ['pillPadding', 'Отступ в плашке', 0, 12, 1],
+  ['iconSize', 'Размер иконки', 6, 16, 1],
+  ['iconGap', 'Зазор иконка→текст', 0, 10, 1],
+  ['pillFont', 'Шрифт плашки', 6, 14, 0.5],
+  ['pillRadius', 'Радиус плашки', 0, 14, 1],
+  ['coverSize', 'Размер обложки', 16, 48, 1],
+  ['coverInset', 'Отступ обложки', 0, 12, 1],
+  ['mediaGap', 'Зазор в плеере', 0, 12, 1],
+  ['titleSize', 'Шрифт названия', 6, 14, 0.5],
+  ['artistSize', 'Шрифт исполнителя', 6, 14, 0.5],
+  ['barHeight', 'Толщина полоски', 1, 6, 1],
+  ['timeSize', 'Шрифт таймкода', 6, 14, 0.5],
+  ['mediaWidth', 'Ширина плеера', 140, 320, 2],
+  ['panelRadius', 'Радиус плеера', 0, 20, 1],
+];
+
+const state = {...DEFAULTS};
+const controls = document.getElementById('controls');
+for (const [key, label, min, max, step] of META) {
+  const row = document.createElement('div');
+  row.className = 'row';
+  row.innerHTML = `<label>${label}</label>
+    <input type="range" min="${min}" max="${max}" step="${step}" value="${state[key]}" data-key="${key}">
+    <output>${state[key]}</output>`;
+  controls.appendChild(row);
+}
+controls.addEventListener('input', (e) => {
+  const key = e.target.dataset.key;
+  if (!key) return;
+  state[key] = parseFloat(e.target.value);
+  e.target.parentElement.querySelector('output').textContent = state[key];
+  render();
+});
+
+function pill(icon, label, value) {
+  const s = state;
+  return `<div class="pill" style="height:${s.pillHeight}px;padding:0 ${s.pillPadding}px;
+      border-radius:${s.pillHeight / 2}px;gap:${s.iconGap}px;font-size:${s.pillFont}px">
+      <span class="ico material-icons-outlined" style="font-size:${s.iconSize}px">${icon}</span>
+      <span>${label}</span><span class="val">${value}</span></div>`;
+}
+
+function media() {
+  const s = state;
+  const h = Math.max(s.coverSize + s.coverInset * 2, s.titleSize * 2 + s.barHeight + s.timeSize + 10);
+  return `<div class="media" style="height:${h}px;border-radius:${s.panelRadius}px;
+      padding:${s.coverInset}px;gap:${s.mediaGap}px;width:${s.mediaWidth}px">
+      <div class="cover" style="width:${s.coverSize}px;height:${s.coverSize}px;border-radius:2px"></div>
+      <div style="display:flex;flex-direction:column;gap:2px;min-width:0">
+        <div class="mtitle" style="font-size:${s.titleSize}px">Стокгольмский синдром</div>
+        <div class="martist" style="font-size:${s.artistSize}px">Циркониевый Браслет</div>
+        <div class="bar" style="height:${s.barHeight}px"><i style="width:42%"></i></div>
+      </div>
+      <div style="display:flex;flex-direction:column;align-items:flex-end;gap:2px">
+        <span class="material-icons-outlined" style="font-size:${s.titleSize + 3}px;color:var(--accent)">play_arrow</span>
+        <span class="time" style="font-size:${s.timeSize}px">1:23 / 3:45</span>
+      </div>
+    </div>`;
+}
+
+function render() {
+  document.getElementById('hud').innerHTML =
+    media() + pill('explore', 'X:-67 Y:-14 Z:-88', '') + pill('monitor', '', '100 FPS') +
+    pill('schedule', '', '20.0 TPS · 67 ms') + pill('speed', '', '5.7 b/s');
+  document.getElementById('out').textContent = JSON.stringify(state, null, 2);
+}
+
+function copyOut() {
+  navigator.clipboard.writeText(JSON.stringify(state, null, 2));
+  alert('Настройки скопированы');
+}
+
+render();
+</script>
+</body>
+</html>

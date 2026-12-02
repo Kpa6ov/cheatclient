@@ -30,14 +30,14 @@ import java.util.Locale;
 import javax.imageio.ImageIO;
 
 /**
- * Compact media pill. When a track is available it is two HudStyle rows: the bold title
- * above, the dim artist below, a progress bar and a timecode; the album cover written by
- * the helper (or the MEDIA glyph when there is none) sits on the left and the play/pause
- * mark on the right. Without a track it falls back to the old one-row "нет трека" pill.
+ * Media panel in the mockup geometry: a 9.5px bold title above, a dim 8.5px artist below,
+ * a 4px progress bar and an 8.5px timecode; the 33x33 album cover written by the helper
+ * (or the MEDIA glyph when there is none) sits on the left and the play/pause mark on the
+ * right. Without a track it falls back to the one-row "нет трека" pill.
  *
  * <p>The cover is downscaled once through ImageIO to a {@value #COVER_CACHE}px square
  * and drawn at {@value #COVER_DRAW}px, i.e. one texture pixel per physical pixel at GUI
- * scale 2. The pill height depends only on whether that cover exists, never on the
+ * scale 2. The panel height depends only on whether that cover exists, never on the
  * timeline: {@value #HEIGHT_WITH_COVER}px with a cover and {@value #HEIGHT_NO_COVER}px
  * without, so a helper that briefly reports 0/0 cannot make the widget jump.
  *
@@ -47,17 +47,29 @@ import javax.imageio.ImageIO;
  * media.log; the mod only reads the files from onTick, never from the render pass, and
  * restarts the helper if it dies. The state is also read synchronously from onEnable
  * (and forced once more on the first tick), so a world entered while media.txt already
- * holds a track shows it immediately instead of waiting for the first 500 ms poll.
+ * holds a track shows it immediately instead of waiting for the first 250 ms poll.
  * The helper also stops stale copies of itself left by earlier client runs: such an
  * older build keeps rewriting media.txt in the old three-line format and used to make
  * the timecode fall back to "--:--" several times a second.
+ *
+ * <p>The helper keeps one SMTC session manager and one media session for its whole
+ * lifetime, because a fresh {@code RequestAsync} manager request was measured at 2-7 s
+ * per call on the target machine: re-creating it every poll made a track switch look
+ * 4-6 s late even though the mod itself polled fast enough. The helper writes media.txt
+ * every {@link #READ_INTERVAL_MS} and logs its own loop time ("loop 12ms") to media.log
+ * once every five seconds, so a regression shows up as a measured number.
  *
  * <p>Yandex Music reports a frozen SMTC position, so while the reported position does
  * not move the timecode is driven by a local clock: the last reported position plus the
  * wall-clock seconds elapsed since it last changed. A moving SMTC position always wins.
  */
 public class MediaPlayer extends HudWidget {
-    private static final long READ_INTERVAL_MS = 500L;
+    /**
+     * Poll period for media.txt. The helper writes the file on the same 250 ms cadence,
+     * so a track switch costs at most this interval on the mod side; the old 500 ms made
+     * the change visible roughly half a second later than the helper already had it.
+     */
+    private static final long READ_INTERVAL_MS = 250L;
     private static final long RESTART_DELAY_MS = 3000L;
     private static final long LOG_LIMIT_BYTES = 512L * 1024L;
     private static final long COVER_RETRY_MS = 1000L;
@@ -72,41 +84,46 @@ public class MediaPlayer extends HudWidget {
     private static final long FROZEN_POSITION_MS = 3000L;
     /** Two helper samples closer than this carry the same (frozen) SMTC timestamp. */
     private static final double POSITION_EPSILON = 0.05;
-    /** The track pill follows its content, but never narrower or wider than this. */
-    private static final int MIN_WIDTH = 170;
-    private static final int MAX_WIDTH = 240;
-    private static final int GAP = 2;
-    /** Two stacked HEIGHT rows: the bold title above, the dim artist below. */
-    private static final int TRACK_HEIGHT = HudStyle.HEIGHT * 2;
     /**
-     * Pill height with the album cover: two text rows (24) plus the 2px progress bar
-     * and the 8px timecode row, centred in the cover height with 3px padding.
+     * Media panel geometry from the HTML constructor ("mediaWidth", "coverSize",
+     * "coverInset", "mediaGap", "panelRadius", "barHeight" and the text sizes). The panel
+     * is a fixed 218 px wide so the layout does not shift with the track title.
      */
-    private static final int HEIGHT_WITH_COVER = 40;
+    private static final int MEDIA_WIDTH = 218;
+    /** Gap between the cover block, the text column and the mark/time column ("mediaGap"). */
+    private static final int GAP = 5;
+    /** Height of the title row: HUD_TITLE is 9.5 px, so a 12 px row centres its caps. */
+    private static final int TITLE_ROW = 12;
+    /** Height of the artist row: HUD is 8.5 px, so an 11 px row centres its caps. */
+    private static final int ARTIST_ROW = 11;
+    /** Two text rows: the bold title above, the dim artist below. */
+    private static final int TRACK_HEIGHT = TITLE_ROW + ARTIST_ROW;
+    /** Progress bar thickness ("barHeight"). */
+    private static final int PROGRESS_HEIGHT = 4;
+    private static final int TIME_ROW_HEIGHT = 12;
     /**
-     * Pill height without a cover: the two text rows plus the bar. The timecode shares
-     * the artist row there, so the timeline still shows without a jumping pill.
+     * The cover is cached downscaled to twice its drawn size ("coverSize"), so at GUI
+     * scale 2 the drawn 33 px cover is a 1:1 match of the 66 px texture.
      */
-    private static final int HEIGHT_NO_COVER = 28;
-    private static final int PROGRESS_HEIGHT = 2;
-    private static final int TIME_ROW_HEIGHT = 8;
+    private static final int COVER_DRAW = 33;
+    private static final int COVER_CACHE = COVER_DRAW * 2;
+    /** Panel radius from the mockup ("panelRadius"); not a capsule. */
+    private static final int COVER_RADIUS = 7;
     /**
-     * The cover is cached downscaled to this square and drawn at half of it, so at GUI
-     * scale 2 the drawn 32px cover is a 1:1 match of the 64px texture.
+     * Panel height with the album cover: the 33x33 cover drawn on the 3 px padding line,
+     * i.e. exactly 33 + 3 + 3 = 39 px, the same 3 px inset on every side.
      */
-    private static final int COVER_CACHE = 64;
-    private static final int COVER_DRAW = 32;
+    private static final int HEIGHT_WITH_COVER = COVER_DRAW + HudStyle.PADDING * 2;
     /**
-     * With a cover the pill is a rounded rectangle instead of a capsule: at a 6px
-     * radius the 32px cover (inset by {@link HudStyle#PADDING} px) never pokes
-     * through a curved edge, which the full capsule radius always did.
+     * Panel height without a cover: the two text rows plus the bar, with the timecode on
+     * the artist row, so the timeline still shows without a jumping pill.
      */
-    private static final int COVER_RADIUS = 6;
+    private static final int HEIGHT_NO_COVER = TRACK_HEIGHT + PROGRESS_HEIGHT + 2;
     /** How far one Seek Back / Seek Forward key press moves the position. */
     private static final double SEEK_STEP_SECONDS = 10.0;
     /**
-     * Click zones of the pill in the ClickGUI, in GUI pixels: the 32px cover block
-     * (plus its 4px inset) toggles play/pause and the last 20px skip the track.
+     * Click zones of the panel in the ClickGUI, in GUI pixels: the 33 px cover block
+     * (plus its 3 px inset) toggles play/pause and the last 20 px skip the track.
      */
     private static final int COVER_CLICK_WIDTH = HudStyle.PADDING + COVER_DRAW;
     private static final int NEXT_CLICK_WIDTH = 20;
@@ -410,26 +427,37 @@ public class MediaPlayer extends HudWidget {
         }
     }
 
-    /** One 12px row for the "nothing is playing" state, exactly like the old pill. */
+    /** One HudStyle row for the "nothing is playing" state, exactly like the old pill. */
     private void renderEmpty(DrawContext context, TextRenderer tr, int x, int y) {
-        String line = UiFont.HUD.trim(tr, "нет трека", MAX_WIDTH - HudStyle.PADDING * 2);
-        int width = Math.min(MAX_WIDTH, HudStyle.PADDING * 2 + UiFont.HUD.width(tr, line));
+        String line = UiFont.HUD.trim(tr, "нет трека", MEDIA_WIDTH - HudStyle.PADDING * 2);
+        int width = Math.min(MEDIA_WIDTH, HudStyle.PADDING * 2 + UiFont.HUD.width(tr, line));
         lastWidth = width;
         lastHeight = HudStyle.HEIGHT;
-        Theme.rounded(context, x, y, width, HudStyle.HEIGHT, HudStyle.HEIGHT / 2, 0x8A0B0C10);
-        Theme.border(context, x, y, width, HudStyle.HEIGHT, HudStyle.HEIGHT / 2, 0x22FFFFFF);
+        Theme.rounded(context, x, y, width, HudStyle.HEIGHT, HudStyle.RADIUS, 0x8A0B0C10);
+        Theme.border(context, x, y, width, HudStyle.HEIGHT, HudStyle.RADIUS, 0x22FFFFFF);
         UiFont.HUD.drawBaseline(context, tr, line, x + HudStyle.PADDING,
                 UiFont.HUD.baselineInBox(y, HudStyle.HEIGHT), Theme.TEXT);
     }
 
     /**
-     * Bold title above, dim artist below, cover/icon on the left and the play mark on
-     * the right. The height only depends on the cover, never on the timeline: with the
-     * 32px cover the pill is {@link #HEIGHT_WITH_COVER} and the timecode sits on its own
-     * row under the bar; without a cover the pill is {@link #HEIGHT_NO_COVER} and the
-     * timecode is right-aligned on the artist row. Either way the bar and the timecode
-     * are always drawn (as "--:--" over an empty grey bar when there is no timeline), so
-     * a helper that reports 0/0 can no longer make the widget jump.
+     * Text column x inside the media panel. With the cover it is the cover block plus
+     * the mockup "mediaGap"; without a cover the MEDIA glyph is measured by the shared
+     * HudStyle helper, so the icon-to-text gap is the same as on every other pill.
+     */
+    private static int trackTextX(int x, boolean hasCover) {
+        if (hasCover) {
+            return x + HudStyle.PADDING + COVER_DRAW + GAP;
+        }
+        return HudStyle.textX(x + HudStyle.PADDING,
+                HudStyle.iconAdvance(HudStyle.Icon.MEDIA));
+    }
+
+    /**
+     * Bold 9.5 px title above, dim 8.5 px artist below, the 33x33 cover on the left and
+     * the play mark on the right, with the 4 px progress bar and the timecode under the
+     * text column. The panel is a fixed {@link #MEDIA_WIDTH} wide and its height only
+     * depends on whether the cover exists, never on the timeline, so a helper that
+     * reports 0/0 cannot make the widget jump.
      */
     private void renderTrack(DrawContext context, TextRenderer tr, int x, int y,
                              String titleText, String artistText, boolean playing,
@@ -437,62 +465,53 @@ public class MediaPlayer extends HudWidget {
         boolean hasCover = coverReady;
         boolean hasDuration = duration > 0.0;
         int height = hasCover ? HEIGHT_WITH_COVER : HEIGHT_NO_COVER;
-        int left = hasCover ? COVER_DRAW : HudStyle.ICON;
+        int width = MEDIA_WIDTH;
         String mark = playing ? MARK_PLAY : MARK_PAUSE;
         int markWidth = UiFont.FA.width(tr, mark);
-        int textX = x + HudStyle.PADDING + left + GAP;
-        // The text gets what the left block, the mark and the paddings leave of MAX_WIDTH.
-        int textMax = Math.max(0, MAX_WIDTH - (HudStyle.PADDING + left + GAP)
-                - (GAP + markWidth + HudStyle.PADDING));
+        int textX = trackTextX(x, hasCover);
+        // The text gets what the cover/icon, the mark and the paddings leave of MEDIA_WIDTH.
+        int textMax = Math.max(0, width - (textX - x) - (GAP + markWidth + HudStyle.PADDING));
         String timecode = hasDuration
                 ? formatTime(position) + " / " + formatTime(duration)
                 : TIME_PLACEHOLDER;
         int timecodeWidth = UiFont.HUD.width(tr, timecode);
-        String shownTitle = UiFont.HUD_BOLD.trim(tr, titleText, textMax);
+        String shownTitle = UiFont.HUD_TITLE.trim(tr, titleText, textMax);
         String shownArtist;
-        int content;
         if (hasCover) {
             shownArtist = UiFont.HUD.trim(tr, artistText, textMax);
-            content = Math.max(UiFont.HUD_BOLD.width(tr, shownTitle),
-                    UiFont.HUD.width(tr, shownArtist));
         } else {
-            // The 28px pill keeps the timecode on the artist row, left of the mark.
+            // The short panel keeps the timecode on the artist row, left of the mark.
             shownArtist = UiFont.HUD.trim(tr, artistText,
                     Math.max(0, textMax - timecodeWidth - GAP));
-            content = Math.max(UiFont.HUD_BOLD.width(tr, shownTitle),
-                    UiFont.HUD.width(tr, shownArtist) + GAP + timecodeWidth);
         }
-        int width = Math.max(MIN_WIDTH, Math.min(MAX_WIDTH,
-                HudStyle.PADDING * 2 + left + GAP * 2 + content + markWidth));
         lastWidth = width;
         lastHeight = height;
 
-        // A cover makes the pill a rounded 6px rectangle (a capsule radius of 20 would
-        // cut through the square 32px art); without one it stays the old capsule.
-        int radius = hasCover ? COVER_RADIUS : height / 2;
-        Theme.rounded(context, x, y, width, height, radius, 0x8A0B0C10);
-        Theme.border(context, x, y, width, height, radius, 0x22FFFFFF);
+        // Both states are a rounded 7 px rectangle: the capsule radius would cut through
+        // the square 33 px cover.
+        Theme.rounded(context, x, y, width, height, COVER_RADIUS, 0x8A0B0C10);
+        Theme.border(context, x, y, width, height, COVER_RADIUS, 0x22FFFFFF);
         if (hasCover) {
             // The cached texture is COVER_CACHE square and is drawn at COVER_DRAW, i.e.
-            // one texel per physical pixel at GUI scale 2. Inset by PADDING on all four
-            // sides: at the 40px pill height that is exactly (40 - 32) / 2 = 4px.
+            // one texel per physical pixel at GUI scale 2. The 39 px panel leaves exactly
+            // HudStyle.PADDING on every side of the 33 px cover.
             context.drawTexture(RenderPipelines.GUI_TEXTURED, COVER_ID,
                     x + HudStyle.PADDING, y + HudStyle.PADDING, 0.0f, 0.0f,
                     COVER_DRAW, COVER_DRAW, COVER_CACHE, COVER_CACHE,
                     COVER_CACHE, COVER_CACHE, 0xFFFFFFFF);
         } else {
             // HudStyle.drawIcon centres the glyph inside one HEIGHT row; centre that row
-            // in the tall pill instead of keeping the icon on the title line.
-            HudStyle.drawIcon(context, x + HudStyle.PADDING - 2,
+            // in the panel instead of keeping the icon on the title line.
+            HudStyle.drawIcon(context, x + HudStyle.PADDING,
                     y + (height - HudStyle.HEIGHT) / 2, HudStyle.Icon.MEDIA, Theme.ACCENT);
         }
-        // The text block (two rows + bar, plus the timecode row when the cover is drawn)
-        // is centred vertically, so the cover has the same optical centre as the text.
+        // The text block (title, artist, bar, plus the timecode row when the cover is
+        // drawn) is centred vertically, so the cover has the same optical centre as the text.
         int blockHeight = TRACK_HEIGHT + PROGRESS_HEIGHT + (hasCover ? TIME_ROW_HEIGHT : 0);
         int top = y + (height - blockHeight) / 2;
-        UiFont.HUD_BOLD.drawBaseline(context, tr, shownTitle, textX,
-                UiFont.HUD_BOLD.baselineInBox(top, HudStyle.HEIGHT), Theme.TEXT);
-        float artistBaseline = UiFont.HUD.baselineInBox(top + HudStyle.HEIGHT, HudStyle.HEIGHT);
+        UiFont.HUD_TITLE.drawBaseline(context, tr, shownTitle, textX,
+                UiFont.HUD_TITLE.baselineInBox(top, TITLE_ROW), Theme.TEXT);
+        float artistBaseline = UiFont.HUD.baselineInBox(top + TITLE_ROW, ARTIST_ROW);
         UiFont.HUD.drawBaseline(context, tr, shownArtist, textX, artistBaseline, Theme.TEXT_DIM);
         UiFont.FA.drawRightBaseline(context, tr, mark, x + width - HudStyle.PADDING,
                 UiFont.HUD.baselineInBox(y, height),
@@ -512,7 +531,7 @@ public class MediaPlayer extends HudWidget {
     }
 
     /**
-     * Thin 2px bar under the two text rows: accent fill while the length is known, the
+     * 4 px bar under the two text rows: accent fill while the length is known, the
      * bare grey bar otherwise (the "--:--" case must not lose the bar or the row).
      */
     private void drawProgressBar(DrawContext context, int x, int barY, int width,
@@ -580,8 +599,8 @@ public class MediaPlayer extends HudWidget {
                 throw new IOException("Unsupported cover image");
             }
             // Centre-crop to a square first, so a non-square thumbnail is not stretched,
-            // then downscale it to the cached 64x64 with bilinear smoothing instead of
-            // uploading the full 150x150 art every track change.
+            // then downscale it to the cached COVER_CACHE square with bilinear smoothing
+            // instead of uploading the full 150x150 art every track change.
             int side = Math.min(source.getWidth(), source.getHeight());
             int sourceX = (source.getWidth() - side) / 2;
             int sourceY = (source.getHeight() - side) / 2;
@@ -926,16 +945,16 @@ public class MediaPlayer extends HudWidget {
             // Right/middle clicks over the pill are consumed but do nothing.
             return true;
         }
-        // The drawn height is the source of truth: 40 means the track is rendered with
-        // its 32px cover, 28 is the coverless variant and 12 is the "нет трека" pill.
+        // The drawn height is the source of truth: HEIGHT_WITH_COVER means the track is
+        // rendered with its 33px cover, HEIGHT_NO_COVER is the coverless variant and
+        // HudStyle.HEIGHT is the "нет трека" pill.
         boolean hasCover = height == HEIGHT_WITH_COVER;
-        int left = hasCover ? COVER_DRAW : HudStyle.ICON;
         if (hasCover && mouseX < x + COVER_CLICK_WIDTH) {
-            // The cover sits at x + 4 and is 32px wide; the inset also answers.
+            // The cover sits at x + 3 and is 33px wide; the inset also answers.
             command("playpause");
             return true;
         }
-        int textX = x + HudStyle.PADDING + left + GAP;
+        int textX = trackTextX(x, hasCover);
         int trackWidth = Math.max(1, x + width - HudStyle.PADDING - textX);
         int blockHeight = TRACK_HEIGHT + PROGRESS_HEIGHT + (hasCover ? TIME_ROW_HEIGHT : 0);
         int barY = y + (height - blockHeight) / 2 + TRACK_HEIGHT;
@@ -1006,7 +1025,9 @@ public class MediaPlayer extends HudWidget {
             function Await($op, $type, $timeoutMs) {
                 if (-not $timeoutMs) { $timeoutMs = 2000 }
                 $task = $asTask.MakeGenericMethod($type).Invoke($null, @($op))
-                $task.Wait($timeoutMs) | Out-Null
+                # A WinRT call that never completes must not freeze the whole loop: throw
+                # instead, the caller drops the cached session and re-reads the sessions.
+                if (-not $task.Wait($timeoutMs)) { throw 'WinRT call timed out' }
                 $task.Result
             }
             function Get-Sha256([byte[]] $bytes) {
@@ -1041,18 +1062,42 @@ public class MediaPlayer extends HudWidget {
             $coverKey = ''
             $coverDone = $false
             $lastCoverError = ''
+            # Loop timing goes to media.log as one "loop 250ms" line every five seconds:
+            # that is the measured fact the poll interval was tuned with, not a guess. The
+            # line is deliberately not written more often, so the log stays small.
+            $clock = [System.Diagnostics.Stopwatch]::StartNew()
+            $lastLoopLog = [long]0
+            $loopSum = [long]0
+            $loopCount = 0
+            $loopMax = [long]0
+            # The session manager and the media session are created once and kept: a fresh
+            # RequestAsync manager call was measured at 2-7 s per call on this machine,
+            # which by itself made every track switch seconds late. The session list is
+            # re-read only when the cached session is gone (player closed) or every 2 s, so
+            # a restarted player is still noticed without paying that cost on every poll.
+            $manager = $null
+            $session = $null
+            $sessionRefreshAt = [long]0
             while ($true) {
+                $iterStart = $clock.ElapsedMilliseconds
                 try {
-                    $mgr = Await ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]::RequestAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager])
-                    $sessions = $mgr.GetSessions()
-                    $session = $null
-                    $filter = $env:CHEATCLIENT_MEDIA_FILTER
-                    if ($filter) {
-                        foreach ($candidate in $sessions) {
-                            if ($candidate.SourceAppUserModelId -and $candidate.SourceAppUserModelId.ToLower().Contains($filter.ToLower())) { $session = $candidate; break }
-                        }
+                    if ($null -eq $manager) {
+                        $manager = Await ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]::RequestAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]) 20000
                     }
-                    if ($session -eq $null -and $sessions.Count -gt 0) { $session = $sessions[0] }
+                    $nowMs = $clock.ElapsedMilliseconds
+                    if ($null -eq $session -or $nowMs -ge $sessionRefreshAt) {
+                        $sessions = $manager.GetSessions()
+                        $picked = $null
+                        $filter = $env:CHEATCLIENT_MEDIA_FILTER
+                        if ($filter) {
+                            foreach ($candidate in $sessions) {
+                                if ($candidate.SourceAppUserModelId -and $candidate.SourceAppUserModelId.ToLower().Contains($filter.ToLower())) { $picked = $candidate; break }
+                            }
+                        }
+                        if ($picked -eq $null -and $sessions.Count -gt 0) { $picked = $sessions[0] }
+                        $session = $picked
+                        $sessionRefreshAt = $nowMs + 2000
+                    }
                     # The mod writes one command per key press or GUI click to this
                     # session's own command file. It is read right before the session
                     # check, so an existing session always gets the command even when the
@@ -1100,8 +1145,10 @@ public class MediaPlayer extends HudWidget {
                         } catch { }
                         $text = "$($props.Title)`n$($props.Artist)`n$status`n$position`n$duration"
                         Save-State $text
-                        # Fetch the cover only when the track changes; Save-Cover hashes the
-                        # bytes, so identical art never rewrites the file on later polls.
+                        # Title/artist comparison is the cheap "track changed" test; the
+                        # thumbnail is the expensive part and is fetched only when that key
+                        # changes. Save-Cover hashes the bytes, so identical art never
+                        # rewrites the file on later polls.
                         $key = "$($props.Title)|$($props.Artist)|$($session.SourceAppUserModelId)"
                         $keyChanged = $key -ne $coverKey
                         if ($keyChanged) {
@@ -1124,8 +1171,29 @@ public class MediaPlayer extends HudWidget {
                             }
                         }
                     }
-                } catch { }
-                Start-Sleep -Milliseconds 700
+                } catch {
+                    # A closed player makes the cached session unusable; drop it so the
+                    # next iteration re-reads the session list instead of failing forever.
+                    $session = $null
+                }
+                $iterMs = $clock.ElapsedMilliseconds - $iterStart
+                $loopSum += $iterMs
+                $loopCount++
+                if ($iterMs -gt $loopMax) { $loopMax = $iterMs }
+                if ($clock.ElapsedMilliseconds - $lastLoopLog -ge 5000) {
+                    $lastLoopLog = $clock.ElapsedMilliseconds
+                    Write-Output ('loop ' + $iterMs + 'ms (avg ' + [long]($loopSum / $loopCount) + 'ms, max ' + $loopMax + 'ms, n=' + $loopCount + ')')
+                    $loopSum = 0
+                    $loopCount = 0
+                    $loopMax = 0
+                }
+                # Half of the track-switch latency is this pause and the other half is the
+                # mod's own 250 ms poll. A slow WinRT properties call must not stack a whole
+                # sleep on top of itself: the loop keeps its 250 ms cadence by shrinking the
+                # sleep, with a 50 ms floor so a degraded player is still polled repeatedly.
+                $wait = 250 - $iterMs
+                if ($wait -lt 50) { $wait = 50 }
+                Start-Sleep -Milliseconds $wait
             }
             """;
 }

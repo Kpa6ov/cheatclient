@@ -28,10 +28,8 @@ public class HudStats extends com.he.cheatclient.module.Module {
 
     /** Vanilla item sprites are 16x16, so a HudStyle.HEIGHT row cannot hold them. */
     private static final int ICON = 16;
-    /** HudStyle.HEIGHT plus 8 px for the taller 16x16 sprites: 20 px tall pill. */
+    /** HudStyle.HEIGHT plus 8 px for the taller 16x16 sprites. */
     private static final int PANEL_HEIGHT = HudStyle.HEIGHT + 8;
-    /** An icon and its number are one unit; the number sits right next to the sprite. */
-    private static final int TEXT_GAP = 1;
     /** Gap between two content units: armor, saturation, then every watched item. */
     private static final int GAP = 2;
     private static final int SATURATION_COLOR = 0xFFFFC24A;
@@ -158,15 +156,15 @@ public class HudStats extends com.he.cheatclient.module.Module {
             }
             contentWidth += ICON;
             if (!unit.stackOverlay()) {
-                contentWidth += TEXT_GAP + unit.numberWidth();
+                contentWidth += HudStyle.ICON_GAP + unit.numberWidth();
             }
         }
         int width = HudStyle.PADDING * 2 + contentWidth;
         lastWidth = width;
         lastHeight = PANEL_HEIGHT;
 
-        Theme.rounded(context, left, top, width, PANEL_HEIGHT, PANEL_HEIGHT / 2, 0x8A0B0C10);
-        Theme.border(context, left, top, width, PANEL_HEIGHT, PANEL_HEIGHT / 2, 0x22FFFFFF);
+        Theme.rounded(context, left, top, width, PANEL_HEIGHT, HudStyle.RADIUS, 0x8A0B0C10);
+        Theme.border(context, left, top, width, PANEL_HEIGHT, HudStyle.RADIUS, 0x22FFFFFF);
 
         int iconY = top + (PANEL_HEIGHT - ICON) / 2;
         int baseline = UiFont.HUD_BOLD.baselineInBox(top, PANEL_HEIGHT);
@@ -177,9 +175,10 @@ public class HudStats extends com.he.cheatclient.module.Module {
                 context.drawStackOverlay(tr, unit.stack(), x, iconY);
                 x += ICON;
             } else {
+                // Same icon-to-number gap as the icon pills: one HudStyle.ICON_GAP.
                 UiFont.HUD_BOLD.drawBaseline(context, tr, unit.number(),
-                        x + ICON + TEXT_GAP, baseline, unit.numberColor());
-                x += ICON + TEXT_GAP + unit.numberWidth();
+                        HudStyle.textX(x, ICON), baseline, unit.numberColor());
+                x += ICON + HudStyle.ICON_GAP + unit.numberWidth();
             }
             x += GAP;
         }

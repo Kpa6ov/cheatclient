@@ -20,15 +20,14 @@ public final class WorldWidgets {
 
     /** Players around you, closest first. */
     public static final class PlayerList extends HudWidget {
-        /** Gap between the icon and the nick, and between the nick and the distance. */
-        private static final int ICON_GAP = 4;
+        /** Gap between the nick and the distance. The icon gap comes from HudStyle. */
         private static final int VALUE_GAP = 4;
         private static final int ROW_STEP = HudStyle.HEIGHT + 2;
         private static final int PILL_FILL = 0x8A0B0C10;
         private static final int PILL_BORDER = 0x22FFFFFF;
 
         /** Width of the last drawn frame; every row of that frame shares it. */
-        private int lastWidth = HudStyle.PADDING * 2 + HudStyle.ICON + ICON_GAP;
+        private int lastWidth = HudStyle.PADDING * 2 + HudStyle.ICON + HudStyle.ICON_GAP;
         private int rows;
 
         public PlayerList() {
@@ -91,25 +90,25 @@ public final class WorldWidgets {
         }
 
         /**
-         * PADDING + icon + gap + nick + gap + value + PADDING. Only the parts that are
-         * actually drawn are counted, so no fixed 150/168-style box is used.
+         * PADDING + icon glyph + ICON_GAP + nick + VALUE_GAP + value + PADDING. Only the
+         * parts that are actually drawn are counted, so no fixed 150/168-style box is used.
          */
         private static int rowWidth(int nameWidth, int valueWidth) {
-            return HudStyle.PADDING + HudStyle.ICON + ICON_GAP + nameWidth
-                    + VALUE_GAP + valueWidth + HudStyle.PADDING;
+            return HudStyle.PADDING * 2 + HudStyle.iconAdvance(HudStyle.Icon.PLAYER)
+                    + HudStyle.ICON_GAP + nameWidth + VALUE_GAP + valueWidth;
         }
 
         private void row(DrawContext context, int x, int y, int width, String name, String distance) {
-            // HudStyle.begin() shifts its icon three pixels left and returns a text x that
-            // overlaps it, so the pill and the icon are placed from the same constants the
-            // width uses; the nick starts exactly ICON_GAP after the 8 px icon frame.
-            Theme.rounded(context, x, y, width, HudStyle.HEIGHT, HudStyle.HEIGHT / 2, PILL_FILL);
-            Theme.border(context, x, y, width, HudStyle.HEIGHT, HudStyle.HEIGHT / 2, PILL_BORDER);
-            HudStyle.drawIcon(context, x + HudStyle.PADDING, y, HudStyle.Icon.PLAYER, Theme.ACCENT);
+            // The pill and the icon come from the same constants the width uses, and the
+            // nick starts exactly one ICON_GAP after the measured icon advance.
+            Theme.rounded(context, x, y, width, HudStyle.HEIGHT, HudStyle.RADIUS, PILL_FILL);
+            Theme.border(context, x, y, width, HudStyle.HEIGHT, HudStyle.RADIUS, PILL_BORDER);
+            int iconX = x + HudStyle.PADDING;
+            HudStyle.drawIcon(context, iconX, y, HudStyle.Icon.PLAYER, Theme.ACCENT);
             var renderer = MinecraftClient.getInstance().textRenderer;
             int baseline = UiFont.HUD.baselineInBox(y, HudStyle.HEIGHT);
-            UiFont.HUD.drawBaseline(context, renderer, name,
-                    x + HudStyle.PADDING + HudStyle.ICON + ICON_GAP, baseline, Theme.TEXT);
+            UiFont.HUD.drawBaseline(context, renderer, name, HudStyle.textX(context, iconX,
+                    HudStyle.Icon.PLAYER), baseline, Theme.TEXT);
             UiFont.HUD.drawRightBaseline(context, renderer, distance,
                     x + width - HudStyle.PADDING, baseline, Theme.ACCENT);
         }
@@ -201,9 +200,9 @@ public final class WorldWidgets {
             } else {
                 text = "—";
             }
-            HudStyle.begin(context, x, y, widgetWidth(), HudStyle.Icon.CHEST, Theme.ACCENT);
-            UiFont.HUD.draw(context, MinecraftClient.getInstance().textRenderer, "СУНДУК",
-                    x + HudStyle.PADDING + HudStyle.ICON + 2, y + 4, Theme.TEXT);
+            int textX = HudStyle.begin(context, x, y, widgetWidth(), HudStyle.Icon.CHEST, Theme.ACCENT);
+            UiFont.HUD.drawBaseline(context, MinecraftClient.getInstance().textRenderer, "СУНДУК",
+                    textX, UiFont.HUD.baselineInBox(y, HudStyle.HEIGHT), Theme.TEXT);
             HudStyle.end(context, x, y, widgetWidth(), text, Theme.ACCENT);
         }
     }

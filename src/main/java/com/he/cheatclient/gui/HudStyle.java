@@ -3,14 +3,26 @@ package com.he.cheatclient.gui;
 import net.minecraft.client.gui.DrawContext;
 
 /**
- * Shared look for HUD readouts: a rounded translucent pill with a small pixel icon and
- * a value aligned to the right edge. Icons are 9x9 masks so they stay crisp at any GUI
- * scale instead of being scaled textures.
+ * Shared look for HUD readouts: a rounded translucent pill with an icon glyph on the
+ * left and the text right after it. Everything about the pill geometry lives here:
+ * a widget that draws its own pill must use {@link #RADIUS} for the corners, place the
+ * icon at {@code x + PADDING} and take the text x from {@link #textX}, so every pill on
+ * screen has the same icon-to-text gap as the HTML constructor mockup.
  */
 public final class HudStyle {
-    public static final int HEIGHT = 12;
-    public static final int PADDING = 4;
-    public static final int ICON = 8;
+    /** Pill height in GUI pixels (mockup setting "pillHeight"). */
+    public static final int HEIGHT = 17;
+    /** Inner padding on the left and right of the pill (mockup "pillPadding"). */
+    public static final int PADDING = 3;
+    /** Icon font size (mockup "iconSize"); a Material glyph advances exactly this much. */
+    public static final int ICON = 13;
+    /**
+     * Corner radius in GUI pixels (mockup "pillRadius"). Deliberately NOT {@code HEIGHT / 2}:
+     * the mockup pill is a rounded rectangle, not a capsule.
+     */
+    public static final int RADIUS = 4;
+    /** Gap between the icon glyph advance and the text (mockup "iconGap"). */
+    public static final int ICON_GAP = 2;
 
     private static final String[] ICON_SPEED = {
             "........",
@@ -184,22 +196,48 @@ public final class HudStyle {
     private HudStyle() {
     }
 
-    /** Draws the pill background plus a left icon frame and returns the text start x. */
-    public static int begin(DrawContext context, int x, int y, int width, Icon icon, int accent) {
-        Theme.rounded(context, x, y, width, HEIGHT, HEIGHT / 2, 0x8A0B0C10);
-        Theme.border(context, x, y, width, HEIGHT, HEIGHT / 2, 0x22FFFFFF);
-        int iconX = x + PADDING - 3;
-        drawIcon(context, iconX, y, icon, accent);
-        // Text starts where the glyph actually ends, not after a fixed slot: the icon
-        // fonts have different advances, and a fixed slot left a visible hole.
+    /**
+     * Actual advance of the icon glyph, measured with the font it is drawn from. Material
+     * Icons glyphs all advance exactly one em (= {@link #ICON} at the current GUI scale),
+     * and the potion flask comes from Font Awesome, so it has to be measured instead of
+     * assumed. The pill width uses the same value, which is what keeps the glyph inside
+     * the rounded frame.
+     */
+    public static int iconAdvance(Icon icon) {
         String glyph = glyph(icon);
         if (glyph.isEmpty()) {
-            return iconX + ICON;
+            return ICON;
         }
-        UiFont iconFont = icon == Icon.POTION ? UiFont.FA : UiFont.ICONS;
-        int advance = Math.round(iconFont.width(
-                net.minecraft.client.MinecraftClient.getInstance().textRenderer, glyph));
-        return iconX + Math.max(ICON, advance) + 2;
+        return fontFor(icon).width(net.minecraft.client.MinecraftClient.getInstance().textRenderer,
+                glyph);
+    }
+
+    /** Text x right after an icon glyph: advance + {@link #ICON_GAP}. */
+    public static int textX(int iconX, int advance) {
+        return iconX + advance + ICON_GAP;
+    }
+
+    /** The one and only icon-to-text layout used by every HUD row. */
+    public static int textX(DrawContext context, int iconX, Icon icon) {
+        return textX(iconX, iconAdvance(icon));
+    }
+
+    /** Width of a single-line pill: padding, icon glyph, gap, text, padding. */
+    public static int pillWidth(Icon icon, int textWidth) {
+        return PADDING * 2 + iconAdvance(icon) + ICON_GAP + textWidth;
+    }
+
+    /** Draws the pill background plus a left icon frame and returns the text start x. */
+    public static int begin(DrawContext context, int x, int y, int width, Icon icon, int accent) {
+        Theme.rounded(context, x, y, width, HEIGHT, RADIUS, 0x8A0B0C10);
+        Theme.border(context, x, y, width, HEIGHT, RADIUS, 0x22FFFFFF);
+        // The icon sits exactly on the padding line: no negative offset, or the wider
+        // glyphs would poke out of the rounded frame.
+        int iconX = x + PADDING;
+        drawIcon(context, iconX, y, icon, accent);
+        // Text starts where the glyph actually ends: the icon fonts have different
+        // advances, and a fixed slot left a visible hole.
+        return textX(context, iconX, icon);
     }
 
     public static void end(DrawContext context, int x, int y, int width, String value, int color) {
@@ -214,12 +252,18 @@ public final class HudStyle {
         }
         // The flask only exists as a filled glyph, so it comes from Font Awesome while
         // everything else is Material Icons Outlined.
-        UiFont font = icon == Icon.POTION ? UiFont.FA : UiFont.ICONS;
-        // Material Icons has no latin "H", so capHeight() is zero and baselineInBox
-        // would put the glyph above the pill. Centre by the ink box instead.
-        int baseline = y + Math.round(HEIGHT / 2f + (icon == Icon.POTION ? 3.2f : 4.7f));
+        UiFont font = fontFor(icon);
+        // Centre the icon's em box in the pill, exactly like the flexbox mockup does:
+        // the icon fonts have ascent ≈ 1 em and no descent, so half of (ascent - descent)
+        // below the pill centre lands the baseline. Material Icons has no latin "H", so
+        // capHeight() is zero and cannot be used here.
+        int baseline = y + Math.round(HEIGHT / 2f + (font.ascent() - font.descent()) / 2f);
         font.drawBaseline(context, net.minecraft.client.MinecraftClient.getInstance().textRenderer,
-                glyph, x - 1, baseline, color);
+                glyph, x, baseline, color);
+    }
+
+    private static UiFont fontFor(Icon icon) {
+        return icon == Icon.POTION ? UiFont.FA : UiFont.ICONS;
     }
 
     /**

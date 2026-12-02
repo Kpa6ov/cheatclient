@@ -28,11 +28,12 @@ public final class CombatWidgets {
     private static int row(DrawContext context, int x, int y, int width, HudStyle.Icon icon,
                            String label, String value, int labelColor, int valueColor) {
         // Label and value share the row baseline; draw() would treat the baseline as the
-        // ink top and push the label below the value.
+        // ink top and push the label below the value. The text x comes from HudStyle so
+        // the icon-to-text gap is the same on every row.
         int baseline = UiFont.HUD.baselineInBox(y, HudStyle.HEIGHT);
-        HudStyle.begin(context, x, y, width, icon, Theme.ACCENT);
+        int textX = HudStyle.begin(context, x, y, width, icon, Theme.ACCENT);
         UiFont.HUD.drawBaseline(context, MinecraftClient.getInstance().textRenderer, label,
-                x + HudStyle.PADDING + HudStyle.ICON + 2, baseline, labelColor);
+                textX, baseline, labelColor);
         HudStyle.end(context, x, y, width, value, valueColor);
         return y + HudStyle.HEIGHT + 2;
     }
@@ -40,8 +41,8 @@ public final class CombatWidgets {
     /** Active effects with the vanilla effect icon and a timer. */
     public static final class Potions extends HudWidget {
         private static final int ROW_WIDTH = 150;
+        /** The vanilla effect sprite is drawn at 9x9, the gap comes from HudStyle. */
         private static final int ICON_WIDTH = 9;
-        private static final int ICON_GAP = 3;
 
         public Potions() {
             super("PotionsWidget", "Активные эффекты и их таймеры", -170, 30);
@@ -78,12 +79,12 @@ public final class CombatWidgets {
             setRows(shown);
         }
 
-        /** Pill, then the vanilla effect sprite (9x9), 3 px, then the name and the timer. */
+        /** Pill, then the vanilla effect sprite (9x9), then the name and the timer. */
         private static void effectRow(DrawContext context, int x, int y, RegistryEntry<StatusEffect> type,
                                       String label, String value, int labelColor, int valueColor) {
-            Theme.rounded(context, x, y, ROW_WIDTH, HudStyle.HEIGHT, HudStyle.HEIGHT / 2, 0x8A0B0C10);
-            Theme.border(context, x, y, ROW_WIDTH, HudStyle.HEIGHT, HudStyle.HEIGHT / 2, 0x22FFFFFF);
-            int iconX = x + HudStyle.PADDING - 2;
+            Theme.rounded(context, x, y, ROW_WIDTH, HudStyle.HEIGHT, HudStyle.RADIUS, 0x8A0B0C10);
+            Theme.border(context, x, y, ROW_WIDTH, HudStyle.HEIGHT, HudStyle.RADIUS, 0x22FFFFFF);
+            int iconX = x + HudStyle.PADDING;
             int iconY = y + Math.round((HudStyle.HEIGHT - ICON_WIDTH) / 2f);
             if (!drawEffectIcon(context, type, iconX, iconY)) {
                 // Fallback to the previous coloured square when the sprite is unavailable.
@@ -91,9 +92,12 @@ public final class CombatWidgets {
                 Theme.rounded(context, iconX, squareY, 8, 8, 2, 0xFF000000 | type.value().getColor());
             }
             // Name and timer are drawn from the same baseline, so the row never drifts.
+            // The text starts one HudStyle.ICON_GAP after the sprite, measured by the
+            // same helper every other pill uses.
             int baseline = UiFont.HUD.baselineInBox(y, HudStyle.HEIGHT);
+            int textX = HudStyle.textX(iconX, ICON_WIDTH);
             UiFont.HUD.drawBaseline(context, MinecraftClient.getInstance().textRenderer, label,
-                    iconX + ICON_WIDTH + ICON_GAP, baseline, labelColor);
+                    textX, baseline, labelColor);
             UiFont.HUD.drawRightBaseline(context, MinecraftClient.getInstance().textRenderer, value,
                     x + ROW_WIDTH - HudStyle.PADDING, baseline, valueColor);
         }

@@ -12,8 +12,6 @@ import java.util.Locale;
 public final class SimpleWidgets {
     /** Middle dot between readouts; the escape keeps the source independent of the compiler charset. */
     private static final String SEPARATOR = " \u00B7 ";
-    /** Gap between the icon frame and the text, in GUI pixels. */
-    private static final int ICON_GAP = 8;
 
     private static final String[] DIRECTIONS = {"S", "SW", "W", "NW", "N", "NE", "E", "SE"};
 
@@ -25,17 +23,12 @@ public final class SimpleWidgets {
         return UiFont.HUD.width(MinecraftClient.getInstance().textRenderer, text);
     }
 
-    /** Pill width measured from the actual label: padding, icon and the text itself. */
-    private static int pillWidth(String text) {
-        return HudStyle.PADDING * 2 + HudStyle.ICON + ICON_GAP + textWidth(text);
-    }
-
-    /** Draws a right-aligned value on the shared HUD baseline. */
-    private static void drawValueRight(DrawContext context, int x, int y, int width,
-                                       String value, int color) {
-        UiFont.HUD.drawBaseline(context, MinecraftClient.getInstance().textRenderer, value,
-                x + width - HudStyle.PADDING - textWidth(value),
-                UiFont.HUD.baselineInBox(y, HudStyle.HEIGHT), color);
+    /**
+     * Pill width measured from the actual label by the shared HudStyle layout, so the
+     * text lands exactly one {@link HudStyle#ICON_GAP} after the icon glyph.
+     */
+    private static int pillWidth(HudStyle.Icon icon, String text) {
+        return HudStyle.pillWidth(icon, textWidth(text));
     }
 
     /** "X:-67 Y:-14 Z:-88": one labelled string for all three axes, so the width matches. */
@@ -76,7 +69,7 @@ public final class SimpleWidgets {
             String pos = preview
                     ? position(-67, -14, -88)
                     : position(mc.player.getX(), mc.player.getY(), mc.player.getZ());
-            width = pillWidth(pos);
+            width = pillWidth(HudStyle.Icon.COMPASS, pos);
             int textX = HudStyle.begin(context, x, y, width, HudStyle.Icon.COMPASS, Theme.ACCENT);
             UiFont.HUD.drawBaseline(context, mc.textRenderer, pos, textX,
                     UiFont.HUD.baselineInBox(y, HudStyle.HEIGHT), Theme.TEXT);
@@ -111,9 +104,9 @@ public final class SimpleWidgets {
             int x = screenX();
             int y = screenY();
             String text = (preview ? 100 : MinecraftClient.getInstance().getCurrentFps()) + " FPS";
-            width = pillWidth(text);
+            width = pillWidth(HudStyle.Icon.MONITOR, text);
             HudStyle.begin(context, x, y, width, HudStyle.Icon.MONITOR, Theme.ACCENT);
-            drawValueRight(context, x, y, width, text, Theme.TEXT);
+            HudStyle.end(context, x, y, width, text, Theme.TEXT);
         }
     }
 
@@ -148,9 +141,9 @@ public final class SimpleWidgets {
             double value = preview ? 20.0 : tps;
             int latency = preview ? 67 : ping();
             String text = String.format(Locale.ROOT, "%.1f TPS", value) + SEPARATOR + latency + " ms";
-            width = pillWidth(text);
+            width = pillWidth(HudStyle.Icon.CLOCK, text);
             HudStyle.begin(context, x, y, width, HudStyle.Icon.CLOCK, Theme.ACCENT);
-            drawValueRight(context, x, y, width, text, Theme.ACCENT);
+            HudStyle.end(context, x, y, width, text, Theme.ACCENT);
         }
 
         private void update() {
@@ -244,9 +237,9 @@ public final class SimpleWidgets {
             int x = screenX();
             int y = screenY();
             String label = (preview ? "5.7" : text) + " b/s";
-            width = pillWidth(label);
+            width = pillWidth(HudStyle.Icon.SPEED, label);
             HudStyle.begin(context, x, y, width, HudStyle.Icon.SPEED, Theme.ACCENT);
-            drawValueRight(context, x, y, width, label, Theme.ACCENT);
+            HudStyle.end(context, x, y, width, label, Theme.ACCENT);
         }
     }
 }

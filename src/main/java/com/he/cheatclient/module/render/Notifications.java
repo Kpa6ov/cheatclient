@@ -23,7 +23,8 @@ public class Notifications extends HudWidget {
     /** Gap between two stacked pills. */
     private static final int ROW_GAP = 2;
 
-    private int lastWidth = HudStyle.PADDING * 2 + HudStyle.ICON + 2 + 40;
+    /** Provisional width before the first frame; a Material glyph advances one ICON. */
+    private int lastWidth = HudStyle.PADDING * 2 + HudStyle.ICON + HudStyle.ICON_GAP + 40;
 
     public Notifications() {
         super("Notifications", "Всплывающие уведомления", 240, -150);
@@ -90,15 +91,14 @@ public class Notifications extends HudWidget {
     private int pill(DrawContext context, int x, int y, String text, int alpha) {
         TextRenderer tr = MinecraftClient.getInstance().textRenderer;
         String shown = UiFont.HUD.trim(tr, text, MAX_TEXT_WIDTH);
-        int textX = x + HudStyle.PADDING + HudStyle.ICON + 2;
-        int width = HudStyle.PADDING + HudStyle.ICON + 2 + UiFont.HUD.width(tr, shown)
-                + HudStyle.PADDING;
-        Theme.rounded(context, x, y, width, HudStyle.HEIGHT, HudStyle.HEIGHT / 2,
+        int iconX = x + HudStyle.PADDING;
+        int textX = HudStyle.textX(context, iconX, HudStyle.Icon.BELL);
+        int width = HudStyle.pillWidth(HudStyle.Icon.BELL, UiFont.HUD.width(tr, shown));
+        Theme.rounded(context, x, y, width, HudStyle.HEIGHT, HudStyle.RADIUS,
                 fade(0x8A0B0C10, alpha));
-        Theme.border(context, x, y, width, HudStyle.HEIGHT, HudStyle.HEIGHT / 2,
+        Theme.border(context, x, y, width, HudStyle.HEIGHT, HudStyle.RADIUS,
                 fade(0x22FFFFFF, alpha));
-        HudStyle.drawIcon(context, x + HudStyle.PADDING - 2, y, HudStyle.Icon.BELL,
-                fade(Theme.ACCENT, alpha));
+        HudStyle.drawIcon(context, iconX, y, HudStyle.Icon.BELL, fade(Theme.ACCENT, alpha));
         // Same baseline as every other single-line HudStyle pill; never a hand-tuned y.
         UiFont.HUD.drawBaseline(context, tr, shown, textX,
                 UiFont.HUD.baselineInBox(y, HudStyle.HEIGHT), fade(Theme.TEXT, alpha));

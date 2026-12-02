@@ -40,7 +40,10 @@ public enum UiFont {
     CLOSE("medium", 16.0f),
     HUD("medium", 8.5f),
     HUD_BOLD("semibold", 8.5f),
-    ICONS("icons", 9.5f),
+    /** Media player track title (mockup "titleSize"). */
+    HUD_TITLE("semibold", 9.5f),
+    /** HUD icon glyphs at the mockup "iconSize"; one em advance per glyph. */
+    ICONS("icons", 13.0f),
     FA("fa", 8.5f);
 
     private static final int CACHE_LIMIT = 192;

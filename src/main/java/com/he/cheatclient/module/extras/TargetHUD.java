@@ -34,7 +34,7 @@ import java.util.Locale;
 public class TargetHUD extends Module {
     /** Gap between two pieces of content inside the pill. */
     private static final int GAP = 4;
-    /** Held item sprite is 16x16; it is scaled to the 8 px icon slot to fit the row. */
+    /** Held item sprite is 16x16; it is scaled to the {@link HudStyle#ICON} px icon slot. */
     private static final int ITEM_SIZE = HudStyle.ICON;
     private static final float ITEM_SCALE = ITEM_SIZE / 16.0f;
     /** Long nicknames are ellipsized so the pill stays compact. */
@@ -148,7 +148,7 @@ public class TargetHUD extends Module {
         int healthWidth = showHealth ? UiFont.HUD.width(textRenderer, healthText) : 0;
         int distanceWidth = showDistance ? UiFont.HUD.width(textRenderer, distanceText) : 0;
 
-        int width = HudStyle.PADDING * 2 + HudStyle.ICON + 2 + nameWidth;
+        int width = HudStyle.pillWidth(HudStyle.Icon.PLAYER, nameWidth);
         if (showHealth) {
             width += GAP + healthWidth;
         }
@@ -167,14 +167,14 @@ public class TargetHUD extends Module {
         lastHeight = HudStyle.HEIGHT;
 
         int alpha = Math.round(255.0f * opacity.get().intValue() / 100.0f);
-        Theme.rounded(context, left, top, width, HudStyle.HEIGHT, HudStyle.HEIGHT / 2,
+        Theme.rounded(context, left, top, width, HudStyle.HEIGHT, HudStyle.RADIUS,
                 (alpha << 24) | 0x0B0C10);
-        Theme.border(context, left, top, width, HudStyle.HEIGHT, HudStyle.HEIGHT / 2, 0x22FFFFFF);
+        Theme.border(context, left, top, width, HudStyle.HEIGHT, HudStyle.RADIUS, 0x22FFFFFF);
 
-        HudStyle.drawIcon(context, left + HudStyle.PADDING - 2, top, HudStyle.Icon.PLAYER,
-                Theme.ACCENT);
+        int iconX = left + HudStyle.PADDING;
+        HudStyle.drawIcon(context, iconX, top, HudStyle.Icon.PLAYER, Theme.ACCENT);
         int baseline = UiFont.HUD.baselineInBox(top, HudStyle.HEIGHT);
-        int x = left + HudStyle.PADDING + HudStyle.ICON + 2;
+        int x = HudStyle.textX(context, iconX, HudStyle.Icon.PLAYER);
         UiFont.HUD.drawBaseline(context, textRenderer, name, x, baseline, Theme.TEXT);
         x += nameWidth;
         if (showHealth) {

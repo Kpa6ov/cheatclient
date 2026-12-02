@@ -98,7 +98,7 @@ public class Nametags extends Module {
         int nameWidth = UiFont.HUD.width(textRenderer, name);
         int healthWidth = showHealth ? UiFont.HUD.width(textRenderer, healthText) : 0;
         int distanceWidth = showDistance ? UiFont.HUD.width(textRenderer, distanceText) : 0;
-        int width = HudStyle.PADDING * 2 + HudStyle.ICON + 2 + nameWidth;
+        int width = HudStyle.pillWidth(HudStyle.Icon.PLAYER, nameWidth);
         if (showHealth) {
             width += GAP + healthWidth;
         }
@@ -112,15 +112,15 @@ public class Nametags extends Module {
         int top = anchorY - HudStyle.HEIGHT;
 
         // Same chrome as HudStyle.begin: translucent dark pill with a faint outline.
-        Theme.rounded(context, left, top, width, HudStyle.HEIGHT, HudStyle.HEIGHT / 2, 0x8A0B0C10);
-        Theme.border(context, left, top, width, HudStyle.HEIGHT, HudStyle.HEIGHT / 2, 0x22FFFFFF);
+        Theme.rounded(context, left, top, width, HudStyle.HEIGHT, HudStyle.RADIUS, 0x8A0B0C10);
+        Theme.border(context, left, top, width, HudStyle.HEIGHT, HudStyle.RADIUS, 0x22FFFFFF);
 
-        // Same left icon frame as every other HUD pill: the player glyph sits in the
-        // PADDING slot, the text starts after PADDING + ICON.
-        HudStyle.drawIcon(context, left + HudStyle.PADDING - 2, top, HudStyle.Icon.PLAYER,
-                Theme.ACCENT);
+        // Same left icon frame as every other HUD pill: the glyph sits on the PADDING
+        // line and the text starts one HudStyle.ICON_GAP after its measured advance.
+        int iconX = left + HudStyle.PADDING;
+        HudStyle.drawIcon(context, iconX, top, HudStyle.Icon.PLAYER, Theme.ACCENT);
         int baseline = UiFont.HUD.baselineInBox(top, HudStyle.HEIGHT);
-        int x = left + HudStyle.PADDING + HudStyle.ICON + 2;
+        int x = HudStyle.textX(context, iconX, HudStyle.Icon.PLAYER);
         UiFont.HUD.drawBaseline(context, textRenderer, name, x, baseline, nameColor(name));
         x += nameWidth;
         if (showHealth) {
