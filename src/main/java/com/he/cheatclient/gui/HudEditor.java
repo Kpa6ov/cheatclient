@@ -20,6 +20,8 @@ public final class HudEditor {
     private static int startX;
     private static int startY;
     private static com.he.cheatclient.module.render.HudWidget draggingWidget;
+    private static int guideX = -1;
+    private static int guideY = -1;
 
     private HudEditor() {
     }
@@ -200,6 +202,9 @@ public final class HudEditor {
         }
         int dx = (int) mouseX - grabX;
         int dy = (int) mouseY - grabY;
+        int[] snapped = snap(startX + dx, startY + dy, currentWidth(), currentHeight());
+        dx = snapped[0] - startX;
+        dy = snapped[1] - startY;
         if (dragging == 0) {
             TargetHUD target = CheatClient.MODULES.get(TargetHUD.class);
             if (target != null) {
@@ -216,10 +221,85 @@ public final class HudEditor {
         return true;
     }
 
+    /** Snaps the widget to the screen centre or its edges within six pixels. */
+    private static int[] snap(int offsetX, int offsetY, int w, int h) {
+        MinecraftClient client = MinecraftClient.getInstance();
+        int screenW = client.getWindow().getScaledWidth();
+        int screenH = client.getWindow().getScaledHeight();
+        int threshold = 6;
+        int centerX = screenW / 2 + offsetX;
+        int centerY = screenH / 2 + offsetY;
+        guideX = -1;
+        guideY = -1;
+        int left = centerX - w / 2;
+        int right = centerX + w / 2;
+        if (Math.abs(centerX - screenW / 2) <= threshold) {
+            offsetX = 0;
+            guideX = screenW / 2;
+        } else if (Math.abs(left - threshold) <= 0) {
+            offsetX = -screenW / 2 + w / 2;
+        } else if (Math.abs(right - (screenW - threshold)) <= 0) {
+            offsetX = screenW / 2 - w / 2;
+        } else if (Math.abs(left) <= threshold) {
+            offsetX = -screenW / 2 + w / 2;
+            guideX = left;
+        } else if (Math.abs(screenW - right) <= threshold) {
+            offsetX = screenW / 2 - w / 2;
+            guideX = right;
+        }
+        int top = centerY - h / 2;
+        int bottom = centerY + h / 2;
+        if (Math.abs(centerY - screenH / 2) <= threshold) {
+            offsetY = 0;
+            guideY = screenH / 2;
+        } else if (Math.abs(top) <= threshold) {
+            offsetY = -screenH / 2 + h / 2;
+            guideY = 0;
+        } else if (Math.abs(screenH - bottom) <= threshold) {
+            offsetY = screenH / 2 - h / 2;
+            guideY = screenH;
+        }
+        return new int[]{offsetX, offsetY};
+    }
+
+    private static int currentWidth() {
+        if (dragging == 0) {
+            return 146;
+        }
+        if (dragging == 2 && draggingWidget != null) {
+            return draggingWidget.widgetWidth();
+        }
+        return 150;
+    }
+
+    private static int currentHeight() {
+        if (dragging == 0) {
+            return 46;
+        }
+        if (dragging == 2 && draggingWidget != null) {
+            return draggingWidget.widgetHeight();
+        }
+        return 30;
+    }
+
+    /** Alignment guides while dragging. */
+    public static void renderGuides(DrawContext context) {
+        if (guideX >= 0) {
+            context.fill(guideX, 0, guideX + 1, MinecraftClient.getInstance().getWindow().getScaledHeight(),
+                    Theme.alpha(Theme.ACCENT, 180));
+        }
+        if (guideY >= 0) {
+            context.fill(0, guideY, MinecraftClient.getInstance().getWindow().getScaledWidth(), guideY + 1,
+                    Theme.alpha(Theme.ACCENT, 180));
+        }
+    }
+
     public static void release() {
         if (dragging >= 0 && CheatClient.CONFIG != null) {
             CheatClient.CONFIG.save();
         }
         dragging = -1;
+        guideX = -1;
+        guideY = -1;
     }
 }

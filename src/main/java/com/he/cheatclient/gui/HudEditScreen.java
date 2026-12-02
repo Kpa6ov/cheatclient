@@ -85,6 +85,7 @@ public class HudEditScreen extends Screen {
         }
 
         HudEditor.render(context, mouseX, mouseY, metrics);
+        HudEditor.renderGuides(context);
     }
 
     private static boolean inside(double mouseX, double mouseY, int x, int y, int w, int h) {
