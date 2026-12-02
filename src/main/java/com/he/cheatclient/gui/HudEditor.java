@@ -31,6 +31,11 @@ public final class HudEditor {
         dragging = -1;
     }
 
+    public static void setOpen(boolean value) {
+        open = value;
+        dragging = -1;
+    }
+
     /** Small chip drawn under the search field. */
     public static void drawButton(DrawContext context, TextRenderer textRenderer, GuiMetrics m,
                                   int x, int y, int width, int height, int mouseX, int mouseY) {
@@ -55,7 +60,7 @@ public final class HudEditor {
         int screenH = client.getWindow().getScaledHeight();
 
         TargetHUD target = CheatClient.MODULES.get(TargetHUD.class);
-        if (target != null && target.isEnabled()) {
+        if (target != null) {
             int w = 146;
             int h = 46;
             int left = screenW / 2 - w / 2 + target.offsetX();
@@ -64,7 +69,7 @@ public final class HudEditor {
         }
 
         HudStats stats = CheatClient.MODULES.get(HudStats.class);
-        if (stats != null && stats.isEnabled()) {
+        if (stats != null) {
             int w = 118;
             int h = 60;
             int left = screenW / 2 - 60 + stats.offsetX();
@@ -92,7 +97,7 @@ public final class HudEditor {
         int screenH = client.getWindow().getScaledHeight();
 
         TargetHUD target = CheatClient.MODULES.get(TargetHUD.class);
-        if (target != null && target.isEnabled()) {
+        if (target != null) {
             int left = screenW / 2 - 73 + target.offsetX();
             int top = screenH / 2 + 42 + target.offsetY();
             if (mouseX >= left && mouseX < left + 146 && mouseY >= top && mouseY < top + 46) {
@@ -105,7 +110,7 @@ public final class HudEditor {
             }
         }
         HudStats stats = CheatClient.MODULES.get(HudStats.class);
-        if (stats != null && stats.isEnabled()) {
+        if (stats != null) {
             int left = screenW / 2 - 60 + stats.offsetX();
             int top = screenH / 2 + stats.offsetY();
             if (mouseX >= left && mouseX < left + 118 && mouseY >= top && mouseY < top + 60) {

@@ -1473,7 +1473,8 @@ public class ClickGuiScreen extends Screen {
                 && mouseY >= searchRect.y() && mouseY < searchRect.y() + searchRect.h())) {
             if (mouseX >= hudBtnX && mouseX < hudBtnX + m.dp(38)
                     && mouseY >= searchRect.y() && mouseY < searchRect.y() + searchRect.h()) {
-                HudEditor.toggle();
+                HudEditor.setOpen(false);
+                client.setScreen(new HudEditScreen(this));
                 return true;
             }
         }
