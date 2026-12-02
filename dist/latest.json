@@ -1,10 +1,10 @@
 {
-    "version":  "1.0.12",
-    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.12.jar",
-    "sha256":  "f795c48ad93d1e9bc81e483e80803da4a80e7839782ff97ad15d0b6199da43c2",
+    "version":  "1.0.13",
+    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.13.jar",
+    "sha256":  "7a00cd4b576cc86f5575d3db743f0795503701c60bffca8b845bf865faba6264",
     "notes":  "",
     "changes":  [
-                    "Восстановлена кириллица в интерфейсе после порчи кодировки"
+                    "Дочищена кириллица: вкладки, счётчики и подписи"
                 ],
-    "built":  "2026-12-02 15:24"
+    "built":  "2026-12-02 15:27"
 }
