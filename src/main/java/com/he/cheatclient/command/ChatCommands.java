@@ -83,6 +83,7 @@ public final class ChatCommands {
                 String result = com.he.cheatclient.util.Updater.download();
                 reply(result);
                 if (com.he.cheatclient.util.Updater.staged()) {
+                    printChanges();
                     com.he.cheatclient.module.misc.AutoUpdate module =
                             CheatClient.MODULES == null ? null
                                     : CheatClient.MODULES.get(com.he.cheatclient.module.misc.AutoUpdate.class);
@@ -92,6 +93,7 @@ public final class ChatCommands {
                     }
                 }
             }
+            case "notes", "changes" -> printChanges();
             default -> {
                 reply("Версия: " + com.he.cheatclient.util.Updater.currentVersion()
                         + " · проверяю обновление...");
@@ -105,6 +107,19 @@ public final class ChatCommands {
                             com.he.cheatclient.util.Updater.DEFAULT_MANIFEST, ChatCommands::reply);
                 }
             }
+        }
+    }
+
+    /** Change lines of the newest build, one chat line each. */
+    private static void printChanges() {
+        java.util.List<String> changes = com.he.cheatclient.util.Updater.latestChanges();
+        if (changes.isEmpty()) {
+            reply("Список изменений не опубликован для этой версии");
+            return;
+        }
+        reply("Изменения в " + com.he.cheatclient.util.Updater.latestVersion() + ":");
+        for (String change : changes) {
+            reply(" • " + change);
         }
     }
 

@@ -37,6 +37,7 @@ public final class Updater {
     private static volatile String latestVersion = "";
     private static volatile String latestUrl = "";
     private static volatile String latestSha = "";
+    private static final java.util.List<String> latestChanges = new java.util.ArrayList<>();
     private static volatile Path staged;
     private static volatile boolean running;
 
@@ -51,6 +52,13 @@ public final class Updater {
 
     public static String latestVersion() {
         return latestVersion;
+    }
+
+    /** Change lines for the latest build, as published in the manifest. */
+    public static java.util.List<String> latestChanges() {
+        synchronized (latestChanges) {
+            return java.util.List.copyOf(latestChanges);
+        }
     }
 
     public static boolean staged() {
@@ -77,6 +85,19 @@ public final class Updater {
                 latestVersion = version;
                 latestUrl = url;
                 latestSha = sha;
+                synchronized (latestChanges) {
+                    latestChanges.clear();
+                    if (root.has("changes") && root.get("changes").isJsonArray()) {
+                        root.getAsJsonArray("changes").forEach(element ->
+                                latestChanges.add(element.getAsString()));
+                    } else if (root.has("notes")) {
+                        for (String line : root.get("notes").getAsString().split("\\n")) {
+                            if (!line.isBlank()) {
+                                latestChanges.add(line.trim());
+                            }
+                        }
+                    }
+                }
                 if (!isNewer(version, currentVersion())) {
                     report.accept("Обновлений нет: " + currentVersion());
                     return;
@@ -173,7 +194,8 @@ public final class Updater {
         if (response.statusCode() != 200) {
             throw new IOException("HTTP " + response.statusCode());
         }
-        return response.body();
+        // PowerShell's Set-Content happily prepends a UTF-8 BOM, and Gson refuses it.
+        return response.body().replace("\uFEFF", "").trim();
     }
 
     /** Numeric semver compare; "1.0.10" is newer than "1.0.9". */

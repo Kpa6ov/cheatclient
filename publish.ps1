@@ -1,9 +1,12 @@
 # Publishes the built jar to the update channel and pushes it.
-#   .\publish.ps1                 - publish the current mod_version
-#   .\publish.ps1 -Bump 0.1.1     - set a new version first, then publish
-#   .\publish.ps1 -NoPush         - prepare dist/ and commit locally only
+#   .\publish.ps1                        - publish the current mod_version
+#   .\publish.ps1 -Bump 1.0.3            - set a new version first, then publish
+#   .\publish.ps1 -Changes "a","b"       - explicit change lines for the manifest
+#   .\publish.ps1 -NoPush                - prepare dist/ and commit locally only
 param(
     [string]$Bump = "",
+    [string[]]$Changes = @(),
+    [string]$ChangesFile = "",
     [string]$Notes = "",
     [switch]$NoPush
 )
@@ -12,12 +15,20 @@ $ErrorActionPreference = "Stop"
 $root = $PSScriptRoot
 $rawBase = "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist"
 
+# powershell -File flattens arrays into one string, so a file is the reliable way
+# to pass a multi-line change list from the command line.
+if ($ChangesFile -and (Test-Path $ChangesFile)) {
+    # Windows PowerShell reads UTF-8 files as ANSI without this and mangles text.
+    $Changes = @(Get-Content $ChangesFile -Encoding UTF8 | Where-Object { $_.Trim() })
+}
+
 if ($Bump) {
     $props = Get-Content "$root\gradle.properties"
     $props = $props | ForEach-Object {
         if ($_ -match '^\s*mod_version\s*=') { "mod_version=$Bump" } else { $_ }
     }
-    Set-Content "$root\gradle.properties" $props -Encoding UTF8
+    [System.IO.File]::WriteAllText("$root\gradle.properties", ($props -join "`n"),
+        (New-Object System.Text.UTF8Encoding($false)))
     Write-Host "version -> $Bump"
 }
 
@@ -37,14 +48,28 @@ $target = Join-Path $dist "cheatclient-$version.jar"
 Copy-Item $jar $target -Force
 
 $hash = (Get-FileHash $target -Algorithm SHA256).Hash.ToLower()
+
+if (-not $Changes) {
+    # Everything since the previous release commit becomes the change list.
+    $lastRelease = (git -C $root log --grep "^Release " -n 1 --format=%H) 2>$null
+    $range = if ($lastRelease) { "$lastRelease..HEAD" } else { "-20" }
+    $Changes = @(git -C $root log --no-merges --format=%s $range 2>$null |
+        Where-Object { $_ -and $_ -notmatch '^Release |^DEVLOG' } | Select-Object -First 12)
+}
+if (-not $Changes) { $Changes = @("Обновление $version") }
+
 $manifest = [ordered]@{
     version = $version
     url     = "$rawBase/cheatclient-$version.jar"
     sha256  = $hash
     notes   = $Notes
+    changes = @($Changes)
     built   = (Get-Date).ToString("yyyy-MM-dd HH:mm")
-} | ConvertTo-Json
-Set-Content (Join-Path $dist "latest.json") $manifest -Encoding UTF8
+} | ConvertTo-Json -Depth 4
+
+# No BOM: Gson and ConvertFrom-Json both choke on it.
+[System.IO.File]::WriteAllText((Join-Path $dist "latest.json"), $manifest,
+    (New-Object System.Text.UTF8Encoding($false)))
 
 # Old builds only bloat the repository, the updater always takes latest.json.
 Get-ChildItem $dist -Filter "cheatclient-*.jar" |
@@ -52,6 +77,7 @@ Get-ChildItem $dist -Filter "cheatclient-*.jar" |
     Remove-Item -Force
 
 Write-Host "published $version ($([math]::Round((Get-Item $target).Length / 1kb)) KB, sha $($hash.Substring(0, 12)))"
+$Changes | ForEach-Object { Write-Host "  - $_" }
 
 git -C $root add dist gradle.properties
 git -C $root commit -m "Release $version" | Out-Null
