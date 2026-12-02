@@ -1,5 +1,6 @@
 package com.he.cheatclient.module.render;
 
+import com.he.cheatclient.gui.HudStyle;
 import com.he.cheatclient.gui.Theme;
 import com.he.cheatclient.gui.UiFont;
 import net.minecraft.client.MinecraftClient;
@@ -7,17 +8,9 @@ import net.minecraft.client.gui.DrawContext;
 
 import java.util.Locale;
 
-/** The four plain readouts: coordinates, fps+ping, tps, speed. */
+/** The four plain readouts: coordinates, fps+ping, tps, speed — all in pill style. */
 public final class SimpleWidgets {
     private SimpleWidgets() {
-    }
-
-    private static void label(DrawContext context, String text, int x, int y, int color) {
-        UiFont.SMALL.draw(context, MinecraftClient.getInstance().textRenderer, text, x, y, color);
-    }
-
-    private static void valueRight(DrawContext context, String text, int right, int y, int color) {
-        UiFont.SMALL_BOLD.drawRight(context, MinecraftClient.getInstance().textRenderer, text, right, y, color);
     }
 
     /** X / Y / Z and the facing direction. */
@@ -27,22 +20,23 @@ public final class SimpleWidgets {
         }
 
         public int widgetWidth() {
-            return 108;
+            return 112;
         }
 
         public int widgetHeight() {
-            return 16;
+            return HudStyle.HEIGHT;
         }
 
         public void renderWidget(DrawContext context, boolean preview) {
             int x = screenX();
             int y = screenY();
-            String pos = preview ? "128 / 64 / -342" : String.format(Locale.ROOT, "%d / %d / %d",
+            String pos = preview ? "128 64 -342" : String.format(Locale.ROOT, "%d %d %d",
                     (int) Math.floor(mc.player.getX()), (int) Math.floor(mc.player.getY()),
                     (int) Math.floor(mc.player.getZ()));
             String dir = preview ? "N" : facing();
-            label(context, pos, x, y, Theme.TEXT);
-            valueRight(context, dir, x + widgetWidth(), y, Theme.ACCENT);
+            int textX = HudStyle.begin(context, x, y, widgetWidth(), HudStyle.Icon.COMPASS, Theme.ACCENT);
+            UiFont.SMALL.draw(context, mc.textRenderer, pos, textX, y + 4, Theme.TEXT);
+            HudStyle.end(context, x, y, widgetWidth(), dir, Theme.ACCENT);
         }
 
         private String facing() {
@@ -55,7 +49,7 @@ public final class SimpleWidgets {
         }
     }
 
-    /** FPS and ping. */
+    /** FPS and ping, two pills stacked. */
     public static final class Fps extends HudWidget {
         public Fps() {
             super("FpsWidget", "FPS и пинг", -170, -40);
@@ -66,7 +60,7 @@ public final class SimpleWidgets {
         }
 
         public int widgetHeight() {
-            return 28;
+            return HudStyle.HEIGHT * 2 + 3;
         }
 
         public void renderWidget(DrawContext context, boolean preview) {
@@ -74,10 +68,11 @@ public final class SimpleWidgets {
             int y = screenY();
             String fps = preview ? "144" : String.valueOf(MinecraftClient.getInstance().getCurrentFps());
             int ping = preview ? 32 : ping();
-            label(context, "FPS", x, y, Theme.TEXT_DIM);
-            valueRight(context, fps, x + widgetWidth(), y, Theme.ACCENT);
-            label(context, "PING", x, y + 12, Theme.TEXT_DIM);
-            valueRight(context, ping + "ms", x + widgetWidth(), y + 12, 0xFF9A9DA6);
+            HudStyle.begin(context, x, y, widgetWidth(), HudStyle.Icon.SERVER, Theme.ACCENT);
+            HudStyle.end(context, x, y, widgetWidth(), fps, Theme.TEXT);
+            int y2 = y + HudStyle.HEIGHT + 3;
+            HudStyle.begin(context, x, y2, widgetWidth(), HudStyle.Icon.SIGNAL, 0xFF9A9DA6);
+            HudStyle.end(context, x, y2, widgetWidth(), ping + "ms", 0xFF9A9DA6);
         }
 
         private int ping() {
@@ -89,7 +84,7 @@ public final class SimpleWidgets {
         }
     }
 
-    /** Ticks per second estimated from the client tick counter. */
+    /** Ticks per second, sampled twice a second. */
     public static final class Tps extends HudWidget {
         private long lastSample;
         private int lastTicks;
@@ -100,11 +95,11 @@ public final class SimpleWidgets {
         }
 
         public int widgetWidth() {
-            return 84;
+            return 104;
         }
 
         public int widgetHeight() {
-            return 16;
+            return HudStyle.HEIGHT;
         }
 
         public void renderWidget(DrawContext context, boolean preview) {
@@ -113,35 +108,42 @@ public final class SimpleWidgets {
             if (!preview) {
                 update();
             }
-            label(context, "TPS", x, y, Theme.TEXT_DIM);
-            valueRight(context, preview ? "20.0" : String.format(Locale.ROOT, "%.1f", tps),
-                    x + widgetWidth(), y, Theme.ACCENT);
+            HudStyle.begin(context, x, y, widgetWidth(), HudStyle.Icon.SERVER, Theme.ACCENT);
+            HudStyle.end(context, x, y, widgetWidth(),
+                    preview ? "20.0" : String.format(Locale.ROOT, "%.1f", tps), Theme.ACCENT);
         }
 
         private void update() {
             long now = System.currentTimeMillis();
             if (lastSample == 0L) {
                 lastSample = now;
+                lastTicks = ticks();
                 return;
             }
-            if (now - lastSample < 1000L) {
+            if (now - lastSample < 500L) {
                 return;
             }
             double seconds = (now - lastSample) / 1000.0;
-            tps = Math.min(20.0, minecraftTicks() / seconds);
+            int delta = ticks() - lastTicks;
+            if (delta < 0) {
+                delta = 0;
+            }
+            double measured = Math.min(20.0, delta / seconds);
+            tps = tps * 0.5 + measured * 0.5;
             lastSample = now;
-            lastTicks = minecraftTicks();
+            lastTicks = ticks();
         }
 
-        private int minecraftTicks() {
-            return mc.world == null ? 0 : (int) (mc.world.getTime() % Integer.MAX_VALUE);
+        private int ticks() {
+            return mc.world == null ? 0 : (int) (mc.world.getTime() & 0x7FFFFFFF);
         }
     }
 
-    /** Horizontal speed in blocks per second. */
+    /** Speed in blocks per second, updated every tick and shown with one decimal. */
     public static final class Speed extends HudWidget {
         private double lastX;
         private double lastZ;
+        private boolean primed;
         private double speed;
 
         public Speed() {
@@ -149,11 +151,11 @@ public final class SimpleWidgets {
         }
 
         public int widgetWidth() {
-            return 92;
+            return 100;
         }
 
         public int widgetHeight() {
-            return 16;
+            return HudStyle.HEIGHT;
         }
 
         public void renderWidget(DrawContext context, boolean preview) {
@@ -162,21 +164,33 @@ public final class SimpleWidgets {
             if (!preview) {
                 update();
             }
-            label(context, "SPEED", x, y, Theme.TEXT_DIM);
-            valueRight(context, preview ? "6.4" : String.format(Locale.ROOT, "%.1f", speed),
-                    x + widgetWidth(), y, Theme.ACCENT);
+            HudStyle.begin(context, x, y, widgetWidth(), HudStyle.Icon.SPEED, Theme.ACCENT);
+            HudStyle.end(context, x, y, widgetWidth(),
+                    preview ? "5.7" : String.format(Locale.ROOT, "%.1f", speed), Theme.ACCENT);
         }
 
         private void update() {
             if (mc.player == null) {
                 return;
             }
-            double dx = mc.player.getX() - lastX;
-            double dz = mc.player.getZ() - lastZ;
-            lastX = mc.player.getX();
-            lastZ = mc.player.getZ();
+            double px = mc.player.getX();
+            double pz = mc.player.getZ();
+            if (!primed) {
+                lastX = px;
+                lastZ = pz;
+                primed = true;
+                return;
+            }
+            double dx = px - lastX;
+            double dz = pz - lastZ;
+            lastX = px;
+            lastZ = pz;
             double instant = Math.sqrt(dx * dx + dz * dz) * 20.0;
-            speed = speed * 0.6 + instant * 0.4;
+            // Smooth so the number crawls instead of jumping between whole blocks.
+            speed = speed * 0.7 + instant * 0.3;
+            if (speed < 0.05) {
+                speed = 0.0;
+            }
         }
     }
 }
