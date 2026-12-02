@@ -202,7 +202,10 @@ public final class HudStyle {
         if (glyph.isEmpty()) {
             return;
         }
-        UiFont.ICONS.draw(context, net.minecraft.client.MinecraftClient.getInstance().textRenderer,
+        // The flask only exists as a filled glyph, so it comes from Font Awesome while
+        // everything else is Material Icons Outlined.
+        UiFont font = icon == Icon.POTION ? UiFont.FA : UiFont.ICONS;
+        font.draw(context, net.minecraft.client.MinecraftClient.getInstance().textRenderer,
                 glyph, x - 1, y - 1, color);
     }
 
@@ -226,7 +229,7 @@ public final class HudStyle {
             case BAG -> "\uE1B1";
             case MEDIA -> "\uE405";
             case SERVER -> "\uE1DB";
-            case POTION -> "";
+            case POTION -> "\uF0C3";
         };
     }
 }
