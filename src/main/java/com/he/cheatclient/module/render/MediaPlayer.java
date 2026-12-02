@@ -50,14 +50,25 @@ import javax.imageio.ImageIO;
  * holds a track shows it immediately instead of waiting for the first 250 ms poll.
  * The helper also stops stale copies of itself left by earlier client runs: such an
  * older build keeps rewriting media.txt in the old three-line format and used to make
- * the timecode fall back to "--:--" several times a second.
+ * the timecode fall back to "--:--" several times a second. Copies are only replaced when
+ * they belong to the same client (same {@code -Token}) or when they are demonstrably dead
+ * (older than 30 s and their heartbeat file is stale), so a second running client keeps
+ * its own live helper instead of the two killing each other on every start.
  *
- * <p>The helper keeps one SMTC session manager and one media session for its whole
- * lifetime, because a fresh {@code RequestAsync} manager request was measured at 2-7 s
- * per call on the target machine: re-creating it every poll made a track switch look
- * 4-6 s late even though the mod itself polled fast enough. The helper writes media.txt
- * every {@link #READ_INTERVAL_MS} and logs its own loop time ("loop 12ms") to media.log
- * once every five seconds, so a regression shows up as a measured number.
+ * <p>The helper keeps one SMTC session manager and one media session while they work,
+ * because a fresh {@code RequestAsync} manager request was measured at 2-7 s per call on
+ * the target machine: re-creating it every poll made a track switch look 4-6 s late even
+ * though the mod itself polled fast enough. They are not kept through a failure, however:
+ * every WinRT call is bounded (2 s for the metadata fetch) and after a timeout the cached
+ * manager and session are dropped and rebuilt, because the objects left behind by a timed
+ * out call only produced empty metadata samples and a ~10 s loop. The helper writes
+ * media.txt every {@link #READ_INTERVAL_MS} and logs its own loop time ("loop 12ms") to
+ * media.log once every five seconds, so a regression shows up as a measured number.
+ *
+ * <p>An empty title/artist sample is never written over known values: the helper keeps the
+ * last good track and logs the reason ("props-timeout" / "props-empty") to media.log, and
+ * the mod itself also keeps the track on screen when an older helper wrote an empty title
+ * next to a real timeline.
  *
  * <p>Yandex Music reports a frozen SMTC position, so while the reported position does
  * not move the timecode is driven by a local clock: the last reported position plus the
@@ -197,6 +208,8 @@ public class MediaPlayer extends HudWidget {
     private long coverModified = Long.MIN_VALUE;
     private long coverSize = -1L;
     private long lastCoverLoad;
+    /** Set once an empty-title sample was reported for a known track, so it logs once. */
+    private boolean emptyTitleLogged;
 
     public MediaPlayer() {
         super("MediaPlayer", "Плеер-плашка: трек, исполнитель, пауза и переключение", -95, -120);
@@ -332,8 +345,13 @@ public class MediaPlayer extends HudWidget {
             if (Files.exists(log) && Files.size(log) > LOG_LIMIT_BYTES) {
                 Files.delete(log);
             }
+            // The token goes on the command line as well as into the environment: the
+            // helper scans the command line of other powershell processes to tell which
+            // copies belong to this client (same token) and which belong to a second
+            // client that must keep its own media bridge alive.
             ProcessBuilder builder = new ProcessBuilder("powershell", "-NoProfile",
-                    "-ExecutionPolicy", "Bypass", "-File", script.toString())
+                    "-ExecutionPolicy", "Bypass", "-File", script.toString(),
+                    "-Token", commandToken)
                     .redirectErrorStream(true)
                     .redirectOutput(ProcessBuilder.Redirect.appendTo(log.toFile()));
             builder.environment().put("CHEATCLIENT_MEDIA_FILTER", filter());
@@ -741,6 +759,29 @@ public class MediaPlayer extends HudWidget {
         }
         String[] lines = text.split("\\R", -1);
         String first = lines.length > 0 ? lines[0].trim() : "";
+        if (first.isEmpty() && !title.isEmpty() && lines.length > 4
+                && parseSeconds(lines, 4) > 0.0) {
+            // A sample with an empty title but a real timeline is not "no track": the old
+            // helper wrote exactly that when the WinRT metadata call timed out (media.txt
+            // showed ""/""/"playing"/0.4/171.1) and the panel dropped to "нет трека"
+            // while the music was still playing. Keep the title/artist already on screen
+            // and only advance the clock; the helper itself now falls back to the last
+            // known values, so this only has to cover files written by an older build.
+            if (!emptyTitleLogged) {
+                emptyTitleLogged = true;
+                CheatClient.LOGGER.warn("Media helper wrote an empty title for a playing track; "
+                        + "keeping '{}'. Media log: {}", title, logFile());
+            }
+            String nextStatus = lines.length > 2 ? lines[2].trim() : "";
+            double nextDuration = parseSeconds(lines, 4);
+            double nextPosition = parseSeconds(lines, 3);
+            if (nextPosition <= 0.0) {
+                // A missing position must not rewind the timecode: keep the local clock.
+                nextPosition = displayedPosition(now);
+            }
+            updateClock(title, nextStatus, nextPosition, nextDuration, now);
+            return false;
+        }
         if (first.isEmpty() || first.equalsIgnoreCase("none")) {
             resetTrack();
             return false;
@@ -981,34 +1022,67 @@ public class MediaPlayer extends HudWidget {
     }
 
     private static final String SCRIPT = """
+            param([string] $Token = '')
             $ErrorActionPreference = 'SilentlyContinue'
             $dir = Split-Path -Parent $MyInvocation.MyCommand.Path
             $state = Join-Path $dir 'media.txt'
             $cover = Join-Path $dir 'media-cover.png'
+            # One fixed token per client session names this helper's command and heartbeat
+            # files and tells it which other helpers belong to the same client. A helper of
+            # another client (another token) is a different media bridge and must stay alive:
+            # with two running clients their helpers used to kill each other on every start.
+            $token = $Token
+            if (-not $token) { $token = $env:CHEATCLIENT_MEDIA_TOKEN }
+            if (-not $token) { $token = 'default' }
+            $heartbeat = Join-Path $dir ('media-' + $token + '.hb')
+            $cmd = Join-Path $dir ('media-' + $token + '.cmd')
+            # Written before the takeover below, so a helper started at the same moment
+            # already looks alive to the others instead of looking stale.
+            try { [System.IO.File]::WriteAllText($heartbeat, [string]$PID) } catch { }
             # A closed or crashed client leaves its helper process behind, because a JVM
-            # does not kill its children. Such a stale helper keeps polling the same
-            # media session, and an older build rewrites media.txt in the old three-line
-            # format, which made the timecode flash back to "--:--". Keep only this
-            # process: it is the one the current client just started for this directory.
+            # does not kill its children, and a helper killed in the middle of a WinRT call
+            # can leave the shared SMTC broker in a state where every later metadata call
+            # hangs until the COM message filter cancels it after ~10 s. Such leftovers are
+            # replaced, but only when they are ours (same token) or demonstrably dead: older
+            # than 30 s without a heartbeat refresh. A live helper with another token (the
+            # second client) keeps running.
             try {
                 $scriptPath = $MyInvocation.MyCommand.Path.ToLowerInvariant()
                 $self = $PID
+                $now = Get-Date
+                Get-ChildItem -Path $dir -Filter 'media-*.hb' |
+                    Where-Object { (($now - $_.LastWriteTime).TotalSeconds) -gt 30 } |
+                    ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force }
                 Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" |
                     Where-Object { $_.ProcessId -ne $self -and $_.CommandLine -and $_.CommandLine.ToLowerInvariant().Contains($scriptPath) } |
-                    ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
+                    ForEach-Object {
+                        $otherToken = ''
+                        if ($_.CommandLine -match '-Token\\s+([A-Za-z0-9]+)') { $otherToken = $Matches[1] }
+                        $sameToken = ($otherToken -ne '' -and $otherToken -eq $token)
+                        $alive = $false
+                        if (-not $sameToken -and $otherToken -ne '') {
+                            $otherHeartbeat = Join-Path $dir ('media-' + $otherToken + '.hb')
+                            if (Test-Path -LiteralPath $otherHeartbeat) {
+                                $alive = (($now - (Get-Item -LiteralPath $otherHeartbeat).LastWriteTime).TotalSeconds) -lt 30
+                            }
+                        }
+                        $ageSeconds = ($now - $_.CreationDate).TotalSeconds
+                        if ($sameToken -or (($ageSeconds -gt 30) -and (-not $alive))) {
+                            Stop-Process -Id $_.ProcessId -Force
+                        }
+                    }
             } catch { }
-            # One command file per helper session: a leftover helper from an older build
-            # would otherwise steal a key press written by this client.
-            $token = $env:CHEATCLIENT_MEDIA_TOKEN
-            if (-not $token) { $token = 'default' }
-            $cmd = Join-Path $dir ('media-' + $token + '.cmd')
             function Save-State([string] $text) {
                 [System.IO.File]::WriteAllText($state, $text, (New-Object System.Text.UTF8Encoding($false)))
             }
             # The mod appends this helper's stdout to media.log, so Write-Output is the
-            # log channel for the optional cover: a failure never stops the poll loop.
+            # diagnostic channel: a timeout or an empty metadata sample is logged there
+            # together with the reason, so a blank title can be diagnosed from the log.
             function Write-CoverLog([string] $text) {
                 Write-Output ('cover ' + (Get-Date -Format 'HH:mm:ss') + ': ' + $text)
+            }
+            function Write-PropsLog([string] $reason, [string] $title) {
+                Write-Output ('props ' + (Get-Date -Format 'HH:mm:ss') + ' ' + $reason + ': metadata title empty, keeping last known [' + $title + ']')
             }
             Add-Type -AssemblyName System.Runtime.WindowsRuntime
             # Pick the generic AsTask[TResult](IAsyncOperation[TResult]) overload: a plain
@@ -1022,13 +1096,21 @@ public class MediaPlayer extends HudWidget {
             $asStreamForRead = [System.IO.WindowsRuntimeStreamExtensions].GetMethods() |
                 Where-Object { $_.Name -eq 'AsStreamForRead' -and $_.GetParameters().Count -eq 1 } |
                 Select-Object -First 1
+            # Every WinRT call is bounded so one hung call cannot stall the poll loop. The
+            # metadata timeout is 2 s: when the SMTC broker (or the media app behind it) is
+            # wedged, a longer bound only stretched one loop to ~10 s. A timeout or a
+            # canceled COM call both throw the same marker, so the caller can drop the
+            # cached manager and session and rebuild them from scratch.
             function Await($op, $type, $timeoutMs) {
                 if (-not $timeoutMs) { $timeoutMs = 2000 }
-                $task = $asTask.MakeGenericMethod($type).Invoke($null, @($op))
-                # A WinRT call that never completes must not freeze the whole loop: throw
-                # instead, the caller drops the cached session and re-reads the sessions.
-                if (-not $task.Wait($timeoutMs)) { throw 'WinRT call timed out' }
-                $task.Result
+                try {
+                    $task = $asTask.MakeGenericMethod($type).Invoke($null, @($op))
+                    $completed = $task.Wait($timeoutMs)
+                    if (-not $completed) { throw 'WinRT call timed out' }
+                    return $task.Result
+                } catch {
+                    throw 'WinRT call timed out'
+                }
             }
             function Get-Sha256([byte[]] $bytes) {
                 $sha = [System.Security.Cryptography.SHA256]::Create()
@@ -1050,7 +1132,7 @@ public class MediaPlayer extends HudWidget {
                 $thumbnail = $props.Thumbnail
                 if ($null -eq $thumbnail) { throw 'no thumbnail in media properties' }
                 $coverType = [Windows.Storage.Streams.IRandomAccessStreamWithContentType,Windows.Storage.Streams,ContentType=WindowsRuntime]
-                $stream = Await ($thumbnail.OpenReadAsync()) $coverType 5000
+                $stream = Await ($thumbnail.OpenReadAsync()) $coverType 2000
                 $net = $asStreamForRead.Invoke($null, @($stream))
                 $memory = New-Object System.IO.MemoryStream
                 try { $net.CopyTo($memory) } finally { $net.Dispose() }
@@ -1062,6 +1144,17 @@ public class MediaPlayer extends HudWidget {
             $coverKey = ''
             $coverDone = $false
             $lastCoverError = ''
+            # Last good sample: an empty or timed-out metadata read must never blank the
+            # title/artist (the HUD showed "нет трека" while music was playing), and the
+            # position/length keep the timecode instead of resetting it to "--:--".
+            $lastTitle = ''
+            $lastArtist = ''
+            $lastStatus = 'paused'
+            $position = 0
+            $duration = 0
+            # Which empty-title reason was logged last, so a stuck player does not spam the
+            # log with one "props-timeout" line several times a second.
+            $lastPropsLog = ''
             # Loop timing goes to media.log as one "loop 250ms" line every five seconds:
             # that is the measured fact the poll interval was tuned with, not a guess. The
             # line is deliberately not written more often, so the log stays small.
@@ -1075,18 +1168,26 @@ public class MediaPlayer extends HudWidget {
             # which by itself made every track switch seconds late. The session list is
             # re-read only when the cached session is gone (player closed) or every 2 s, so
             # a restarted player is still noticed without paying that cost on every poll.
+            # After a timeout both are dropped and recreated: a cached object that survived
+            # such a failure stayed unusable and only produced empty metadata samples.
             $manager = $null
             $session = $null
             $sessionRefreshAt = [long]0
             while ($true) {
                 $iterStart = $clock.ElapsedMilliseconds
+                $managerRequested = $false
                 try {
                     if ($null -eq $manager) {
-                        $manager = Await ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]::RequestAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]) 20000
+                        $managerRequested = $true
+                        $manager = Await ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]::RequestAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]) 2000
+                        $managerRequested = $false
                     }
                     $nowMs = $clock.ElapsedMilliseconds
                     if ($null -eq $session -or $nowMs -ge $sessionRefreshAt) {
-                        $sessions = $manager.GetSessions()
+                        # Materialised into a real array first: the WinRT vector's Count is
+                        # not reliably projected, and the old "count = empty" comparison
+                        # could skip a session that was actually there.
+                        $sessions = @($manager.GetSessions())
                         $picked = $null
                         $filter = $env:CHEATCLIENT_MEDIA_FILTER
                         if ($filter) {
@@ -1110,6 +1211,7 @@ public class MediaPlayer extends HudWidget {
                     }
                     if ($session -eq $null) {
                         Save-State "none`n"
+                        $lastPropsLog = ''
                     } else {
                         # Transport commands run before the (slow) properties/timeline
                         # fetch, so a seek or a skip still happens if that fetch throws.
@@ -1124,16 +1226,42 @@ public class MediaPlayer extends HudWidget {
                                 $null = Await ($session.TryChangePlaybackPositionAsync($ticks)) ([bool])
                             }
                         }
-                        $props = Await ($session.TryGetMediaPropertiesAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties])
-                        $info = $session.GetPlaybackInfo()
-                        $status = 'paused'
-                        if ($info.PlaybackStatus -eq 'Playing') { $status = 'playing' }
-                        # Line 4 is the current position and line 5 the track length in
-                        # seconds. Without SMTC timeline both stay 0 and the mod keeps the
-                        # old two-row pill (three-line files are still understood).
-                        $position = 0
-                        $duration = 0
+                        $props = $null
+                        $propsReason = ''
                         try {
+                            $props = Await ($session.TryGetMediaPropertiesAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties]) 2000
+                        } catch {
+                            $propsReason = 'props-timeout'
+                        }
+                        $title = ''
+                        $artist = ''
+                        if ($null -ne $props) {
+                            if (-not [string]::IsNullOrWhiteSpace([string]$props.Title)) { $title = [string]$props.Title }
+                            if (-not [string]::IsNullOrWhiteSpace([string]$props.Artist)) { $artist = [string]$props.Artist }
+                        }
+                        if ($title -eq '' -and $propsReason -eq '') { $propsReason = 'props-empty' }
+                        if ($title -eq '') {
+                            # Never overwrite a known title/artist with an empty sample: a
+                            # timeout or an empty property set used to erase a playing
+                            # track from the HUD, and media.log now says which reason it was.
+                            $title = $lastTitle
+                            if ($artist -eq '') { $artist = $lastArtist }
+                            if ($propsReason -ne $lastPropsLog) {
+                                Write-PropsLog $propsReason $lastTitle
+                                $lastPropsLog = $propsReason
+                            }
+                        } else {
+                            $lastTitle = $title
+                            if ($artist -eq '') { $artist = $lastArtist } else { $lastArtist = $artist }
+                            $lastPropsLog = ''
+                        }
+                        # Line 4 is the current position and line 5 the track length in
+                        # seconds. A failed timeline call keeps the last known values, so
+                        # the timecode does not fall back to "--:--" on a transient error.
+                        $status = $lastStatus
+                        try {
+                            $info = $session.GetPlaybackInfo()
+                            if ($null -ne $info) { $status = 'paused'; if ($info.PlaybackStatus -eq 'Playing') { $status = 'playing' } }
                             $timeline = $session.GetTimelineProperties()
                             if ($null -ne $timeline) {
                                 $position = [Math]::Round(($timeline.Position - $timeline.StartTime).TotalSeconds, 1)
@@ -1143,38 +1271,53 @@ public class MediaPlayer extends HudWidget {
                                 if ($duration -gt 0 -and $position -gt $duration) { $position = $duration }
                             }
                         } catch { }
-                        $text = "$($props.Title)`n$($props.Artist)`n$status`n$position`n$duration"
+                        $lastStatus = $status
+                        $text = "$title`n$artist`n$status`n$position`n$duration"
                         Save-State $text
                         # Title/artist comparison is the cheap "track changed" test; the
                         # thumbnail is the expensive part and is fetched only when that key
                         # changes. Save-Cover hashes the bytes, so identical art never
-                        # rewrites the file on later polls.
-                        $key = "$($props.Title)|$($props.Artist)|$($session.SourceAppUserModelId)"
+                        # rewrites the file on later polls, and an empty metadata sample
+                        # never deletes the cover of the track that is still on screen.
+                        $key = "$title|$artist"
+                        if ($null -ne $session) { $key = $key + '|' + $session.SourceAppUserModelId }
                         $keyChanged = $key -ne $coverKey
                         if ($keyChanged) {
                             $coverKey = $key
                             $coverDone = $false
                             $lastCoverError = ''
                         }
-                        if (-not $coverDone) {
+                        if (-not $coverDone -and $null -ne $props -and $propsReason -eq '') {
                             try {
                                 Update-Cover $props
                                 $coverDone = $true
                             } catch {
                                 # A missing cover is not fatal: the HUD falls back to the
-                                # MEDIA glyph. Drop the stale art of the previous track and
-                                # log the failure once instead of every poll.
+                                # MEDIA glyph. Drop stale art only when the track itself
+                                # changed, log the failure once instead of every poll.
                                 if ($keyChanged -and (Test-Path $cover)) { Remove-Item $cover -Force }
-                                $message = "$($props.Title): $($_.Exception.Message)"
+                                $message = "$($title): $($_.Exception.Message)"
                                 if ($message -ne $lastCoverError) { Write-CoverLog $message }
                                 $lastCoverError = $message
                             }
                         }
+                        if ($propsReason -eq 'props-timeout') {
+                            # A timed-out WinRT call leaves the cached manager/session in a
+                            # state where the next call can fail the same way: recreate both
+                            # instead of continuing with a dead object.
+                            $session = $null
+                            $manager = $null
+                        }
                     }
                 } catch {
-                    # A closed player makes the cached session unusable; drop it so the
-                    # next iteration re-reads the session list instead of failing forever.
+                    # Any unhandled WinRT failure: the cached objects are suspect, so both
+                    # the session and the manager are rebuilt on the next iteration.
+                    if ($managerRequested -and $lastPropsLog -ne 'props-timeout') {
+                        Write-PropsLog 'props-timeout' $lastTitle
+                        $lastPropsLog = 'props-timeout'
+                    }
                     $session = $null
+                    $manager = $null
                 }
                 $iterMs = $clock.ElapsedMilliseconds - $iterStart
                 $loopSum += $iterMs
@@ -1188,11 +1331,18 @@ public class MediaPlayer extends HudWidget {
                     $loopMax = 0
                 }
                 # Half of the track-switch latency is this pause and the other half is the
-                # mod's own 250 ms poll. A slow WinRT properties call must not stack a whole
-                # sleep on top of itself: the loop keeps its 250 ms cadence by shrinking the
-                # sleep, with a 50 ms floor so a degraded player is still polled repeatedly.
+                # mod's own 250 ms poll. A slow WinRT call must not stack a whole sleep on
+                # top of itself: the loop keeps its 250 ms cadence by shrinking the sleep,
+                # with a 50 ms floor so a degraded player is still polled repeatedly. After
+                # a manager timeout the retry is backed off a little so a wedged broker is
+                # not hammered with a new RequestAsync every 250 ms.
                 $wait = 250 - $iterMs
                 if ($wait -lt 50) { $wait = 50 }
+                if ($managerRequested -or $null -eq $manager) { $wait = 750 }
+                # This heartbeat tells the other client's helper (and future leftovers)
+                # that this process is alive, so a live helper with another token is never
+                # mistaken for a stale copy.
+                try { [System.IO.File]::WriteAllText($heartbeat, [string]$clock.ElapsedMilliseconds) } catch { }
                 Start-Sleep -Milliseconds $wait
             }
             """;
