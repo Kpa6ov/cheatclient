@@ -63,7 +63,7 @@ public final class WorldWidgets {
         private void row(DrawContext context, int x, int y, String name, String distance) {
             HudStyle.begin(context, x, y, widgetWidth(), HudStyle.Icon.PLAYER, Theme.ACCENT);
             UiFont.HUD.drawBaseline(context, MinecraftClient.getInstance().textRenderer, name,
-                    x + HudStyle.PADDING + HudStyle.ICON + 1,
+                    x + HudStyle.PADDING + HudStyle.ICON - 1,
                     UiFont.HUD.baselineInBox(y, HudStyle.HEIGHT), Theme.TEXT);
             HudStyle.end(context, x, y, widgetWidth(), distance, Theme.ACCENT);
         }

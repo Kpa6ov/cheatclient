@@ -6,7 +6,6 @@ import com.he.cheatclient.gui.UiFont;
 import com.he.cheatclient.module.Category;
 import com.he.cheatclient.module.Module;
 import com.he.cheatclient.setting.BoolSetting;
-import com.he.cheatclient.setting.ColorSetting;
 import com.he.cheatclient.setting.NumberSetting;
 import com.he.cheatclient.util.Friends;
 import com.he.cheatclient.util.Projection;
@@ -21,33 +20,39 @@ import java.util.Locale;
  * Player labels in the shared HUD pill style: one compact row above the head with the
  * name, HP as digits and the distance. There is deliberately no health bar - the
  * numbers carry the same information with less visual noise.
+ * <p>
+ * The vanilla player label is cancelled by {@code PlayerEntityRendererMixin} while this
+ * module is enabled, so there is exactly one plate per player. The pill is drawn once,
+ * from the HUD pass of {@code HudRenderer}; the world position is projected to the
+ * screen here, which keeps the label attached to the head without a second world pass.
+ * Colours are taken from {@link Theme} at draw time: name is {@code Theme.TEXT} (friends
+ * {@code Theme.ACCENT}), HP is {@code Theme.ACCENT} and the distance {@code Theme.TEXT_DIM}.
  */
 public class Nametags extends Module {
     /** Gap between two pieces of content inside the pill. */
     private static final int GAP = 4;
     /** How far the pill sits above the top of the player box, in blocks. */
     private static final double HEAD_GAP = 0.6;
-    /**
-     * The old build shipped these name colours as defaults and saved them to every
-     * config. They now mean "follow the palette": the name is Theme.TEXT and a
-     * friend's name is Theme.ACCENT, so old configs match the HUD automatically.
-     */
-    private static final int LEGACY_COLOR = 0xFFF0A35A;
-    private static final int LEGACY_FRIEND_COLOR = 0xFF5AD1C8;
 
     private final NumberSetting range = add(new NumberSetting("Range", 64, 8, 128, 4));
     private final BoolSetting health = add(new BoolSetting("Health", true));
     private final BoolSetting distance = add(new BoolSetting("Distance", true));
-    private final BoolSetting hideVanilla = add(new BoolSetting("Hide Vanilla", true));
-    private final ColorSetting color = add(new ColorSetting("Color", LEGACY_COLOR));
-    private final ColorSetting friendColor = add(new ColorSetting("Friend Color", LEGACY_FRIEND_COLOR));
 
     public Nametags() {
         super("Nametags", "Custom player labels with health and distance", Category.RENDER);
     }
 
-    public boolean hideVanilla() {
-        return hideVanilla.get();
+    /**
+     * True when this player gets a custom label from the module. {@code TargetHUD} asks
+     * the same question so it never draws a second, identical pill for a player who is
+     * already labelled here.
+     */
+    public boolean labelsPlayer(AbstractClientPlayerEntity player) {
+        if (!isEnabled() || player == null || mc.player == null || mc.world == null) {
+            return false;
+        }
+        return player != mc.player && player.isAlive() && !player.isInvisible()
+                && mc.player.distanceTo(player) <= range.get();
     }
 
     public void renderHud(DrawContext context) {
@@ -57,13 +62,10 @@ public class Nametags extends Module {
         float delta = mc.getRenderTickCounter().getTickProgress(false);
 
         for (AbstractClientPlayerEntity player : mc.world.getPlayers()) {
-            if (player == mc.player || !player.isAlive() || player.isInvisible()) {
+            if (!labelsPlayer(player)) {
                 continue;
             }
             double playerDistance = mc.player.distanceTo(player);
-            if (playerDistance > range.get()) {
-                continue;
-            }
 
             Vec3d position = player.getLerpedPos(delta)
                     .add(0.0, player.getHeight() + HEAD_GAP, 0.0);
@@ -109,6 +111,7 @@ public class Nametags extends Module {
         int left = anchorX - width / 2;
         int top = anchorY - HudStyle.HEIGHT;
 
+        // Same chrome as HudStyle.begin: translucent dark pill with a faint outline.
         Theme.rounded(context, left, top, width, HudStyle.HEIGHT, HudStyle.HEIGHT / 2, 0x8A0B0C10);
         Theme.border(context, left, top, width, HudStyle.HEIGHT, HudStyle.HEIGHT / 2, 0x22FFFFFF);
 
@@ -134,13 +137,8 @@ public class Nametags extends Module {
         }
     }
 
-    /** Friends are marked by the palette accent; both name colours stay overridable. */
+    /** Friends are marked by the palette accent; both colours follow the live theme. */
     private int nameColor(String name) {
-        if (Friends.contains(name)) {
-            int value = friendColor.get();
-            return value == LEGACY_FRIEND_COLOR ? Theme.ACCENT : 0xFF000000 | (value & 0x00FFFFFF);
-        }
-        int value = color.get();
-        return value == LEGACY_COLOR ? Theme.TEXT : 0xFF000000 | (value & 0x00FFFFFF);
+        return Friends.contains(name) ? Theme.ACCENT : Theme.TEXT;
     }
 }

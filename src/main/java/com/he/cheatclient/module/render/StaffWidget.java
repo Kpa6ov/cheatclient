@@ -88,7 +88,7 @@ public final class StaffWidget extends HudWidget {
     private void row(DrawContext context, int x, int y, String name, int color) {
         HudStyle.begin(context, x, y, widgetWidth(), HudStyle.Icon.SHIELD, 0xFFE05A5A);
         UiFont.HUD.drawBaseline(context, MinecraftClient.getInstance().textRenderer, name,
-                x + HudStyle.PADDING + HudStyle.ICON + 1,
+                x + HudStyle.PADDING + HudStyle.ICON - 1,
                 UiFont.HUD.baselineInBox(y, HudStyle.HEIGHT), Theme.TEXT);
         HudStyle.end(context, x, y, widgetWidth(), "STAFF", color);
     }

@@ -4,8 +4,11 @@ import com.he.cheatclient.CheatClient;
 import com.he.cheatclient.gui.HudStyle;
 import com.he.cheatclient.gui.Theme;
 import com.he.cheatclient.gui.UiFont;
+import com.he.cheatclient.mixin.AbstractTextureAccessor;
 import com.he.cheatclient.setting.KeybindSetting;
 import com.he.cheatclient.setting.TextSetting;
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.textures.FilterMode;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.font.TextRenderer;
@@ -27,35 +30,62 @@ import java.util.Locale;
 import javax.imageio.ImageIO;
 
 /**
- * Compact media pill. When a track is available it is two HudStyle rows tall: the
- * title on top in bold, the artist below in the dim colour, with the media icon (or the
- * album cover written by the helper) on the left and the play/pause mark on the right.
- * Without a track it falls back to the old one-row "нет трека" pill. Windows media
- * sessions are read by a small PowerShell helper, because the mod itself has no native
- * bridge. The helper writes media.txt, an optional album cover (media-cover.png) and
- * its output goes to media.log; the mod only reads the files from onTick, never from
- * the render pass, and restarts the helper if it dies.
+ * Compact media pill. When a track is available it is two HudStyle rows: the bold title
+ * above, the dim artist below, a progress bar and a timecode; the album cover written by
+ * the helper (or the MEDIA glyph when there is none) sits on the left and the play/pause
+ * mark on the right. Without a track it falls back to the old one-row "нет трека" pill.
+ *
+ * <p>The cover is downscaled once through ImageIO to a {@value #COVER_CACHE}px square
+ * and drawn at {@value #COVER_DRAW}px, i.e. one texture pixel per physical pixel at GUI
+ * scale 2. The pill height depends only on whether that cover exists, never on the
+ * timeline: {@value #HEIGHT_WITH_COVER}px with a cover and {@value #HEIGHT_NO_COVER}px
+ * without, so a helper that briefly reports 0/0 cannot make the widget jump.
+ *
+ * <p>Windows media sessions are read by a small PowerShell helper, because the mod
+ * itself has no native bridge. The helper writes media.txt (title, artist, status,
+ * position, duration), an optional album cover (media-cover.png) and its output goes to
+ * media.log; the mod only reads the files from onTick, never from the render pass, and
+ * restarts the helper if it dies.
+ *
+ * <p>Yandex Music reports a frozen SMTC position, so while the reported position does
+ * not move the timecode is driven by a local clock: the last reported position plus the
+ * wall-clock seconds elapsed since it last changed. A moving SMTC position always wins.
  */
 public class MediaPlayer extends HudWidget {
     private static final long READ_INTERVAL_MS = 500L;
     private static final long RESTART_DELAY_MS = 3000L;
     private static final long LOG_LIMIT_BYTES = 512L * 1024L;
     private static final long COVER_RETRY_MS = 1000L;
+    /** A position frozen for this long while playing is replaced by the local clock. */
+    private static final long FROZEN_POSITION_MS = 3000L;
+    /** Two helper samples closer than this carry the same (frozen) SMTC timestamp. */
+    private static final double POSITION_EPSILON = 0.05;
     /** The track pill follows its content, but never narrower or wider than this. */
-    private static final int MIN_WIDTH = 150;
-    private static final int MAX_WIDTH = 220;
+    private static final int MIN_WIDTH = 170;
+    private static final int MAX_WIDTH = 240;
     private static final int GAP = 2;
     /** Two stacked HEIGHT rows: the bold title above, the dim artist below. */
     private static final int TRACK_HEIGHT = HudStyle.HEIGHT * 2;
     /**
-     * Two text rows (12 + 12) plus the 2px progress bar and the 8px timecode row
-     * that only appears when the helper reports a track length.
+     * Pill height with the album cover: two text rows (24) plus the 2px progress bar
+     * and the 8px timecode row, centred in the cover height with 3px padding.
      */
-    private static final int TIME_HEIGHT = 34;
+    private static final int HEIGHT_WITH_COVER = 40;
+    /**
+     * Pill height without a cover: the two text rows plus the bar. The timecode shares
+     * the artist row there, so the timeline still shows without a jumping pill.
+     */
+    private static final int HEIGHT_NO_COVER = 28;
     private static final int PROGRESS_HEIGHT = 2;
     private static final int TIME_ROW_HEIGHT = 8;
-    /** Album cover stays a fixed 16x16 thumb regardless of the source image size. */
-    private static final int COVER_SIZE = 16;
+    /**
+     * The cover is cached downscaled to this square and drawn at half of it, so at GUI
+     * scale 2 the drawn 32px cover is a 1:1 match of the 64px texture.
+     */
+    private static final int COVER_CACHE = 64;
+    private static final int COVER_DRAW = 32;
+    /** Shown instead of the clock when the helper has no timeline for the track. */
+    private static final String TIME_PLACEHOLDER = "--:--";
     private static final String COVER_FILE = "media-cover.png";
     private static final Identifier COVER_ID = Identifier.of("cheatclient", "media_cover");
     /**
@@ -77,11 +107,20 @@ public class MediaPlayer extends HudWidget {
     private String title = "";
     private String artist = "";
     private String status = "";
-    /** Playback position and track length in seconds; both zero when SMTC has no timeline. */
+    /**
+     * Baseline playback position in seconds (the last value the helper reported, or the
+     * value the local clock was reset to) and the wall-clock millis of that baseline.
+     * When the SMTC position stays frozen for {@link #FROZEN_POSITION_MS} while playing,
+     * the shown timecode becomes this baseline plus the time elapsed since.
+     */
     private double positionSeconds;
+    private long positionAt;
+    /** Track length in seconds; zero when SMTC has no timeline. */
     private double durationSeconds;
+    /** Last value actually read from media.txt, used to notice a moving SMTC position. */
+    private double lastReportedPosition = -1.0;
     private int lastWidth = 64;
-    private int lastHeight = HudStyle.HEIGHT * 2;
+    private int lastHeight = HEIGHT_NO_COVER;
     /** Set while a cover texture is registered under {@link #COVER_ID}. */
     private boolean coverReady;
     private long coverModified = Long.MIN_VALUE;
@@ -174,7 +213,9 @@ public class MediaPlayer extends HudWidget {
         artist = "";
         status = "";
         positionSeconds = 0.0;
+        positionAt = 0L;
         durationSeconds = 0.0;
+        lastReportedPosition = -1.0;
     }
 
     public int widgetWidth() {
@@ -203,7 +244,8 @@ public class MediaPlayer extends HudWidget {
             shownTitle = title;
             shownArtist = artist;
             playing = "playing".equalsIgnoreCase(status);
-            shownPosition = positionSeconds;
+            // The shown clock may be the SMTC value or the local one when it freezes.
+            shownPosition = displayedPosition(System.currentTimeMillis());
             shownDuration = durationSeconds;
         }
         int x = screenX();
@@ -229,27 +271,45 @@ public class MediaPlayer extends HudWidget {
     }
 
     /**
-     * Bold title above, dim artist below, cover/icon left and the play mark right. When
-     * the helper reports a track length the pill grows to {@link #TIME_HEIGHT} and adds
-     * the progress bar plus the "current / total" timecode; without a timeline the old
-     * 24px two-row pill is drawn unchanged (old three-line media.txt files).
+     * Bold title above, dim artist below, cover/icon on the left and the play mark on
+     * the right. The height only depends on the cover, never on the timeline: with the
+     * 32px cover the pill is {@link #HEIGHT_WITH_COVER} and the timecode sits on its own
+     * row under the bar; without a cover the pill is {@link #HEIGHT_NO_COVER} and the
+     * timecode is right-aligned on the artist row. Either way the bar and the timecode
+     * are always drawn (as "--:--" over an empty grey bar when there is no timeline), so
+     * a helper that reports 0/0 can no longer make the widget jump.
      */
     private void renderTrack(DrawContext context, TextRenderer tr, int x, int y,
                              String titleText, String artistText, boolean playing,
                              double position, double duration) {
-        boolean hasTime = duration > 0.0;
-        int height = hasTime ? TIME_HEIGHT : TRACK_HEIGHT;
-        int left = coverReady ? COVER_SIZE : HudStyle.ICON;
+        boolean hasCover = coverReady;
+        boolean hasDuration = duration > 0.0;
+        int height = hasCover ? HEIGHT_WITH_COVER : HEIGHT_NO_COVER;
+        int left = hasCover ? COVER_DRAW : HudStyle.ICON;
         String mark = playing ? MARK_PLAY : MARK_PAUSE;
         int markWidth = UiFont.FA.width(tr, mark);
         int textX = x + HudStyle.PADDING + left + GAP;
         // The text gets what the left block, the mark and the paddings leave of MAX_WIDTH.
         int textMax = Math.max(0, MAX_WIDTH - (HudStyle.PADDING + left + GAP)
                 - (GAP + markWidth + HudStyle.PADDING));
+        String timecode = hasDuration
+                ? formatTime(position) + " / " + formatTime(duration)
+                : TIME_PLACEHOLDER;
+        int timecodeWidth = UiFont.HUD.width(tr, timecode);
         String shownTitle = UiFont.HUD_BOLD.trim(tr, titleText, textMax);
-        String shownArtist = UiFont.HUD.trim(tr, artistText, textMax);
-        int content = Math.max(UiFont.HUD_BOLD.width(tr, shownTitle),
-                UiFont.HUD.width(tr, shownArtist));
+        String shownArtist;
+        int content;
+        if (hasCover) {
+            shownArtist = UiFont.HUD.trim(tr, artistText, textMax);
+            content = Math.max(UiFont.HUD_BOLD.width(tr, shownTitle),
+                    UiFont.HUD.width(tr, shownArtist));
+        } else {
+            // The 28px pill keeps the timecode on the artist row, left of the mark.
+            shownArtist = UiFont.HUD.trim(tr, artistText,
+                    Math.max(0, textMax - timecodeWidth - GAP));
+            content = Math.max(UiFont.HUD_BOLD.width(tr, shownTitle),
+                    UiFont.HUD.width(tr, shownArtist) + GAP + timecodeWidth);
+        }
         int width = Math.max(MIN_WIDTH, Math.min(MAX_WIDTH,
                 HudStyle.PADDING * 2 + left + GAP * 2 + content + markWidth));
         lastWidth = width;
@@ -257,47 +317,62 @@ public class MediaPlayer extends HudWidget {
 
         Theme.rounded(context, x, y, width, height, height / 2, 0x8A0B0C10);
         Theme.border(context, x, y, width, height, height / 2, 0x22FFFFFF);
-        if (coverReady) {
-            // The stored texture is already COVER_SIZE x COVER_SIZE, so it is drawn 1:1.
+        if (hasCover) {
+            // The cached texture is COVER_CACHE square and is drawn at COVER_DRAW, i.e.
+            // one texel per physical pixel at GUI scale 2.
             context.drawTexture(RenderPipelines.GUI_TEXTURED, COVER_ID,
-                    x + HudStyle.PADDING, y + (height - COVER_SIZE) / 2, 0.0f, 0.0f,
-                    COVER_SIZE, COVER_SIZE, COVER_SIZE, COVER_SIZE,
-                    COVER_SIZE, COVER_SIZE, 0xFFFFFFFF);
+                    x + HudStyle.PADDING, y + (height - COVER_DRAW) / 2, 0.0f, 0.0f,
+                    COVER_DRAW, COVER_DRAW, COVER_CACHE, COVER_CACHE,
+                    COVER_CACHE, COVER_CACHE, 0xFFFFFFFF);
         } else {
             // HudStyle.drawIcon centres the glyph inside one HEIGHT row; centre that row
             // in the tall pill instead of keeping the icon on the title line.
             HudStyle.drawIcon(context, x + HudStyle.PADDING - 2,
                     y + (height - HudStyle.HEIGHT) / 2, HudStyle.Icon.MEDIA, Theme.ACCENT);
         }
+        // The text block (two rows + bar, plus the timecode row when the cover is drawn)
+        // is centred vertically, so the cover has the same optical centre as the text.
+        int blockHeight = TRACK_HEIGHT + PROGRESS_HEIGHT + (hasCover ? TIME_ROW_HEIGHT : 0);
+        int top = y + (height - blockHeight) / 2;
         UiFont.HUD_BOLD.drawBaseline(context, tr, shownTitle, textX,
-                UiFont.HUD_BOLD.baselineInBox(y, HudStyle.HEIGHT), Theme.TEXT);
-        UiFont.HUD.drawBaseline(context, tr, shownArtist, textX,
-                UiFont.HUD.baselineInBox(y + HudStyle.HEIGHT, HudStyle.HEIGHT), Theme.TEXT_DIM);
+                UiFont.HUD_BOLD.baselineInBox(top, HudStyle.HEIGHT), Theme.TEXT);
+        float artistBaseline = UiFont.HUD.baselineInBox(top + HudStyle.HEIGHT, HudStyle.HEIGHT);
+        UiFont.HUD.drawBaseline(context, tr, shownArtist, textX, artistBaseline, Theme.TEXT_DIM);
         UiFont.FA.drawRightBaseline(context, tr, mark, x + width - HudStyle.PADDING,
                 UiFont.HUD.baselineInBox(y, height),
                 playing ? Theme.ACCENT : Theme.TEXT_DIM);
-        if (hasTime) {
-            drawTimeRow(context, tr, x, y, width, textX, position, duration);
+        int barY = top + TRACK_HEIGHT;
+        drawProgressBar(context, x, barY, width, textX, position, duration);
+        if (hasCover) {
+            UiFont.HUD.drawBaseline(context, tr, timecode, textX,
+                    UiFont.HUD.baselineInBox(barY + PROGRESS_HEIGHT, TIME_ROW_HEIGHT),
+                    Theme.TEXT_DIM);
+        } else {
+            // Right of the artist row but left of the mark, so the two cannot collide.
+            UiFont.HUD.drawRightBaseline(context, tr, timecode,
+                    x + width - HudStyle.PADDING - markWidth - GAP,
+                    artistBaseline, Theme.TEXT_DIM);
         }
     }
 
-    /** Thin 2px bar under the two text rows plus the dim "1:23 / 3:45" readout. */
-    private void drawTimeRow(DrawContext context, TextRenderer tr, int x, int y,
-                             int width, int textX, double position, double duration) {
+    /**
+     * Thin 2px bar under the two text rows: accent fill while the length is known, the
+     * bare grey bar otherwise (the "--:--" case must not lose the bar or the row).
+     */
+    private void drawProgressBar(DrawContext context, int x, int barY, int width,
+                                 int textX, double position, double duration) {
         int trackWidth = Math.max(1, x + width - HudStyle.PADDING - textX);
-        int barY = y + TRACK_HEIGHT;
         Theme.rounded(context, textX, barY, trackWidth, PROGRESS_HEIGHT,
                 PROGRESS_HEIGHT / 2, 0x22FFFFFF);
+        if (duration <= 0.0) {
+            return;
+        }
         float fraction = (float) Math.max(0.0, Math.min(1.0, position / duration));
         int filled = Math.round(trackWidth * fraction);
         if (filled > 0) {
             Theme.rounded(context, textX, barY, Math.max(PROGRESS_HEIGHT, filled),
                     PROGRESS_HEIGHT, PROGRESS_HEIGHT / 2, Theme.ACCENT);
         }
-        String timecode = formatTime(position) + " / " + formatTime(duration);
-        UiFont.HUD.drawBaseline(context, tr, timecode, textX,
-                UiFont.HUD.baselineInBox(y + TRACK_HEIGHT + PROGRESS_HEIGHT, TIME_ROW_HEIGHT),
-                Theme.TEXT_DIM);
     }
 
     /** "1:23" style clock: minutes unpadded, seconds always two digits. */
@@ -307,9 +382,10 @@ public class MediaPlayer extends HudWidget {
     }
 
     /**
-     * The media helper may drop an album thumbnail next to media.txt. It is uploaded
-     * only when the file stamp changes, and any failure falls back to the MEDIA glyph,
-     * so a broken or half-written PNG can never break the HUD.
+     * The media helper may drop an album thumbnail next to media.txt. It is downscaled
+     * once to {@link #COVER_CACHE}px and uploaded only when the file stamp changes, and
+     * any failure falls back to the MEDIA glyph, so a broken or half-written PNG can
+     * never break the HUD.
      */
     private void refreshCover(long now) {
         Path file = directory().resolve(COVER_FILE);
@@ -345,7 +421,13 @@ public class MediaPlayer extends HudWidget {
             if (source == null) {
                 throw new IOException("Unsupported cover image");
             }
-            BufferedImage scaled = new BufferedImage(COVER_SIZE, COVER_SIZE,
+            // Centre-crop to a square first, so a non-square thumbnail is not stretched,
+            // then downscale it to the cached 64x64 with bilinear smoothing instead of
+            // uploading the full 150x150 art every track change.
+            int side = Math.min(source.getWidth(), source.getHeight());
+            int sourceX = (source.getWidth() - side) / 2;
+            int sourceY = (source.getHeight() - side) / 2;
+            BufferedImage scaled = new BufferedImage(COVER_CACHE, COVER_CACHE,
                     BufferedImage.TYPE_INT_ARGB);
             Graphics2D graphics = scaled.createGraphics();
             try {
@@ -353,14 +435,15 @@ public class MediaPlayer extends HudWidget {
                         RenderingHints.VALUE_INTERPOLATION_BILINEAR);
                 graphics.setRenderingHint(RenderingHints.KEY_RENDERING,
                         RenderingHints.VALUE_RENDER_QUALITY);
-                graphics.drawImage(source, 0, 0, COVER_SIZE, COVER_SIZE, null);
+                graphics.drawImage(source, 0, 0, COVER_CACHE, COVER_CACHE,
+                        sourceX, sourceY, sourceX + side, sourceY + side, null);
             } finally {
                 graphics.dispose();
             }
             NativeImage image = new NativeImage(NativeImage.Format.RGBA,
-                    COVER_SIZE, COVER_SIZE, false);
-            for (int py = 0; py < COVER_SIZE; py++) {
-                for (int px = 0; px < COVER_SIZE; px++) {
+                    COVER_CACHE, COVER_CACHE, false);
+            for (int py = 0; py < COVER_CACHE; py++) {
+                for (int px = 0; px < COVER_CACHE; px++) {
                     image.setColorArgb(px, py, scaled.getRGB(px, py));
                 }
             }
@@ -372,6 +455,10 @@ public class MediaPlayer extends HudWidget {
                 image.close();
                 throw exception;
             }
+            // The cached texture is drawn at COVER_DRAW (half its size): linear filtering
+            // keeps that downscale smooth on GUI scale 1 and is a 1:1 match at scale 2.
+            ((AbstractTextureAccessor) texture).cheatclient$setSampler(
+                    RenderSystem.getSamplerCache().get(FilterMode.LINEAR));
             try {
                 mc.getTextureManager().registerTexture(COVER_ID, texture);
             } catch (RuntimeException exception) {
@@ -430,23 +517,83 @@ public class MediaPlayer extends HudWidget {
                 resetTrack();
                 return;
             }
-            title = first;
-            artist = lines.length > 1 ? lines[1].trim() : "";
-            status = lines.length > 2 ? lines[2].trim() : "";
+            String nextTitle = first;
+            String nextArtist = lines.length > 1 ? lines[1].trim() : "";
+            String nextStatus = lines.length > 2 ? lines[2].trim() : "";
             // Lines 4 and 5 are the position and the track length in seconds. A file
-            // written by an older helper has only three lines, so it keeps the old
-            // two-row pill with no progress bar and no timecode.
-            positionSeconds = parseSeconds(lines, 3);
-            durationSeconds = parseSeconds(lines, 4);
-            if (durationSeconds <= 0.0) {
-                positionSeconds = 0.0;
-                durationSeconds = 0.0;
+            // written by an older helper has only three lines, so it stays without a
+            // timeline and is shown as "--:--" over an empty bar.
+            double nextDuration = parseSeconds(lines, 4);
+            double nextPosition = parseSeconds(lines, 3);
+            if (nextDuration <= 0.0) {
+                nextPosition = 0.0;
             } else {
-                positionSeconds = Math.max(0.0, Math.min(positionSeconds, durationSeconds));
+                nextPosition = Math.max(0.0, Math.min(nextPosition, nextDuration));
             }
+            updateClock(nextTitle, nextStatus, nextPosition, nextDuration, now);
+            artist = nextArtist;
         } catch (IOException ignored) {
             resetTrack();
         }
+    }
+
+    /**
+     * Feeds one helper sample into the local playback clock.
+     *
+     * <p>Yandex Music freezes the SMTC position at the start of a track, so a reported
+     * value that differs from the previous one becomes the new baseline and the widget
+     * trusts the helper again. A value that does not move for
+     * {@link #FROZEN_POSITION_MS} leaves the baseline in place while
+     * {@link #displayedPosition(long)} adds the elapsed wall-clock seconds. A track
+     * change (title or length differs) resets the baseline, and a play/pause change
+     * rebases it on the currently shown value, so paused time is never counted.
+     */
+    private void updateClock(String nextTitle, String nextStatus, double nextPosition,
+                             double nextDuration, long now) {
+        boolean trackChanged = !title.equals(nextTitle)
+                || Math.abs(nextDuration - durationSeconds) > 0.5;
+        boolean statusChanged = !status.equalsIgnoreCase(nextStatus);
+        if (trackChanged) {
+            // New track (or the length appeared/disappeared): the old base is useless.
+            positionSeconds = nextPosition;
+            positionAt = now;
+            lastReportedPosition = nextPosition;
+        } else if (Math.abs(nextPosition - lastReportedPosition) > POSITION_EPSILON) {
+            // The SMTC position is moving (or was seeked): trust it and restart the timer.
+            lastReportedPosition = nextPosition;
+            positionSeconds = nextPosition;
+            positionAt = now;
+        } else if (statusChanged) {
+            // Freeze the clock at the value on screen, so pause time is not added later.
+            positionSeconds = displayedPosition(now);
+            positionAt = now;
+        }
+        title = nextTitle;
+        status = nextStatus;
+        durationSeconds = nextDuration;
+        if (nextDuration <= 0.0) {
+            positionSeconds = 0.0;
+        } else {
+            positionSeconds = Math.max(0.0, Math.min(positionSeconds, nextDuration));
+        }
+    }
+
+    /**
+     * Playback position to show. While the helper still moves the SMTC position this is
+     * exactly that value; once it has been frozen for {@link #FROZEN_POSITION_MS} while
+     * playing it is {@code base + (now - baseAt) / 1000}, clamped to the track length.
+     * Paused tracks never advance, so a pause always shows the last known position.
+     */
+    private double displayedPosition(long now) {
+        double base = Math.max(0.0, Math.min(positionSeconds, durationSeconds));
+        if (durationSeconds <= 0.0 || !"playing".equalsIgnoreCase(status)) {
+            return base;
+        }
+        long frozenFor = now - positionAt;
+        if (frozenFor < FROZEN_POSITION_MS) {
+            return base;
+        }
+        return Math.min(durationSeconds, base + frozenFor / 1000.0);
     }
 
     /** Reads one non-negative finite seconds value from a media.txt line, or zero. */

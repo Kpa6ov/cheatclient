@@ -9,10 +9,10 @@ import com.he.cheatclient.module.Category;
 import com.he.cheatclient.module.Module;
 import com.he.cheatclient.module.combat.KillAura;
 import com.he.cheatclient.setting.BoolSetting;
-import com.he.cheatclient.setting.ColorSetting;
 import com.he.cheatclient.setting.NumberSetting;
 import net.minecraft.client.font.TextRenderer;
 import net.minecraft.client.gui.DrawContext;
+import net.minecraft.client.network.AbstractClientPlayerEntity;
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
@@ -25,6 +25,11 @@ import java.util.Locale;
  * Target readout in the shared HUD pill style: a single row with a crosshair icon,
  * the name, HP as digits, the distance and the held item. There is deliberately no
  * health bar - the numbers carry the same information with less visual noise.
+ * <p>
+ * Colours are read from {@link Theme} at draw time: name is {@code Theme.TEXT}, HP and
+ * the icon are {@code Theme.ACCENT}, the distance is {@code Theme.TEXT_DIM}. For a player
+ * that {@link Nametags} already labels above the head this panel stays hidden, so the
+ * same pill is never drawn twice.
  */
 public class TargetHUD extends Module {
     /** Gap between two pieces of content inside the pill. */
@@ -36,18 +41,12 @@ public class TargetHUD extends Module {
     private static final int NAME_LIMIT = 120;
     /** Base Y offset from the screen centre, the same as the old panel. */
     private static final int CENTER_OFFSET_Y = 42;
-    /**
-     * The previous build stored the MINT accent as the default colour. That value is
-     * kept as "follow Theme.ACCENT", so old configs automatically match the palette.
-     */
-    private static final int THEME_COLOR = 0xFF6BD98A;
     /** Old default opacity; configs that still carry it are moved to the pill default. */
     private static final int LEGACY_OPACITY = 92;
 
     private final BoolSetting health = add(new BoolSetting("Health", true));
     private final BoolSetting distance = add(new BoolSetting("Distance", true));
     private final BoolSetting heldItem = add(new BoolSetting("Held Item", true));
-    private final ColorSetting color = add(new ColorSetting("Color", THEME_COLOR));
     private final NumberSetting offsetX = add(new NumberSetting("Offset X", 0, -300, 300, 1));
     private final NumberSetting offsetY = add(new NumberSetting("Offset Y", 0, -300, 300, 1));
     private final NumberSetting opacity = add(new NumberSetting("Opacity", 54, 20, 100, 1) {
@@ -112,6 +111,16 @@ public class TargetHUD extends Module {
         if (target == null || target == mc.player || !target.isAlive() || target.isRemoved()) {
             return;
         }
+        // Nametags already draws the same name/HP/distance pill above this player's head.
+        // A second plate at the crosshair would be a visible duplicate of the same data,
+        // so the target readout defers to the nametag for players it covers. Mobs and
+        // players outside the nametag range keep the target pill.
+        if (target instanceof AbstractClientPlayerEntity player) {
+            Nametags nametags = CheatClient.MODULES.get(Nametags.class);
+            if (nametags != null && nametags.labelsPlayer(player)) {
+                return;
+            }
+        }
         float hp = target.getHealth() + target.getAbsorptionAmount();
         drawPill(context, target.getName().getString(),
                 String.format(Locale.ROOT, "%.1f HP", hp),
@@ -158,19 +167,20 @@ public class TargetHUD extends Module {
         lastHeight = HudStyle.HEIGHT;
 
         int alpha = Math.round(255.0f * opacity.get().intValue() / 100.0f);
-        int accent = accent();
         Theme.rounded(context, left, top, width, HudStyle.HEIGHT, HudStyle.HEIGHT / 2,
                 (alpha << 24) | 0x0B0C10);
         Theme.border(context, left, top, width, HudStyle.HEIGHT, HudStyle.HEIGHT / 2, 0x22FFFFFF);
 
-        HudStyle.drawIcon(context, left + HudStyle.PADDING - 2, top, HudStyle.Icon.PLAYER, accent);
+        HudStyle.drawIcon(context, left + HudStyle.PADDING - 2, top, HudStyle.Icon.PLAYER,
+                Theme.ACCENT);
         int baseline = UiFont.HUD.baselineInBox(top, HudStyle.HEIGHT);
         int x = left + HudStyle.PADDING + HudStyle.ICON + 2;
         UiFont.HUD.drawBaseline(context, textRenderer, name, x, baseline, Theme.TEXT);
         x += nameWidth;
         if (showHealth) {
             x += GAP;
-            UiFont.HUD.drawBaseline(context, textRenderer, healthText, x, baseline, accent);
+            UiFont.HUD.drawBaseline(context, textRenderer, healthText, x, baseline,
+                    Theme.ACCENT);
             x += healthWidth;
         }
         if (showDistance) {
@@ -196,15 +206,6 @@ public class TargetHUD extends Module {
         matrices.scale(ITEM_SCALE, ITEM_SCALE);
         context.drawItem(stack, 0, 0);
         matrices.popMatrix();
-    }
-
-    /** User colour, with the legacy default acting as "follow the theme accent". */
-    private int accent() {
-        int value = color.get();
-        if (value == THEME_COLOR) {
-            return Theme.ACCENT;
-        }
-        return 0xFF000000 | (value & 0x00FFFFFF);
     }
 
     private LivingEntity currentTarget() {
