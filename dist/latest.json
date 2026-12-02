@@ -1,15 +1,12 @@
 {
-    "version":  "1.0.5",
-    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.5.jar",
-    "sha256":  "cf64db4be572c84c1ca3a8c9152e8520c6efadb3bbfac04e4cb8a677dcad6bf9",
+    "version":  "1.0.6",
+    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.6.jar",
+    "sha256":  "a4f9055b0e8dae5781f1a2dff1a3aca28dcdf753edea282f911a074fd1406094",
     "notes":  "",
     "changes":  [
-                    "SpearSwap: рывок копьём через дешёвый предмет, триггер в клике мыши",
-                    "AntiSpam считает повторы: текст (1), текст (2) вместо скрытия",
-                    "ChatSpammer: файл открывается кнопкой, Random убран, отправка по тикам",
-                    "ChatFilter: слова в config/chatfilter.txt, подсказки к настройкам",
-                    "MiddleClickPearl: ветряной заряд на блок, пёрл в воздух, друг или цель по игроку",
-                    "Подсказки настроек больше не путаются между модулями"
+                    "TargetHUD: смещение по X и Y, прозрачность, предмет в руке цели",
+                    "HudStats: полоски брони и сытости, счётчики пёрлов, яблок и зелий",
+                    "Вкладка HUD больше не пишет «1 модуль»"
                 ],
-    "built":  "2026-12-02 04:05"
+    "built":  "2026-12-02 04:08"
 }
