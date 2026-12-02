@@ -44,9 +44,18 @@ public abstract class HudWidget extends Module {
         return mc.getWindow().getScaledHeight() / 2 + offsetY();
     }
 
+    /** Height of the last drawn frame; list widgets keep it in sync with their rows. */
+    protected int dynamicHeight = com.he.cheatclient.gui.HudStyle.HEIGHT;
+
+    protected final void setRows(int rows) {
+        dynamicHeight = rows <= 0 ? 0 : rows * (com.he.cheatclient.gui.HudStyle.HEIGHT + 2) - 2;
+    }
+
     public abstract int widgetWidth();
 
-    public abstract int widgetHeight();
+    public int widgetHeight() {
+        return dynamicHeight;
+    }
 
     /** Draws the widget; {@code preview} swaps live data for sample data. */
     public abstract void renderWidget(DrawContext context, boolean preview);

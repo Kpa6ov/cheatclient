@@ -39,10 +39,6 @@ public final class CombatWidgets {
             return 150;
         }
 
-        public int widgetHeight() {
-            return HudStyle.HEIGHT * 2 + 2;
-        }
-
         public void renderWidget(DrawContext context, boolean preview) {
             int x = screenX();
             int y = screenY();
@@ -50,6 +46,7 @@ public final class CombatWidgets {
                 row(context, x, y, 150, HudStyle.Icon.POTION, "Speed II", "1:24", Theme.TEXT, Theme.ACCENT);
                 row(context, x, y + HudStyle.HEIGHT + 2, 150, HudStyle.Icon.POTION, "Strength",
                         "0:41", Theme.TEXT, Theme.ACCENT);
+                setRows(2);
                 return;
             }
             int rowY = y;
@@ -71,6 +68,7 @@ public final class CombatWidgets {
                 rowY += HudStyle.HEIGHT + 2;
                 shown++;
             }
+            setRows(shown);
         }
     }
 
