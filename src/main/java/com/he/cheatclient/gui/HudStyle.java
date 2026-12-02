@@ -13,15 +13,14 @@ public final class HudStyle {
     public static final int ICON = 8;
 
     private static final String[] ICON_SPEED = {
-            "..#####..",
-            ".#######.",
-            "###...###",
-            "##.....##",
-            "##..##.##",
-            "##..##.##",
-            "##.....##",
-            ".##...##.",
-            "..#####.."
+            "........",
+            "#...#...",
+            "##..##..",
+            "###.###.",
+            "##..##..",
+            "#...#...",
+            "........",
+            "........"
     };
     private static final String[] ICON_SIGNAL = {
             ".........",
