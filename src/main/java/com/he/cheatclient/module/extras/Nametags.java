@@ -1,5 +1,6 @@
 package com.he.cheatclient.module.extras;
 
+import com.he.cheatclient.gui.HudStyle;
 import com.he.cheatclient.gui.Theme;
 import com.he.cheatclient.gui.UiFont;
 import com.he.cheatclient.module.Category;
@@ -10,22 +11,37 @@ import com.he.cheatclient.setting.NumberSetting;
 import com.he.cheatclient.util.Friends;
 import com.he.cheatclient.util.Projection;
 import com.he.cheatclient.util.RenderUtil;
+import net.minecraft.client.font.TextRenderer;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.network.AbstractClientPlayerEntity;
 import net.minecraft.util.math.Vec3d;
 
 import java.util.Locale;
 
-/** Custom screen-space player labels with health and distance. */
+/**
+ * Player labels in the shared HUD pill style: one compact row above the head with the
+ * name, HP as digits and the distance. There is deliberately no health bar - the
+ * numbers carry the same information with less visual noise.
+ */
 public class Nametags extends Module {
-    private static final int DISTANCE_COLOR = 0xFF9A9DA6;
+    /** Gap between two pieces of content inside the pill. */
+    private static final int GAP = 4;
+    /** How far the pill sits above the top of the player box, in blocks. */
+    private static final double HEAD_GAP = 0.6;
+    /**
+     * The old build shipped these name colours as defaults and saved them to every
+     * config. They now mean "follow the palette": the name is Theme.TEXT and a
+     * friend's name is Theme.ACCENT, so old configs match the HUD automatically.
+     */
+    private static final int LEGACY_COLOR = 0xFFF0A35A;
+    private static final int LEGACY_FRIEND_COLOR = 0xFF5AD1C8;
 
     private final NumberSetting range = add(new NumberSetting("Range", 64, 8, 128, 4));
     private final BoolSetting health = add(new BoolSetting("Health", true));
     private final BoolSetting distance = add(new BoolSetting("Distance", true));
     private final BoolSetting hideVanilla = add(new BoolSetting("Hide Vanilla", true));
-    private final ColorSetting color = add(new ColorSetting("Color", 0xFFF0A35A));
-    private final ColorSetting friendColor = add(new ColorSetting("Friend Color", 0xFF5AD1C8));
+    private final ColorSetting color = add(new ColorSetting("Color", LEGACY_COLOR));
+    private final ColorSetting friendColor = add(new ColorSetting("Friend Color", LEGACY_FRIEND_COLOR));
 
     public Nametags() {
         super("Nametags", "Custom player labels with health and distance", Category.RENDER);
@@ -51,7 +67,7 @@ public class Nametags extends Module {
             }
 
             Vec3d position = player.getLerpedPos(delta)
-                    .add(0.0, player.getHeight() + 0.6, 0.0);
+                    .add(0.0, player.getHeight() + HEAD_GAP, 0.0);
             float[] point = Projection.project(position);
             if (point == null) {
                 continue;
@@ -60,46 +76,67 @@ public class Nametags extends Module {
         }
     }
 
+    /**
+     * Screen-space pill centred on the projected head point. The anchor is snapped to
+     * whole GUI pixels before the layout, so the label keeps its place while the camera
+     * turns instead of wobbling by a fraction of a pixel.
+     */
     private void drawLabel(DrawContext context, AbstractClientPlayerEntity player,
                            float screenX, float screenY, double playerDistance) {
+        TextRenderer textRenderer = mc.textRenderer;
         String name = player.getName().getString();
         float hp = player.getHealth() + player.getAbsorptionAmount();
         float maxHp = Math.max(1.0f, player.getMaxHealth());
-        String healthText = health.get() ? String.format(Locale.ROOT, "%.1f", hp) : "";
-        String distanceText = distance.get() ? Math.round(playerDistance) + "m" : "";
+        boolean showHealth = health.get();
+        boolean showDistance = distance.get();
+        String healthText = showHealth ? String.format(Locale.ROOT, "%.1f", hp) : "";
+        String distanceText = showDistance ? String.format(Locale.ROOT, "%.1fm", playerDistance) : "";
 
-        int nameWidth = UiFont.SMALL_BOLD.width(mc.textRenderer, name);
-        int healthWidth = health.get() ? UiFont.SMALL.width(mc.textRenderer, healthText) : 0;
-        int distanceWidth = distance.get() ? UiFont.SMALL.width(mc.textRenderer, distanceText) : 0;
-        int rowWidth = nameWidth + (health.get() ? healthWidth + 4 : 0)
-                + (distance.get() ? distanceWidth + 4 : 0);
+        // The width is measured from the strings that are actually drawn: no reserved
+        // slots, so the pill has no empty tail and no empty gap between the readouts.
+        int nameWidth = UiFont.HUD.width(textRenderer, name);
+        int healthWidth = showHealth ? UiFont.HUD.width(textRenderer, healthText) : 0;
+        int distanceWidth = showDistance ? UiFont.HUD.width(textRenderer, distanceText) : 0;
+        int width = HudStyle.PADDING * 2 + nameWidth;
+        if (showHealth) {
+            width += GAP + healthWidth;
+        }
+        if (showDistance) {
+            width += GAP + distanceWidth;
+        }
 
-        // One compact line: no health bar, the number carries the value.
-        int width = Math.max(24, rowWidth + 8);
-        int height = 13;
+        int anchorX = Math.round(screenX);
+        int anchorY = Math.round(screenY);
+        int left = anchorX - width / 2;
+        int top = anchorY - HudStyle.HEIGHT;
 
-        int left = Math.round(screenX - width / 2.0f);
-        int top = Math.round(screenY - height);
-        int nameColor = Friends.contains(name) ? friendColor.get() : color.get();
+        Theme.rounded(context, left, top, width, HudStyle.HEIGHT, HudStyle.HEIGHT / 2, 0x8A0B0C10);
+        Theme.border(context, left, top, width, HudStyle.HEIGHT, HudStyle.HEIGHT / 2, 0x22FFFFFF);
 
-        Theme.rounded(context, left, top, width, height, 3, 0xB00E0F12);
-        context.fill(left + 1, top, left + width - 1, top + 1,
-                Theme.alpha(nameColor, 0xB0));
-
-        int cursor = left + (width - rowWidth) / 2;
-        int textY = top + 2;
-        UiFont.SMALL_BOLD.drawShadow(context, mc.textRenderer, name, cursor, textY, nameColor);
-        cursor += nameWidth;
-        if (health.get()) {
-            cursor += 4;
-            UiFont.SMALL.draw(context, mc.textRenderer, healthText, cursor, textY + 1,
+        int baseline = UiFont.HUD.baselineInBox(top, HudStyle.HEIGHT);
+        int x = left + HudStyle.PADDING;
+        UiFont.HUD.drawBaseline(context, textRenderer, name, x, baseline, nameColor(name));
+        x += nameWidth;
+        if (showHealth) {
+            x += GAP;
+            UiFont.HUD.drawBaseline(context, textRenderer, healthText, x, baseline,
                     RenderUtil.healthColor(hp / maxHp));
-            cursor += healthWidth;
+            x += healthWidth;
         }
-        if (distance.get()) {
-            cursor += 4;
-            UiFont.SMALL.draw(context, mc.textRenderer, distanceText, cursor, textY + 1,
-                    DISTANCE_COLOR);
+        if (showDistance) {
+            x += GAP;
+            UiFont.HUD.drawBaseline(context, textRenderer, distanceText, x, baseline,
+                    Theme.TEXT_DIM);
         }
+    }
+
+    /** Friends are marked by the palette accent; both name colours stay overridable. */
+    private int nameColor(String name) {
+        if (Friends.contains(name)) {
+            int value = friendColor.get();
+            return value == LEGACY_FRIEND_COLOR ? Theme.ACCENT : 0xFF000000 | (value & 0x00FFFFFF);
+        }
+        int value = color.get();
+        return value == LEGACY_COLOR ? Theme.TEXT : 0xFF000000 | (value & 0x00FFFFFF);
     }
 }
