@@ -94,6 +94,12 @@ public final class HudRenderer {
             if (hud.arrayList.get()) {
                 List<Module> modules = CheatClient.MODULES.all().stream()
                         .filter(Module::isEnabled)
+                        // HUD readouts draw themselves; listing them here only duplicates
+                        // the overlay and covers the right-hand widgets.
+                        .filter(module -> !(module instanceof com.he.cheatclient.module.render.HudWidget)
+                                && !(module instanceof com.he.cheatclient.module.extras.TargetHUD)
+                                && !(module instanceof com.he.cheatclient.module.render.HudStats)
+                                && !(module instanceof HUD))
                         .sorted(Comparator.comparingInt((Module module) -> UiFont.BODY.width(client.textRenderer, module.name)).reversed())
                         .toList();
 
