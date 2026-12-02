@@ -1,10 +1,11 @@
 {
-    "version":  "1.0.14",
-    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.14.jar",
-    "sha256":  "4ea674ba40141d03d619b342a2c5460591b3e1178d492be3931cbce7a0c42574",
+    "version":  "1.0.15",
+    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.15.jar",
+    "sha256":  "84f95e456575d0751a9adf60c7f24591ec009292086be59363e9a70e28e3c8fb",
     "notes":  "",
     "changes":  [
-                    "Крестик закрытия и разделители восстановлены после порчи кодировки"
+                    "Кнопка HUD открывает отдельный экран расстановки, список модулей закрывается",
+                    "На экране HUD видны все элементы, включая выключенные"
                 ],
-    "built":  "2026-12-02 15:28"
+    "built":  "2026-12-02 15:33"
 }
