@@ -8,9 +8,9 @@ import net.minecraft.client.gui.DrawContext;
  * scale instead of being scaled textures.
  */
 public final class HudStyle {
-    public static final int HEIGHT = 16;
-    public static final int PADDING = 6;
-    public static final int ICON = 9;
+    public static final int HEIGHT = 14;
+    public static final int PADDING = 5;
+    public static final int ICON = 8;
 
     private static final String[] ICON_SPEED = {
             "..#####..",
@@ -195,7 +195,7 @@ public final class HudStyle {
 
     public static void end(DrawContext context, int x, int y, int width, String value, int color) {
         UiFont.SMALL_BOLD.drawRight(context, net.minecraft.client.MinecraftClient.getInstance().textRenderer,
-                value, x + width - PADDING, y + 4, color);
+                value, x + width - PADDING, y + 3, color);
     }
 
     public static void drawIcon(DrawContext context, int x, int y, Icon icon, int color) {
