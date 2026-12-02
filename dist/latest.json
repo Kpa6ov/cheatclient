@@ -1,13 +1,11 @@
 {
-    "version":  "1.0.51",
-    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.51.jar",
-    "sha256":  "f3167bf82a0aefa088ea0df6668f52e83ea403ac1361633218b401da993c363b",
+    "version":  "1.0.52",
+    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.52.jar",
+    "sha256":  "09e423a455ee952d23601d4f923e4331334a2a617a2378a8758a8e7bac5453fd",
     "notes":  "",
     "changes":  [
-                    "Poppins заменён на Montserrat: в Poppins нет кириллицы, буквы превращались в квадраты",
-                    "Иконки выровнены по базовой линии внутри плашки",
-                    "Координаты получили подписи X Y Z и ширину по тексту",
-                    "Плашки стали на пиксель ниже"
+                    "Плашки тоньше: высота 12, значения обычным весом, фон прозрачнее",
+                    "Зелья: ванильные иконки эффектов из атласа игры"
                 ],
-    "built":  "2026-12-02 21:45"
+    "built":  "2026-12-02 21:52"
 }
