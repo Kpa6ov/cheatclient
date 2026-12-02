@@ -1,13 +1,10 @@
 {
-    "version":  "1.0.63",
-    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.63.jar",
-    "sha256":  "de1c4f96b37d823aae1a119f1c26092c181705e71db5c6095af1b00d3e5f7aa4",
+    "version":  "1.0.64",
+    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.64.jar",
+    "sha256":  "9a0f0a9f3418e0bb746dabd71e607776f98bacc15ec5858db69d76773c137321",
     "notes":  "",
     "changes":  [
-                    "Плеер: скруглённая панель под обложку, обложка больше не вылезает",
-                    "Управление: prev, seek -10/+10 по клавишам, клики по обложке/полоске/краю в ClickGUI",
-                    "Список игроков: ширина по самому длинному нику, зазор 4 px",
-                    "Inventory: ширина и высота по слотам, ровные отступы"
+                    "Зазор между иконкой и текстом +2 px от глифа — выбранный вариант"
                 ],
-    "built":  "2026-12-03 01:14"
+    "built":  "2026-12-03 01:19"
 }
