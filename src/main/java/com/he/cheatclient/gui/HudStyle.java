@@ -188,7 +188,7 @@ public final class HudStyle {
     public static int begin(DrawContext context, int x, int y, int width, Icon icon, int accent) {
         Theme.rounded(context, x, y, width, HEIGHT, HEIGHT / 2, 0x8A0B0C10);
         Theme.border(context, x, y, width, HEIGHT, HEIGHT / 2, 0x22FFFFFF);
-        drawIcon(context, x + PADDING - 2, y + (HEIGHT - ICON) / 2, icon, accent);
+        drawIcon(context, x + PADDING - 2, y, icon, accent);
         return x + PADDING + ICON + 2;
     }
 
@@ -205,7 +205,9 @@ public final class HudStyle {
         // The flask only exists as a filled glyph, so it comes from Font Awesome while
         // everything else is Material Icons Outlined.
         UiFont font = icon == Icon.POTION ? UiFont.FA : UiFont.ICONS;
-        int baseline = font.baselineInBox(y, HEIGHT);
+        // Material Icons has no latin "H", so capHeight() is zero and baselineInBox
+        // would put the glyph above the pill. Centre by the ink box instead.
+        int baseline = y + Math.round(HEIGHT / 2f + (icon == Icon.POTION ? 3.2f : 4.7f));
         font.drawBaseline(context, net.minecraft.client.MinecraftClient.getInstance().textRenderer,
                 glyph, x - 1, baseline, color);
     }

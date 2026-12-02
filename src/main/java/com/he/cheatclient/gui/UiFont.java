@@ -54,8 +54,8 @@ public enum UiFont {
         }
     };
     private static final ArrayDeque<Pending> PENDING = new ArrayDeque<>();
-    private static final Font MEDIUM = load("text_ui.ttf");
-    private static final Font SEMIBOLD = MEDIUM.deriveFont(Font.BOLD);
+    private static final Font MEDIUM = load("inter_medium.ttf");
+    private static final Font SEMIBOLD = load("inter_semibold.ttf");
     private static final Font ICON_FONT = load("material_icons_outlined.otf");
     private static final Font FA_FONT = load("fa_solid.ttf");
 
