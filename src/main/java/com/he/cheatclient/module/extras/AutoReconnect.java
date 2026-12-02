@@ -30,6 +30,17 @@ public class AutoReconnect extends Module {
         super("AutoReconnect", "Reconnects to the last server", Category.MISC);
     }
 
+    /** Connects right now, without waiting for the countdown. */
+    public void reconnectNow() {
+        if (lastServer == null) {
+            return;
+        }
+        waiting = false;
+        tries = 0;
+        ConnectScreen.connect(null, mc, ServerAddress.parse(lastServer.address), lastServer, false,
+                new CookieStorage(Collections.emptyMap(), Collections.emptyMap(), false));
+    }
+
     /** Seconds until the next attempt, or -1 when nothing is pending. */
     public int countdownSeconds() {
         if (!isEnabled() || !waiting) {

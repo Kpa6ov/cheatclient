@@ -53,10 +53,14 @@ public final class CombatWidgets {
                 if (row > 5) {
                     break;
                 }
-                String name = effect.getEffectType().value().getName().getString();
                 int seconds = effect.getDuration() / 20;
                 String time = String.format(Locale.ROOT, "%d:%02d", seconds / 60, seconds % 60);
-                line(context, name, time, x, y + row * 12, widgetWidth(), Theme.TEXT,
+                int rowY = y + row * 12;
+                int color = effect.getEffectType().value().getColor();
+                Theme.rounded(context, x, rowY, 9, 9, 2, 0xFF000000 | color);
+                int secondsText = effect.getDuration() / 20;
+                line(context, effect.getEffectType().value().getName().getString(), time,
+                        x + 12, rowY, widgetWidth() - 12, Theme.TEXT,
                         effect.isAmbient() ? 0xFF9A9DA6 : Theme.ACCENT);
                 row++;
             }

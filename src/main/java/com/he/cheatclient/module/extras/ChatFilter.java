@@ -25,7 +25,7 @@ public class ChatFilter extends Module {
 
     private final StringListSetting filters = add(new StringListSetting("Filters", List.of()));
     private final TextSetting file = add(new TextSetting("File", "chatfilter.txt"));
-    private final BoolSetting openFile = add(new BoolSetting("Open File", false));
+
     private final BoolSetting regex = add(new BoolSetting("Regex", false));
     private final BoolSetting caseSensitive = add(new BoolSetting("Case Sensitive", false));
     private final ModeSetting action = add(new ModeSetting("Action", "Hide", "Hide", "Censor"));
@@ -45,10 +45,7 @@ public class ChatFilter extends Module {
 
     @Override
     public void onTick() {
-        if (openFile.get()) {
-            openFile.set(false);
-            open();
-        }
+
         if (System.currentTimeMillis() - lastFileCheck > 1000) {
             lastFileCheck = System.currentTimeMillis();
             loadFile();

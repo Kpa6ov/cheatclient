@@ -38,7 +38,7 @@ public class MiddleClickPearl extends Module {
     private long pendingFriendAt;
 
     public MiddleClickPearl() {
-        super("MiddleClickPearl", "ПКМ колесом: ветряной заряд, пёрл или цель", Category.COMBAT);
+        super("MiddleClick", "Колесо: ветряной заряд, пёрл, друг или цель", Category.COMBAT);
     }
 
     /** Returns true when the click must not reach vanilla pick-block. */

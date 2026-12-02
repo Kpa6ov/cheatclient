@@ -312,6 +312,30 @@ final class SettingRow {
         return setting.visible();
     }
 
+    /** A File row opens the list in the editor instead of renaming the file. */
+    private boolean openFileIfFileRow() {
+        if (!(setting instanceof com.he.cheatclient.setting.TextSetting text)) {
+            return false;
+        }
+        if (!text.name.equalsIgnoreCase("File")) {
+            return false;
+        }
+        try {
+            java.nio.file.Path path = java.nio.file.Path.of(text.get());
+            if (!path.isAbsolute()) {
+                path = net.fabricmc.loader.api.FabricLoader.getInstance().getConfigDir().resolve(path);
+            }
+            if (java.nio.file.Files.notExists(path)) {
+                java.nio.file.Files.createDirectories(path.getParent());
+                java.nio.file.Files.writeString(path, "# one line per entry`n", java.nio.charset.StandardCharsets.UTF_8);
+            }
+            java.awt.Desktop.getDesktop().open(path.toFile());
+            return true;
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
     boolean keyPressed(KeyInput input) {
         if (editing) {
             int key = input.key();

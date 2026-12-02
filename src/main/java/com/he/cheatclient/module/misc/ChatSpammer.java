@@ -19,7 +19,7 @@ import java.util.List;
 public class ChatSpammer extends Module {
     private final StringListSetting messages = add(new StringListSetting("Messages", List.of("gg", "nice")));
     private final TextSetting file = add(new TextSetting("File", "chatspammer.txt"));
-    private final BoolSetting openFile = add(new BoolSetting("Open File", false));
+
     private final NumberSetting delayTicks = add(new NumberSetting("DelayTicks", 100, 10, 6000, 5));
 
     private final TimerUtil timer = new TimerUtil();
@@ -38,10 +38,7 @@ public class ChatSpammer extends Module {
 
     @Override
     public void onTick() {
-        if (openFile.get()) {
-            openFile.set(false);
-            open();
-        }        if (System.currentTimeMillis() - lastFileCheck > 1000) {
+        if (System.currentTimeMillis() - lastFileCheck > 1000) {
             lastFileCheck = System.currentTimeMillis();
             loadFile();
         }

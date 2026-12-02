@@ -57,6 +57,10 @@ public final class AutoReconnectButton {
             holder[0] = button;
             ((com.he.cheatclient.mixin.ScreenAccessor) screen).cheatclient$addDrawableChild(button);
 
+            ButtonWidget reconnect = ButtonWidget.builder(Text.literal("Переподключиться"), widget ->
+                    module.reconnectNow()).dimensions(x, y + H + 6, W, H).build();
+            ((com.he.cheatclient.mixin.ScreenAccessor) screen).cheatclient$addDrawableChild(reconnect);
+
             ScreenEvents.afterTick(screen).register(ignored -> {
                 if (holder[0] != null) {
                     holder[0].setMessage(label(module));

@@ -96,9 +96,8 @@ public class TargetHUD extends Module {
             UiFont.SMALL.drawRight(context, mc.textRenderer, distanceText, right, textY + 1,
                     0xFF9A9DA6);
         }
-        if (!itemText.isEmpty()) {
-            UiFont.SMALL.draw(context, mc.textRenderer, itemText, left + 9, textY + 14,
-                    0xFF9A9DA6);
+        if (!target.getMainHandStack().isEmpty()) {
+            context.drawItem(target.getMainHandStack(), left + 7, textY + 11);
         }
 
         if (health.get()) {
