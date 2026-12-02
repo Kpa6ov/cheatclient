@@ -164,15 +164,22 @@ public final class Updater {
         try {
             Path script = stagedJar.getParent().resolve("swap.cmd");
             long pid = ProcessHandle.current().pid();
+            // `start "path"` reads the quoted path as a window title and runs nothing,
+            // so the empty title argument is required. The log keeps a record when the
+            // move fails, otherwise the script deletes itself and nothing is left.
             String text = String.join("\r\n",
                     "@echo off",
+                    "set log=%~dp0swap.log",
                     ":wait",
                     "timeout /t 1 /nobreak >nul",
-                    "tasklist /FI \"PID eq " + pid + "\" | find \"" + pid + "\" >nul && goto wait",
-                    "move /Y \"" + stagedJar + "\" \"" + installed + "\"",
+                    "tasklist /FI \"PID eq " + pid + "\" 2>nul | find \"" + pid + "\" >nul && goto wait",
+                    "echo %DATE% %TIME% moving >>\"%log%\"",
+                    "move /Y \"" + stagedJar + "\" \"" + installed + "\" >>\"%log%\" 2>&1",
+                    "if errorlevel 1 (echo failed >>\"%log%\" & exit /b 1)",
+                    "echo ok >>\"%log%\"",
                     "del \"%~f0\"");
             Files.writeString(script, text);
-            new ProcessBuilder("cmd", "/c", "start", "/min", script.toString())
+            new ProcessBuilder("cmd", "/c", "start", "", "/min", script.toString())
                     .directory(script.getParent().toFile())
                     .start();
         } catch (IOException exception) {
