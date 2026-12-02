@@ -1,10 +1,10 @@
 {
-    "version":  "1.0.46",
-    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.46.jar",
-    "sha256":  "0ef9bd225c849774558cf7ecb64f25001be489896feb9301b187c91df99f3bcf",
+    "version":  "1.0.47",
+    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.47.jar",
+    "sha256":  "f20a7ef11f8fbb7ffccbfd68df691e608e72fc10b62294da01c7a2a62f8d9500",
     "notes":  "",
     "changes":  [
-                    "Плашки HUD стали ниже и плотнее: высота 14, иконка 8, отступ 5"
+                    "Новый значок скорости: двойной шеврон вместо кольца"
                 ],
-    "built":  "2026-12-02 20:32"
+    "built":  "2026-12-02 20:52"
 }
