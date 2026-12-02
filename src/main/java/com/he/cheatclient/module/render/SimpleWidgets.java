@@ -76,12 +76,10 @@ public final class SimpleWidgets {
             String pos = preview
                     ? position(-67, -14, -88)
                     : position(mc.player.getX(), mc.player.getY(), mc.player.getZ());
-            String dir = preview ? "N" : facing();
-            width = pillWidth(pos) + directionReserve();
+            width = pillWidth(pos);
             int textX = HudStyle.begin(context, x, y, width, HudStyle.Icon.COMPASS, Theme.ACCENT);
             UiFont.HUD.drawBaseline(context, mc.textRenderer, pos, textX,
                     UiFont.HUD.baselineInBox(y, HudStyle.HEIGHT), Theme.TEXT);
-            drawValueRight(context, x, y, width, dir, Theme.ACCENT);
         }
 
         private String facing() {

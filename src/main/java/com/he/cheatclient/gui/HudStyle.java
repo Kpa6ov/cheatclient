@@ -189,7 +189,7 @@ public final class HudStyle {
         Theme.rounded(context, x, y, width, HEIGHT, HEIGHT / 2, 0x8A0B0C10);
         Theme.border(context, x, y, width, HEIGHT, HEIGHT / 2, 0x22FFFFFF);
         drawIcon(context, x + PADDING - 2, y, icon, accent);
-        return x + PADDING + ICON + 2;
+        return x + PADDING + ICON + 1;
     }
 
     public static void end(DrawContext context, int x, int y, int width, String value, int color) {

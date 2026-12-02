@@ -9,27 +9,43 @@ import com.he.cheatclient.setting.TextSetting;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.font.TextRenderer;
+import net.minecraft.client.gl.RenderPipelines;
 import net.minecraft.client.gui.DrawContext;
+import net.minecraft.client.texture.NativeImage;
+import net.minecraft.client.texture.NativeImageBackedTexture;
+import net.minecraft.util.Identifier;
 import org.lwjgl.glfw.GLFW;
 
+import java.awt.Graphics2D;
+import java.awt.RenderingHints;
+import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import javax.imageio.ImageIO;
 
 /**
- * Compact media pill: a single HudStyle row with the current track and a small
- * play/pause mark. Windows media sessions are read by a small PowerShell helper,
- * because the mod itself has no native bridge. The helper writes media.txt and its
- * output goes to media.log; the mod only reads the file from onTick, never from the
- * render pass, and restarts the helper if it dies.
+ * Compact media pill. When a track is available it is two HudStyle rows tall: the
+ * title on top in bold, the artist below in the dim colour, with the media icon (or the
+ * album cover written by the helper) on the left and the play/pause mark on the right.
+ * Without a track it falls back to the old one-row "нет трека" pill. Windows media
+ * sessions are read by a small PowerShell helper, because the mod itself has no native
+ * bridge. The helper writes media.txt and its output goes to media.log; the mod only
+ * reads the files from onTick, never from the render pass, and restarts the helper if
+ * it dies.
  */
 public class MediaPlayer extends HudWidget {
     private static final long READ_INTERVAL_MS = 500L;
     private static final long RESTART_DELAY_MS = 3000L;
     private static final long LOG_LIMIT_BYTES = 512L * 1024L;
+    private static final long COVER_RETRY_MS = 1000L;
     private static final int MAX_WIDTH = 190;
     private static final int GAP = 2;
+    /** Album cover stays a fixed 16x16 thumb regardless of the source image size. */
+    private static final int COVER_SIZE = 16;
+    private static final String COVER_FILE = "media-cover.png";
+    private static final Identifier COVER_ID = Identifier.of("cheatclient", "media_cover");
     /**
      * Font Awesome play/pause, i.e. the ▶ / ⏸ shapes; Inter (the text font) has no
      * U+23F8, so the mark comes from the bundled FA solid font like the potion icon.
@@ -50,6 +66,12 @@ public class MediaPlayer extends HudWidget {
     private String artist = "";
     private String status = "";
     private int lastWidth = 64;
+    private int lastHeight = HudStyle.HEIGHT * 2;
+    /** Set while a cover texture is registered under {@link #COVER_ID}. */
+    private boolean coverReady;
+    private long coverModified = Long.MIN_VALUE;
+    private long coverSize = -1L;
+    private long lastCoverLoad;
 
     public MediaPlayer() {
         super("MediaPlayer", "Плеер-плашка: трек, исполнитель, пауза и переключение", -95, -120);
@@ -67,6 +89,9 @@ public class MediaPlayer extends HudWidget {
     @Override
     public void onEnable() {
         resetTrack();
+        // A cover left from the previous track must not stick to the next one.
+        clearCover();
+        lastCoverLoad = 0L;
         startHelper();
     }
 
@@ -74,6 +99,7 @@ public class MediaPlayer extends HudWidget {
     public void onDisable() {
         stopHelper();
         resetTrack();
+        clearCover();
     }
 
     @Override
@@ -139,42 +165,180 @@ public class MediaPlayer extends HudWidget {
     }
 
     public int widgetHeight() {
-        return HudStyle.HEIGHT;
+        return lastHeight;
     }
 
     public void renderWidget(DrawContext context, boolean preview) {
         TextRenderer tr = MinecraftClient.getInstance().textRenderer;
-        boolean hasTrack;
+        String shownTitle;
+        String shownArtist;
         boolean playing;
-        String line;
         if (preview) {
-            hasTrack = true;
+            shownTitle = "Midnight City";
+            shownArtist = "M83";
             playing = true;
-            line = "♪ Midnight City — M83";
         } else {
-            hasTrack = !title.isEmpty();
+            shownTitle = title;
+            shownArtist = artist;
             playing = "playing".equalsIgnoreCase(status);
-            line = hasTrack
-                    ? "♪ " + title + (artist.isEmpty() ? "" : " — " + artist)
-                    : "нет трека";
         }
-        int indicator = hasTrack ? GAP + HudStyle.ICON : 0;
-        String shown = UiFont.HUD.trim(tr, line, MAX_WIDTH - HudStyle.PADDING * 2 - indicator);
-        int width = HudStyle.PADDING * 2 + UiFont.HUD.width(tr, shown) + indicator;
-        width = Math.min(MAX_WIDTH, width);
-        lastWidth = width;
-
         int x = screenX();
         int y = screenY();
+        if (shownTitle.isEmpty()) {
+            renderEmpty(context, tr, x, y);
+        } else {
+            renderTrack(context, tr, x, y, shownTitle, shownArtist, playing);
+        }
+    }
+
+    /** One 12px row for the "nothing is playing" state, exactly like the old pill. */
+    private void renderEmpty(DrawContext context, TextRenderer tr, int x, int y) {
+        String line = UiFont.HUD.trim(tr, "нет трека", MAX_WIDTH - HudStyle.PADDING * 2);
+        int width = Math.min(MAX_WIDTH, HudStyle.PADDING * 2 + UiFont.HUD.width(tr, line));
+        lastWidth = width;
+        lastHeight = HudStyle.HEIGHT;
         Theme.rounded(context, x, y, width, HudStyle.HEIGHT, HudStyle.HEIGHT / 2, 0x8A0B0C10);
         Theme.border(context, x, y, width, HudStyle.HEIGHT, HudStyle.HEIGHT / 2, 0x22FFFFFF);
-        int baseline = UiFont.HUD.baselineInBox(y, HudStyle.HEIGHT);
-        UiFont.HUD.drawBaseline(context, tr, shown, x + HudStyle.PADDING, baseline, Theme.TEXT);
-        if (hasTrack) {
-            // FA glyphs keep their own ink box; share the text baseline for the mark.
-            UiFont.FA.drawRightBaseline(context, tr, playing ? MARK_PLAY : MARK_PAUSE,
-                    x + width - HudStyle.PADDING, baseline,
-                    playing ? Theme.ACCENT : Theme.TEXT_DIM);
+        UiFont.HUD.drawBaseline(context, tr, line, x + HudStyle.PADDING,
+                UiFont.HUD.baselineInBox(y, HudStyle.HEIGHT), Theme.TEXT);
+    }
+
+    /** Two 12px rows: bold title on top, dim artist below, icon/cover left, mark right. */
+    private void renderTrack(DrawContext context, TextRenderer tr, int x, int y,
+                             String titleText, String artistText, boolean playing) {
+        int height = HudStyle.HEIGHT * 2;
+        int left = coverReady ? COVER_SIZE : HudStyle.ICON;
+        String mark = playing ? MARK_PLAY : MARK_PAUSE;
+        int markWidth = UiFont.FA.width(tr, mark);
+        int textX = x + HudStyle.PADDING + left + GAP;
+        // The text gets what the left block, the mark and the paddings leave of MAX_WIDTH.
+        int textMax = Math.max(0, MAX_WIDTH - (HudStyle.PADDING + left + GAP)
+                - (GAP + markWidth + HudStyle.PADDING));
+        String shownTitle = UiFont.HUD_BOLD.trim(tr, titleText, textMax);
+        String shownArtist = UiFont.HUD.trim(tr, artistText, textMax);
+        int content = Math.max(UiFont.HUD_BOLD.width(tr, shownTitle),
+                UiFont.HUD.width(tr, shownArtist));
+        int width = Math.min(MAX_WIDTH,
+                HudStyle.PADDING * 2 + left + GAP * 2 + content + markWidth);
+        lastWidth = width;
+        lastHeight = height;
+
+        Theme.rounded(context, x, y, width, height, height / 2, 0x8A0B0C10);
+        Theme.border(context, x, y, width, height, height / 2, 0x22FFFFFF);
+        if (coverReady) {
+            // The stored texture is already COVER_SIZE x COVER_SIZE, so it is drawn 1:1.
+            context.drawTexture(RenderPipelines.GUI_TEXTURED, COVER_ID,
+                    x + HudStyle.PADDING, y + (height - COVER_SIZE) / 2, 0.0f, 0.0f,
+                    COVER_SIZE, COVER_SIZE, COVER_SIZE, COVER_SIZE,
+                    COVER_SIZE, COVER_SIZE, 0xFFFFFFFF);
+        } else {
+            // HudStyle.drawIcon centres the glyph inside one HEIGHT row; centre that row
+            // in the tall pill instead of keeping the icon on the title line.
+            HudStyle.drawIcon(context, x + HudStyle.PADDING - 2,
+                    y + (height - HudStyle.HEIGHT) / 2, HudStyle.Icon.MEDIA, Theme.ACCENT);
+        }
+        UiFont.HUD_BOLD.drawBaseline(context, tr, shownTitle, textX,
+                UiFont.HUD_BOLD.baselineInBox(y, HudStyle.HEIGHT), Theme.TEXT);
+        UiFont.HUD.drawBaseline(context, tr, shownArtist, textX,
+                UiFont.HUD.baselineInBox(y + HudStyle.HEIGHT, HudStyle.HEIGHT), Theme.TEXT_DIM);
+        UiFont.FA.drawRightBaseline(context, tr, mark, x + width - HudStyle.PADDING,
+                UiFont.HUD.baselineInBox(y, height),
+                playing ? Theme.ACCENT : Theme.TEXT_DIM);
+    }
+
+    /**
+     * The media helper may drop an album thumbnail next to media.txt. It is uploaded
+     * only when the file stamp changes, and any failure falls back to the MEDIA glyph,
+     * so a broken or half-written PNG can never break the HUD.
+     */
+    private void refreshCover(long now) {
+        Path file = directory().resolve(COVER_FILE);
+        long modified;
+        long size;
+        try {
+            if (Files.notExists(file)) {
+                clearCover();
+                return;
+            }
+            modified = Files.getLastModifiedTime(file).toMillis();
+            size = Files.size(file);
+        } catch (IOException exception) {
+            clearCover();
+            return;
+        }
+        if (modified == coverModified && size == coverSize) {
+            return;
+        }
+        // A helper that rewrites the file every poll must not upload a texture every tick.
+        if (now - lastCoverLoad < COVER_RETRY_MS) {
+            return;
+        }
+        lastCoverLoad = now;
+        loadCover(file, modified, size);
+    }
+
+    private void loadCover(Path file, long modified, long size) {
+        coverModified = modified;
+        coverSize = size;
+        try {
+            BufferedImage source = ImageIO.read(file.toFile());
+            if (source == null) {
+                throw new IOException("Unsupported cover image");
+            }
+            BufferedImage scaled = new BufferedImage(COVER_SIZE, COVER_SIZE,
+                    BufferedImage.TYPE_INT_ARGB);
+            Graphics2D graphics = scaled.createGraphics();
+            try {
+                graphics.setRenderingHint(RenderingHints.KEY_INTERPOLATION,
+                        RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+                graphics.setRenderingHint(RenderingHints.KEY_RENDERING,
+                        RenderingHints.VALUE_RENDER_QUALITY);
+                graphics.drawImage(source, 0, 0, COVER_SIZE, COVER_SIZE, null);
+            } finally {
+                graphics.dispose();
+            }
+            NativeImage image = new NativeImage(NativeImage.Format.RGBA,
+                    COVER_SIZE, COVER_SIZE, false);
+            for (int py = 0; py < COVER_SIZE; py++) {
+                for (int px = 0; px < COVER_SIZE; px++) {
+                    image.setColorArgb(px, py, scaled.getRGB(px, py));
+                }
+            }
+            NativeImageBackedTexture texture;
+            try {
+                texture = new NativeImageBackedTexture(
+                        () -> "cheatclient media cover", image);
+            } catch (RuntimeException exception) {
+                image.close();
+                throw exception;
+            }
+            try {
+                mc.getTextureManager().registerTexture(COVER_ID, texture);
+            } catch (RuntimeException exception) {
+                texture.close();
+                throw exception;
+            }
+            coverReady = true;
+        } catch (IOException | RuntimeException exception) {
+            clearCover();
+            // Remember the failed stamp so a corrupt file is retried only after it changes.
+            coverModified = modified;
+            coverSize = size;
+            CheatClient.LOGGER.warn("Media cover failed to load from {}", file, exception);
+        }
+    }
+
+    private void clearCover() {
+        coverModified = Long.MIN_VALUE;
+        coverSize = -1L;
+        if (!coverReady) {
+            return;
+        }
+        coverReady = false;
+        try {
+            mc.getTextureManager().destroyTexture(COVER_ID);
+        } catch (RuntimeException ignored) {
+            // The texture manager may already be shutting down.
         }
     }
 
@@ -183,6 +347,7 @@ public class MediaPlayer extends HudWidget {
             return;
         }
         lastRead = now;
+        refreshCover(now);
         Path state = directory().resolve("media.txt");
         try {
             if (Files.notExists(state)) {
