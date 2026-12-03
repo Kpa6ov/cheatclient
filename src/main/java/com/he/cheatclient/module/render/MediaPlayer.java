@@ -616,7 +616,9 @@ public class MediaPlayer extends HudWidget {
         float titleSize = Math.max(MIN_TITLE_SIZE, BASE_TITLE_SIZE * s);
         float artistSize = Math.max(MIN_ARTIST_SIZE, BASE_ARTIST_SIZE * s);
         float timeSize = Math.max(MIN_TIME_SIZE, BASE_TIME_SIZE * s);
-        int timeWidth = textWidth(timecode, Weight.MEDIUM, timeSize);
+        // Measure a fixed template instead of the live clock: otherwise the panel changes
+        // width whenever a digit grows, and the centred panel jitters every second.
+        int timeWidth = textWidth("00:00 / 00:00", Weight.MEDIUM, timeSize);
         int buttonsRight = buttonX + 3 * buttonSize + 2 * buttonGap;
         int right = Math.max(Math.max(barX + barWidth, timeX + timeWidth), buttonsRight);
         int width = right + padding;
@@ -868,7 +870,7 @@ public class MediaPlayer extends HudWidget {
         int buttonGap = Math.max(0, Math.round(BUTTON_GAP * s));
         int buttonsRight = buttonX + 3 * buttonSize + 2 * buttonGap;
         int timeRight = Math.round(TIME_X * s)
-                + rawTextWidth(DEFAULT_TIMECODE, Weight.MEDIUM,
+                + rawTextWidth("00:00 / 00:00", Weight.MEDIUM,
                 Math.max(MIN_TIME_SIZE, BASE_TIME_SIZE * s));
         int right = Math.max(Math.max(barRight, timeRight), buttonsRight);
         return right + padding;
