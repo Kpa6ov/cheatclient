@@ -43,8 +43,21 @@ public final class HudEditor {
     private static final int STATS_PREVIEW_HEIGHT = 30;
     /** Bottom-right resize handle: a 6x6 accent square, like a window corner. */
     private static final int RESIZE_MARKER = 6;
+    /** Solid accent fill of the handle, always drawn so the corner can be found. */
+    private static final int RESIZE_MARKER_FILL = 0xFF6BD98A;
+    /** Dark 1 px outline around the handle: the green corner must read on light content too. */
+    private static final int RESIZE_MARKER_OUTLINE = 0xFF000000;
     /** Extra pixels around the handle that still start the resize, so it is easy to grab. */
     private static final int RESIZE_GRAB = 3;
+    /** Gap between a frame and its caption, in logical GUI pixels. */
+    private static final int LABEL_GAP = 2;
+    /** Caption plate: dark translucent, so the dim name reads over any HUD content. */
+    private static final int LABEL_BACKGROUND = 0x88000000;
+    /** Caption plate corner radius, the same 2 px chip radius the rest of the HUD uses. */
+    private static final int LABEL_RADIUS = 2;
+    /** Inner padding of the caption plate around the name. */
+    private static final int LABEL_PAD_X = 2;
+    private static final int LABEL_PAD_Y = 1;
 
     private static boolean open;
     /** Off by default: the user asked for a calm screen and turns the grid on with G. */
@@ -62,6 +75,8 @@ public final class HudEditor {
     private static float resizeStartScale;
     private static int resizeStartWidth;
     private static int resizeStartHeight;
+    /** True once the current corner drag actually changed the widget scale. */
+    private static boolean resizeChanged;
     private static int guideX = -1;
     private static int guideY = -1;
 
@@ -85,6 +100,7 @@ public final class HudEditor {
         open = value;
         dragging = -1;
         draggingWidget = null;
+        resizeChanged = false;
         guideX = -1;
         guideY = -1;
     }
@@ -93,6 +109,7 @@ public final class HudEditor {
         open = !open;
         dragging = -1;
         draggingWidget = null;
+        resizeChanged = false;
         guideX = -1;
         guideY = -1;
     }
@@ -127,6 +144,14 @@ public final class HudEditor {
         context.fill(0, screenH / 2, screenW, screenH / 2 + 1, AXIS_COLOR);
     }
 
+    /** One element frame plus the caption that has to be drawn outside it. */
+    private record Caption(int frameX, int frameY, int frameH, String text) {
+    }
+
+    /** A drawn widget preview and its hover state, kept for the handle pass. */
+    private record Preview(HudWidget widget, boolean hovered) {
+    }
+
     public static void render(DrawContext context, int mouseX, int mouseY, GuiMetrics m) {
         if (!open || CheatClient.MODULES == null) {
             return;
@@ -134,10 +159,14 @@ public final class HudEditor {
         MinecraftClient client = MinecraftClient.getInstance();
         int screenW = client.getWindow().getScaledWidth();
         int screenH = client.getWindow().getScaledHeight();
+        List<Caption> captions = new ArrayList<>();
+        List<Preview> previews = new ArrayList<>();
 
         TargetHUD target = CheatClient.MODULES.get(TargetHUD.class);
         if (target != null) {
             previewTarget(context, m, target, mouseX, mouseY);
+            captions.add(new Caption(target.panelLeft() - 2, target.panelTop() - 2,
+                    target.panelHeight() + 4, target.name));
         }
 
         HudStats stats = CheatClient.MODULES.get(HudStats.class);
@@ -153,14 +182,32 @@ public final class HudEditor {
             if (module instanceof HudWidget widget) {
                 renderPreview(context, widget);
                 // The frame and the handle follow the scaled size, never the raw one.
-                boolean hovered = frame(context, m, widget.screenX() - 2, widget.screenY() - 2,
-                        widget.scaledWidth() + 4, widget.scaledHeight() + 4, widget.name,
-                        mouseX, mouseY);
-                if (!widget.hasOwnScale()
-                        && (hovered || (dragging == 3 && widget == draggingWidget))) {
-                    drawResizeHandle(context, widget);
-                    drawScaleLabel(context, widget);
-                }
+                int frameX = widget.screenX() - 2;
+                int frameY = widget.screenY() - 2;
+                int frameW = widget.scaledWidth() + 4;
+                int frameH = widget.scaledHeight() + 4;
+                boolean hovered = frame(context, m, frameX, frameY, frameW, frameH, mouseX, mouseY);
+                previews.add(new Preview(widget, hovered));
+                captions.add(new Caption(frameX, frameY, frameH, widget.name));
+            }
+        }
+        // The names are chrome, not part of the HUD they describe: draw every caption
+        // after all previews and frames, so no later preview can paint over it, and
+        // before the handles, so a caption can never hide a resize marker.
+        for (Caption caption : captions) {
+            drawCaption(context, caption);
+        }
+        for (Preview preview : previews) {
+            HudWidget widget = preview.widget();
+            if (widget.hasOwnScale()) {
+                continue;
+            }
+            // Always visible, not only on hover: the corner is the only resize
+            // affordance, and a hover-only handle looked like "no handle at all"
+            // in the editor (a still screenshot never shows it).
+            drawResizeHandle(context, widget);
+            if (preview.hovered() || (dragging == 3 && widget == draggingWidget)) {
+                drawScaleLabel(context, widget);
             }
         }
     }
@@ -197,22 +244,26 @@ public final class HudEditor {
 
     /** True on the handle or within a few pixels of it, so the corner is easy to grab. */
     private static boolean onResizeHandle(HudWidget widget, double mouseX, double mouseY) {
-        int right = widget.screenX() + widget.scaledWidth();
-        int bottom = widget.screenY() + widget.scaledHeight();
-        return mouseX >= right - RESIZE_MARKER - RESIZE_GRAB
-                && mouseX <= right + RESIZE_GRAB
-                && mouseY >= bottom - RESIZE_MARKER - RESIZE_GRAB
-                && mouseY <= bottom + RESIZE_GRAB;
+        int left = resizeHandleLeft(widget);
+        int top = resizeHandleTop(widget);
+        return mouseX >= left - RESIZE_GRAB
+                && mouseX <= left + RESIZE_MARKER + RESIZE_GRAB
+                && mouseY >= top - RESIZE_GRAB
+                && mouseY <= top + RESIZE_MARKER + RESIZE_GRAB;
     }
 
-    /** The 6x6 semi-transparent accent square that starts a resize. */
+    /**
+     * The 6x6 accent square that starts a resize. It is drawn for every resizable widget
+     * on every frame: with the handle visible only while hovered it was impossible to
+     * discover, and the downscaled editor viewport hides a subtle 3 px hint completely.
+     * A dark 1 px frame keeps the green corner readable over bright HUD content.
+     */
     private static void drawResizeHandle(DrawContext context, HudWidget widget) {
         int left = resizeHandleLeft(widget);
         int top = resizeHandleTop(widget);
-        Theme.rounded(context, left, top, RESIZE_MARKER, RESIZE_MARKER, 2,
-                Theme.alpha(Theme.ACCENT, 170));
-        Theme.border(context, left, top, RESIZE_MARKER, RESIZE_MARKER, 2,
-                Theme.alpha(Theme.ACCENT, 235));
+        Theme.rounded(context, left - 1, top - 1, RESIZE_MARKER + 2, RESIZE_MARKER + 2, 2,
+                RESIZE_MARKER_OUTLINE);
+        Theme.rounded(context, left, top, RESIZE_MARKER, RESIZE_MARKER, 1, RESIZE_MARKER_FILL);
     }
 
     /** "150%" above the handle while the widget is hovered or being resized. */
@@ -224,15 +275,51 @@ public final class HudEditor {
                 Theme.ACCENT);
     }
 
-    /** Thin outline with a caption, drawn around every draggable element. */
+    /** Thin outline drawn around every draggable element; the name is a separate pass. */
     private static boolean frame(DrawContext context, GuiMetrics m, int x, int y, int w, int h,
-                                 String label, int mouseX, int mouseY) {
+                                 int mouseX, int mouseY) {
         boolean hovered = inside(mouseX, mouseY, x, y, w, h);
         Theme.rounded(context, x, y, w, h, m.radius(3), Theme.alpha(Theme.ACCENT, hovered ? 26 : 12));
         Theme.border(context, x, y, w, h, m.radius(3), Theme.alpha(Theme.ACCENT, hovered ? 200 : 100));
-        UiFont.SMALL_BOLD.draw(context, MinecraftClient.getInstance().textRenderer, label,
-                x + 3, y - 10, Theme.ACCENT);
         return hovered;
+    }
+
+    /**
+     * Draws the name of one editor element outside its frame: a small dim caption on a
+     * translucent dark plate, {@link #LABEL_GAP} px above the frame. A widget at the top
+     * edge has no room above, so its caption flips below the frame. The plate is capped
+     * to the HUD canvas and the name is trimmed with an ellipsis, so the viewport scissor
+     * can never cut it off.
+     */
+    private static void drawCaption(DrawContext context, Caption caption) {
+        if (caption.text() == null || caption.text().isEmpty()) {
+            return;
+        }
+        MinecraftClient client = MinecraftClient.getInstance();
+        var textRenderer = client.textRenderer;
+        int canvasW = client.getWindow().getScaledWidth();
+        int canvasH = client.getWindow().getScaledHeight();
+        int textHeight = Math.max(1, Math.round(UiFont.HUD.capHeight()));
+        int plateHeight = textHeight + LABEL_PAD_Y * 2;
+        int left = Math.max(0, caption.frameX() + LABEL_GAP);
+        int top = caption.frameY() - LABEL_GAP - plateHeight;
+        if (top < 0) {
+            // No room above the frame: the element sits at the top edge, so go below.
+            top = caption.frameY() + caption.frameH() + LABEL_GAP;
+        }
+        top = Math.max(0, Math.min(canvasH - plateHeight, top));
+        int maxText = canvasW - left - LABEL_PAD_X * 2;
+        if (maxText <= 0) {
+            return;
+        }
+        String text = UiFont.HUD.trim(textRenderer, caption.text(), maxText);
+        if (text.isEmpty()) {
+            return;
+        }
+        int plateWidth = UiFont.HUD.width(textRenderer, text) + LABEL_PAD_X * 2;
+        Theme.rounded(context, left, top, plateWidth, plateHeight, LABEL_RADIUS, LABEL_BACKGROUND);
+        UiFont.HUD.drawBaseline(context, textRenderer, text, left + LABEL_PAD_X,
+                UiFont.HUD.baselineInBox(top, plateHeight), Theme.TEXT_DIM);
     }
 
     /**
@@ -246,7 +333,7 @@ public final class HudEditor {
         int w = target.panelWidth();
         int h = target.panelHeight();
         frame(context, m, target.panelLeft() - 2, target.panelTop() - 2, w + 4, h + 4,
-                target.name, mouseX, mouseY);
+                mouseX, mouseY);
     }
 
     /** Sample stats row: armor icons with durability, food, pearls, apples. */
@@ -283,33 +370,27 @@ public final class HudEditor {
         return mouseX >= x && mouseX < x + w && mouseY >= y && mouseY < y + h;
     }
 
+    /**
+     * Press on the HUD canvas. The resize check is deliberately a separate branch that
+     * runs before any move: the corner handle lives inside the widget frame, so if the
+     * body-drag check ran first it would swallow every corner press (the widget would
+     * move instead of scaling, which is exactly what the corner looked like: "not
+     * draggable"). A press on the handle always starts a resize, no prior selection is
+     * needed, because the handle is now always visible and is its own target.
+     */
     public static boolean click(double mouseX, double mouseY) {
         if (!open || CheatClient.MODULES == null) {
             return false;
+        }
+        // 1) The corner handle: start a resize and stop here, never a move.
+        if (startResize(mouseX, mouseY)) {
+            return true;
         }
         MinecraftClient client = MinecraftClient.getInstance();
         int screenW = client.getWindow().getScaledWidth();
         int screenH = client.getWindow().getScaledHeight();
 
-        // The corner handle wins over the body drag: it sits inside the frame, so a
-        // click there must start a resize instead of moving the widget. Widgets that
-        // scale themselves (MediaPlayer) keep their own Scale setting and get no handle.
-        for (var module : CheatClient.MODULES.all()) {
-            if (module instanceof HudWidget widget && !widget.hasOwnScale()
-                    && onResizeHandle(widget, mouseX, mouseY)) {
-                dragging = 3;
-                draggingWidget = widget;
-                grabX = (int) mouseX;
-                grabY = (int) mouseY;
-                dragLeft = widget.screenX();
-                dragTop = widget.screenY();
-                resizeStartScale = widget.scale();
-                resizeStartWidth = widget.scaledWidth();
-                resizeStartHeight = widget.scaledHeight();
-                return true;
-            }
-        }
-
+        // 2) Body drag for the elements that are not widgets: TargetHUD and HudStats.
         TargetHUD target = CheatClient.MODULES.get(TargetHUD.class);
         if (target != null) {
             int left = target.panelLeft();
@@ -340,6 +421,7 @@ public final class HudEditor {
                 return true;
             }
         }
+        // 3) Body drag for HUD widgets, using the scaled box (widgetWidth() * scale).
         for (var module : CheatClient.MODULES.all()) {
             if (module instanceof HudWidget widget
                     && inside(mouseX, mouseY, widget.screenX() - 2, widget.screenY() - 2,
@@ -354,6 +436,32 @@ public final class HudEditor {
                 dragTop = widget.screenY();
                 return true;
             }
+        }
+        return false;
+    }
+
+    /**
+     * Starts a corner resize if the press landed in any resizable widget's handle
+     * (the 6x6 marker plus {@link #RESIZE_GRAB} px of slack on each side). The state
+     * grabbed here is the baseline for {@link #resize(HudWidget, double, double)}.
+     */
+    private static boolean startResize(double mouseX, double mouseY) {
+        for (var module : CheatClient.MODULES.all()) {
+            if (!(module instanceof HudWidget widget) || widget.hasOwnScale()
+                    || !onResizeHandle(widget, mouseX, mouseY)) {
+                continue;
+            }
+            dragging = 3;
+            draggingWidget = widget;
+            grabX = (int) mouseX;
+            grabY = (int) mouseY;
+            dragLeft = widget.screenX();
+            dragTop = widget.screenY();
+            resizeStartScale = widget.scale();
+            resizeStartWidth = widget.scaledWidth();
+            resizeStartHeight = widget.scaledHeight();
+            resizeChanged = false;
+            return true;
         }
         return false;
     }
@@ -405,7 +513,11 @@ public final class HudEditor {
         }
         float dx = (float) (mouseX - grabX) / resizeStartWidth;
         float dy = (float) (mouseY - grabY) / resizeStartHeight;
+        float previous = widget.scale();
         widget.setScale(resizeStartScale * (1.0f + (dx + dy) * 0.5f));
+        if (widget.scale() != previous) {
+            resizeChanged = true;
+        }
     }
 
     /**
@@ -548,11 +660,20 @@ public final class HudEditor {
     }
 
     public static void release() {
-        if (dragging >= 0 && CheatClient.CONFIG != null) {
-            CheatClient.CONFIG.save();
+        if (dragging >= 0) {
+            if (dragging == 3 && draggingWidget != null && resizeChanged) {
+                CheatClient.LOGGER.info("[hud] {} resized to {}%", draggingWidget.name,
+                        Math.round(draggingWidget.scale() * 100f));
+            }
+            // The new Widget Scale lives in the module's NumberSetting, exactly like the
+            // offset, so one save here persists both the move and the size.
+            if (CheatClient.CONFIG != null) {
+                CheatClient.CONFIG.save();
+            }
         }
         dragging = -1;
         draggingWidget = null;
+        resizeChanged = false;
         guideX = -1;
         guideY = -1;
     }

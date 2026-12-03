@@ -5,6 +5,7 @@ import com.he.cheatclient.multi.GameSession;
 import com.he.cheatclient.module.Category;
 import com.he.cheatclient.module.Module;
 import com.he.cheatclient.module.misc.Multiacc;
+import com.he.cheatclient.module.misc.Profiles;
 import com.he.cheatclient.module.render.HUD;
 import com.he.cheatclient.module.render.MediaPlayer;
 import com.he.cheatclient.util.Lang;
@@ -70,6 +71,24 @@ public class ClickGuiScreen extends Screen {
     private String configRenameFrom = "";
     private String editingConfig = "";
 
+    // Profiles module: card grid inside the side panel plus its three overlays.
+    private final List<ProfileCard> profileCards = new ArrayList<>();
+    private final List<Anim> profileHovers = new ArrayList<>();
+    private int profileGridClipTop;
+    private int profileGridClipBottom;
+    private boolean profileMenuOpen;
+    private String profileMenuTarget;
+    private int profileMenuX;
+    private int profileMenuY;
+    private String profileRenaming;
+    private final StringBuilder profileRenameBuffer = new StringBuilder();
+    private boolean profileRenameReplaceAll;
+    private Rect profileRenameRect = new Rect(0, 0, 0, 0);
+    private String profileViewName;
+    private int profileViewScroll;
+    private int profileViewMaxScroll;
+    private Rect profileViewRect = new Rect(0, 0, 0, 0);
+
     private enum ConfigMode {
         NONE,
         CREATE,
@@ -127,6 +146,7 @@ public class ClickGuiScreen extends Screen {
     protected void init() {
         searchFocused = false;
         resetTooltip();
+        resetProfileOverlays();
         // Saved category may have lost all its modules after a re-sort.
         if (CheatClient.MODULES != null && CheatClient.MODULES.byCategory(category).isEmpty()) {
             category = Category.COMBAT;
@@ -187,6 +207,7 @@ public class ClickGuiScreen extends Screen {
         HudEditor.render(context, mouseX, mouseY, m);
         drawSettingHint(context, mouseX, mouseY);
         drawConfigMenu(context, mouseX, mouseY);
+        drawProfileOverlays(context, mouseX, mouseY);
         UiFont.setScale(1f);
         // The media player is a floating widget rather than part of the GUI chrome, so
         // it is drawn on top of the window: its transport buttons stay visible and
@@ -564,14 +585,25 @@ public class ClickGuiScreen extends Screen {
             top += Math.round(UiFont.SMALL.capHeight()) + m.dp(8);
             context.fill(innerX, top, innerX + innerW, top + 1, Theme.BORDER);
             top += m.dp(8);
+            // The Profiles module swaps its old mode row for a card grid; the
+            // remaining rows (keybinds, AutoLoad, Announce) follow underneath.
+            Profiles gridProfiles = expandedModule instanceof Profiles profiles ? profiles : null;
+            int gridHeight = gridProfiles == null ? 0 : profileGridHeight(gridProfiles);
+            int gridGap = gridProfiles == null ? 0 : m.dp(10);
+            int rowsTop = top + gridHeight + gridGap;
             int visible = py + ph - m.dp(6) - top;
-            int height = expandedCard.layoutRowsAt(m, px, top - Math.round(panelScroll), pw);
+            int height = (rowsTop - top)
+                    + expandedCard.layoutRowsAt(m, px, rowsTop - Math.round(panelScroll), pw);
             panelMaxScroll = Math.max(0, height - visible);
             panelScroll = Math.max(0f, Math.min(panelMaxScroll, panelScroll));
             if (panelScroll > 0.5f) {
-                height = expandedCard.layoutRowsAt(m, px, top - Math.round(panelScroll), pw);
+                expandedCard.layoutRowsAt(m, px, rowsTop - Math.round(panelScroll), pw);
             }
             context.enableScissor(px + 1, top, px + pw - 1, py + ph - 1);
+            if (gridProfiles != null) {
+                drawProfileGrid(context, mouseX, mouseY, gridProfiles, innerX,
+                        top - Math.round(panelScroll), innerW, top, py + ph - 1);
+            }
             expandedCard.renderRows(context, mouseX, mouseY, textRenderer);
             context.disableScissor();
             if (panelMaxScroll > 0.5f) {
@@ -602,6 +634,10 @@ public class ClickGuiScreen extends Screen {
             if (!setting.visible() || setting instanceof com.he.cheatclient.setting.KeybindSetting) {
                 continue;
             }
+            // Profiles draws its selector as a card grid; never list the hidden mode row.
+            if (hovered instanceof Profiles && "Profile".equals(setting.name)) {
+                continue;
+            }
             if (shownCount >= 5) {
                 break;
             }
@@ -625,6 +661,426 @@ public class ClickGuiScreen extends Screen {
         int barY = top + Math.round(travel * (panelScroll / Math.max(1f, panelMaxScroll)));
         Theme.rounded(context, x, top, m.dp(2), trackH, m.radius(1), Theme.alpha(Theme.BORDER, 120));
         Theme.rounded(context, x, barY, m.dp(2), barH, m.radius(1), Theme.alpha(Theme.ACCENT, 150));
+    }
+
+    // ------------------------------------------------------------------
+    // Profiles module: card grid, context menu, rename field and preview.
+    // ------------------------------------------------------------------
+
+    private static final int PROFILE_COLUMNS = 3;
+    private static final int PROFILE_CARD_FILL = 0xCC15171D;
+    private static final int PROFILE_CARD_BORDER = 0x22FFFFFF;
+
+    private record ProfileCard(String name, Rect rect) {
+    }
+
+    private int profileGridHeight(Profiles profiles) {
+        int count = profiles.profileInfos().size();
+        int grid;
+        if (count == 0) {
+            grid = m.dp(34);
+        } else {
+            int rows = (count + PROFILE_COLUMNS - 1) / PROFILE_COLUMNS;
+            grid = rows * m.dp(54) + (rows - 1) * m.dp(8);
+        }
+        return grid + m.dp(6) + Math.round(UiFont.SMALL.lineHeight());
+    }
+
+    private Anim profileHover(int index) {
+        while (profileHovers.size() <= index) {
+            profileHovers.add(new Anim(0f, 120f));
+        }
+        return profileHovers.get(index);
+    }
+
+    /**
+     * Three cards per row, 86x54 design px: name on top, enabled module count
+     * small underneath. Left click applies, right click opens the context menu.
+     */
+    private void drawProfileGrid(DrawContext context, int mouseX, int mouseY, Profiles profiles,
+                                 int x, int y, int innerW, int clipTop, int clipBottom) {
+        profileCards.clear();
+        profileGridClipTop = clipTop;
+        profileGridClipBottom = clipBottom;
+        List<Profiles.ProfileInfo> infos = profiles.profileInfos();
+        int cardW = m.dp(86);
+        int cardH = m.dp(54);
+        int gap = m.dp(8);
+        int gridW = PROFILE_COLUMNS * cardW + (PROFILE_COLUMNS - 1) * gap;
+        int gridX = x + Math.max(0, (innerW - gridW) / 2);
+        boolean panelHovered = inside(mouseX, mouseY, panelRect.x(), panelRect.y(),
+                panelRect.w(), panelRect.h());
+        if (infos.isEmpty()) {
+            int boxW = Math.min(innerW, gridW);
+            int boxH = m.dp(28);
+            Theme.rounded(context, gridX, y, boxW, boxH, m.radius(4), PROFILE_CARD_FILL);
+            Theme.border(context, gridX, y, boxW, boxH, m.radius(4), PROFILE_CARD_BORDER);
+            UiFont.SMALL.drawBaseline(context, textRenderer,
+                    UiFont.SMALL.trim(textRenderer, "профилей нет — сохрани текущее", boxW - m.dp(12)),
+                    gridX + m.dp(6), UiFont.SMALL.baselineInBox(y, boxH), Theme.TEXT_DIM);
+        } else {
+            for (int index = 0; index < infos.size(); index++) {
+                Profiles.ProfileInfo info = infos.get(index);
+                int column = index % PROFILE_COLUMNS;
+                int row = index / PROFILE_COLUMNS;
+                int cardX = gridX + column * (cardW + gap);
+                int cardY = y + row * (cardH + gap);
+                profileCards.add(new ProfileCard(info.name(), new Rect(cardX, cardY, cardW, cardH)));
+                boolean visible = cardY + cardH > clipTop && cardY < clipBottom;
+                boolean hovered = visible && panelHovered
+                        && inside(mouseX, mouseY, cardX, cardY, cardW, cardH);
+                Anim anim = profileHover(index);
+                anim.target(hovered ? 1f : 0f);
+                float hoverValue = anim.value();
+                boolean active = profiles.isActive(info.name());
+                boolean renaming = info.name().equals(profileRenaming);
+
+                Theme.rounded(context, cardX, cardY, cardW, cardH, m.radius(4), PROFILE_CARD_FILL);
+                if (hoverValue > 0.01f && !active) {
+                    Theme.rounded(context, cardX + 1, cardY + 1, cardW - 2, cardH - 2,
+                            m.radius(3), Theme.alpha(Theme.ACCENT, Math.round(20f * hoverValue)));
+                }
+                int border = active ? Theme.alpha(Theme.ACCENT, 170)
+                        : hovered || renaming ? Theme.ACCENT : PROFILE_CARD_BORDER;
+                Theme.border(context, cardX, cardY, cardW, cardH, m.radius(4), border);
+
+                int left = cardX + m.dp(7);
+                if (active) {
+                    Theme.rounded(context, cardX + m.dp(4), cardY + m.dp(8),
+                            m.dp(2), cardH - m.dp(16), m.radius(1), Theme.ACCENT);
+                    left = cardX + m.dp(10);
+                }
+                int textW = Math.max(m.dp(16), cardW - (left - cardX) - m.dp(6));
+                UiFont.BODY.drawBaseline(context, textRenderer,
+                        UiFont.BODY.trim(textRenderer, info.name(), textW),
+                        left, cardY + m.dp(14) + Math.round(UiFont.BODY.capHeight()),
+                        active ? Theme.ACCENT : Theme.TEXT);
+                UiFont.SMALL.drawBaseline(context, textRenderer,
+                        UiFont.SMALL.trim(textRenderer, Profiles.modulesLabel(info.enabledModules()), textW),
+                        left, cardY + cardH - m.dp(9),
+                        active ? Theme.alpha(Theme.ACCENT, 190) : Theme.TEXT_DIM);
+            }
+        }
+        int hintBaseline = y + profileGridHeight(profiles) - Math.round(UiFont.SMALL.lineHeight())
+                + Math.round(UiFont.SMALL.capHeight());
+        UiFont.SMALL.drawBaseline(context, textRenderer,
+                UiFont.SMALL.trim(textRenderer, "ЛКМ — применить · ПКМ — меню", innerW),
+                x, hintBaseline, Theme.TEXT_DIM);
+    }
+
+    private Rect profileCardRect(String name) {
+        for (ProfileCard card : profileCards) {
+            if (card.name().equals(name)) {
+                return card.rect();
+            }
+        }
+        return null;
+    }
+
+    private void openProfileMenu(String name, double mouseX, double mouseY) {
+        profileMenuTarget = name;
+        profileMenuX = (int) mouseX;
+        profileMenuY = (int) mouseY;
+        profileMenuOpen = true;
+    }
+
+    private void activateProfileMenuItem(int index) {
+        String target = profileMenuTarget;
+        profileMenuOpen = false;
+        profileMenuTarget = null;
+        if (target == null) {
+            return;
+        }
+        Profiles profiles = CheatClient.MODULES == null ? null : CheatClient.MODULES.get(Profiles.class);
+        if (profiles == null) {
+            return;
+        }
+        switch (index) {
+            case 0 -> beginProfileRename(target);
+            case 1 -> {
+                showToast(profiles.saveCurrent(target));
+                Theme.uiSound();
+            }
+            case 2 -> {
+                profileViewName = target;
+                profileViewScroll = 0;
+                profileViewMaxScroll = 0;
+                Theme.uiSound();
+            }
+            default -> {
+            }
+        }
+    }
+
+    /** Right-click menu next to the card: rename, overwrite, preview. */
+    private void drawProfileMenu(DrawContext context, int mouseX, int mouseY) {
+        if (!profileMenuOpen || profileMenuTarget == null) {
+            return;
+        }
+        List<String> items = List.of("Переименовать", "Сохранить текущее", "Просмотр");
+        int itemH = m.dp(20);
+        int pad = m.dp(4);
+        int width = m.dp(120);
+        for (String item : items) {
+            width = Math.max(width, UiFont.SMALL.width(textRenderer, item) + m.dp(24));
+        }
+        int boxH = items.size() * itemH + pad * 2;
+        int x = GuiMetrics.clamp(profileMenuX, wx + m.dp(8), wx + ww - m.dp(8) - width);
+        int y = GuiMetrics.clamp(profileMenuY, wy + titleH + tabsH,
+                statusY - m.dp(8) - boxH);
+        Theme.panel(context, x, y, width, boxH, m.radius(Theme.RADIUS - 2), Theme.SURFACE_ALT);
+        int itemY = y + pad;
+        for (int index = 0; index < items.size(); index++) {
+            String item = items.get(index);
+            boolean hovered = inside(mouseX, mouseY, x + pad, itemY, width - pad * 2, itemH);
+            if (hovered) {
+                Theme.rounded(context, x + pad, itemY, width - pad * 2, itemH,
+                        m.radius(2), Theme.alpha(Theme.ACCENT, 30));
+            }
+            UiFont.SMALL.draw(context, textRenderer, item, x + m.dp(10), itemY + m.dp(6),
+                    hovered ? Theme.ACCENT : Theme.TEXT);
+            int picked = index;
+            hits.add(new Hit(new Rect(x + pad, itemY, width - pad * 2, itemH),
+                    () -> activateProfileMenuItem(picked)));
+            itemY += itemH;
+        }
+    }
+
+    private void beginProfileRename(String name) {
+        profileRenaming = name;
+        profileRenameBuffer.setLength(0);
+        profileRenameBuffer.append(name);
+        profileRenameReplaceAll = true;
+        profileViewName = null;
+        Theme.uiSound();
+    }
+
+    private void commitProfileRename() {
+        String from = profileRenaming;
+        profileRenaming = null;
+        profileRenameReplaceAll = false;
+        String to = profileRenameBuffer.toString().trim();
+        profileRenameBuffer.setLength(0);
+        if (from == null || to.isEmpty() || to.equalsIgnoreCase(from)) {
+            return;
+        }
+        Profiles profiles = CheatClient.MODULES == null ? null : CheatClient.MODULES.get(Profiles.class);
+        if (profiles == null) {
+            return;
+        }
+        showToast(profiles.renameProfile(from, to));
+        if (profileViewName != null && profileViewName.equalsIgnoreCase(from)) {
+            profileViewName = null;
+        }
+        Theme.uiSound();
+    }
+
+    private void cancelProfileRename() {
+        profileRenaming = null;
+        profileRenameReplaceAll = false;
+        profileRenameBuffer.setLength(0);
+        Theme.uiSound();
+    }
+
+    /** Inline keyboard editor anchored under the card being renamed. */
+    private void drawProfileRename(DrawContext context, int mouseX, int mouseY) {
+        if (profileRenaming == null) {
+            return;
+        }
+        int boxW = m.dp(220);
+        int boxH = m.dp(66);
+        Rect card = profileCardRect(profileRenaming);
+        int x = card == null ? wx + (ww - boxW) / 2 : card.x() + card.w() / 2 - boxW / 2;
+        int y = card == null ? wy + wh / 3 : card.y() + card.h() + m.dp(6);
+        x = GuiMetrics.clamp(x, wx + m.dp(10), wx + ww - m.dp(10) - boxW);
+        y = GuiMetrics.clamp(y, wy + titleH + tabsH + m.dp(4), statusY - m.dp(8) - boxH);
+        profileRenameRect = new Rect(x, y, boxW, boxH);
+        Theme.panel(context, x, y, boxW, boxH, m.radius(Theme.RADIUS - 2), Theme.SURFACE_ALT);
+        int pad = m.dp(7);
+        UiFont.SMALL_BOLD.drawBaselineTracked(context, textRenderer, "ИМЯ ПРОФИЛЯ",
+                x + pad, y + pad + Math.round(UiFont.SMALL_BOLD.capHeight()), Theme.TEXT_DIM, 1);
+        int fieldY = y + m.dp(24);
+        int fieldH = m.dp(20);
+        int fieldW = boxW - pad * 2;
+        Theme.rounded(context, x + pad, fieldY, fieldW, fieldH, m.radius(3), Theme.SURFACE);
+        Theme.border(context, x + pad, fieldY, fieldW, fieldH, m.radius(3), Theme.ACCENT);
+        String shown = profileRenameBuffer.isEmpty() ? "новое имя" : profileRenameBuffer.toString();
+        int textX = x + pad + m.dp(6);
+        int fieldBaseline = UiFont.SMALL.baselineInBox(fieldY, fieldH);
+        String visible = UiFont.SMALL.tail(textRenderer, shown,
+                Math.max(m.dp(12), fieldW - m.dp(12)));
+        UiFont.SMALL.drawBaseline(context, textRenderer, visible, textX, fieldBaseline,
+                profileRenameBuffer.isEmpty() ? Theme.TEXT_DIM : Theme.TEXT);
+        if ((System.currentTimeMillis() / 500) % 2 == 0) {
+            int caretX = Math.min(textX + UiFont.SMALL.width(textRenderer, visible) + 1,
+                    x + pad + fieldW - m.dp(3));
+            context.fill(caretX, fieldY + m.dp(4), caretX + 1, fieldY + fieldH - m.dp(4), Theme.ACCENT);
+        }
+        UiFont.SMALL.drawBaseline(context, textRenderer,
+                UiFont.SMALL.trim(textRenderer, "Enter — сохранить · Esc — отмена", fieldW),
+                x + pad, y + boxH - m.dp(6), Theme.TEXT_DIM);
+    }
+
+    /** Read-only popover: only the enabled modules of the snapshot, with key settings. */
+    private void drawProfileView(DrawContext context, int mouseX, int mouseY) {
+        if (profileViewName == null) {
+            return;
+        }
+        Profiles profiles = CheatClient.MODULES == null ? null : CheatClient.MODULES.get(Profiles.class);
+        if (profiles == null || CheatClient.CONFIG == null) {
+            profileViewName = null;
+            return;
+        }
+        Profiles.ProfileDetail detail = profiles.detailOf(profileViewName);
+        int width = Math.min(m.dp(340), Math.max(m.dp(220), contentW - 2 * contentPad));
+        int height = Math.min(m.dp(340), Math.max(m.dp(120), listBottom - contentY - 2 * m.pad));
+        int x = panelRect.x() - width - m.dp(8);
+        int y = panelRect.y();
+        if (x < wx + m.dp(8)) {
+            x = wx + m.dp(8);
+            y = statusY - height - m.dp(8);
+        }
+        x = GuiMetrics.clamp(x, wx + m.dp(8), wx + ww - m.dp(8) - width);
+        y = GuiMetrics.clamp(y, contentY + m.dp(4), statusY - m.dp(8) - height);
+        profileViewRect = new Rect(x, y, width, height);
+        Theme.panel(context, x, y, width, height, m.radius(Theme.RADIUS - 2), Theme.SURFACE_ALT);
+
+        int pad = m.dp(10);
+        int headerBaseline = y + pad + Math.round(UiFont.TAB_BOLD.capHeight());
+        int closeSize = m.dp(14);
+        int closeX = x + width - pad - closeSize;
+        int closeY = y + pad - m.dp(3);
+        UiFont.TAB_BOLD.drawBaseline(context, textRenderer,
+                UiFont.TAB_BOLD.trim(textRenderer, profileViewName,
+                        width - pad * 2 - closeSize - m.dp(8)),
+                x + pad, headerBaseline, Theme.ACCENT);
+        boolean closeHovered = inside(mouseX, mouseY, closeX, closeY, closeSize, closeSize);
+        UiFont.BODY.drawCenteredY(context, textRenderer, "×", closeX + closeSize / 2,
+                closeY + closeSize / 2, closeHovered ? Theme.TEXT : Theme.TEXT_DIM);
+        hits.add(new Hit(new Rect(closeX, closeY, closeSize, closeSize), () -> {
+            profileViewName = null;
+            Theme.uiSound();
+        }));
+        int subtitleBaseline = headerBaseline + m.dp(3) + Math.round(UiFont.SMALL.capHeight());
+        UiFont.SMALL.drawBaseline(context, textRenderer,
+                "включено: " + Profiles.modulesLabel(detail.enabledModules()),
+                x + pad, subtitleBaseline, Theme.TEXT_DIM);
+        int dividerY = subtitleBaseline + m.dp(4);
+        context.fill(x + pad, dividerY, x + width - pad, dividerY + 1, Theme.BORDER);
+
+        int contentTop = dividerY + m.dp(7);
+        int contentBottom = y + height - pad;
+        int viewH = Math.max(0, contentBottom - contentTop);
+        int lineH = Math.round(UiFont.SMALL.lineHeight()) + m.dp(2);
+        int nameH = Math.round(UiFont.TAB_BOLD.capHeight()) + m.dp(5);
+        int blockGap = m.dp(6);
+        int total = 0;
+        for (Profiles.ProfileModule module : detail.modules()) {
+            total += nameH + module.settings().size() * lineH + blockGap;
+        }
+        profileViewMaxScroll = Math.max(0, total - viewH);
+        profileViewScroll = GuiMetrics.clamp(profileViewScroll, 0, profileViewMaxScroll);
+        if (profileViewMaxScroll > 0) {
+            int trackH = contentBottom - contentTop;
+            int barH = Math.max(m.dp(14), Math.round(trackH
+                    * (trackH / (float) (trackH + profileViewMaxScroll))));
+            int travel = Math.max(0, trackH - barH);
+            int barY = contentTop + Math.round(travel
+                    * (profileViewScroll / (float) Math.max(1, profileViewMaxScroll)));
+            int barX = x + width - m.dp(4);
+            Theme.rounded(context, barX, contentTop, m.dp(2), trackH, m.radius(1),
+                    Theme.alpha(Theme.BORDER, 120));
+            Theme.rounded(context, barX, barY, m.dp(2), barH, m.radius(1),
+                    Theme.alpha(Theme.ACCENT, 150));
+        }
+
+        context.enableScissor(x + 1, contentTop, x + width - 1, contentBottom);
+        if (detail.modules().isEmpty()) {
+            UiFont.SMALL.drawBaseline(context, textRenderer, "нет включённых модулей",
+                    x + pad, contentTop + Math.round(UiFont.SMALL.capHeight()), Theme.TEXT_DIM);
+        }
+        int cursor = contentTop - profileViewScroll;
+        for (Profiles.ProfileModule module : detail.modules()) {
+            UiFont.TAB_BOLD.drawBaseline(context, textRenderer,
+                    UiFont.TAB_BOLD.trim(textRenderer, module.name(), width - pad * 2 - m.dp(10)),
+                    x + pad, cursor + Math.round(UiFont.TAB_BOLD.capHeight()), Theme.TEXT);
+            cursor += nameH;
+            for (Profiles.ProfileSetting setting : module.settings()) {
+                int baseline = cursor + Math.round(UiFont.SMALL.capHeight());
+                int valueRight = x + width - pad;
+                int labelX = x + pad + m.dp(10);
+                int labelMax = Math.max(m.dp(24),
+                        (int) ((valueRight - labelX) * 0.44f));
+                String label = UiFont.SMALL.trim(textRenderer, setting.label(), labelMax);
+                UiFont.SMALL.drawBaseline(context, textRenderer, label, labelX, baseline,
+                        Theme.TEXT_DIM);
+                int valueMax = Math.max(m.dp(16), valueRight
+                        - (labelX + UiFont.SMALL.width(textRenderer, label) + m.dp(6)));
+                UiFont.SMALL.drawRightBaseline(context, textRenderer,
+                        UiFont.SMALL.trim(textRenderer, setting.value(), valueMax),
+                        valueRight, baseline, Theme.TEXT);
+                cursor += lineH;
+            }
+            cursor += blockGap;
+        }
+        context.disableScissor();
+    }
+
+    private void drawProfileOverlays(DrawContext context, int mouseX, int mouseY) {
+        if (tab != Tab.MODULES) {
+            profileMenuOpen = false;
+            profileMenuTarget = null;
+            profileRenaming = null;
+            profileRenameReplaceAll = false;
+            profileRenameBuffer.setLength(0);
+            profileViewName = null;
+            return;
+        }
+        drawProfileView(context, mouseX, mouseY);
+        drawProfileMenu(context, mouseX, mouseY);
+        drawProfileRename(context, mouseX, mouseY);
+    }
+
+    private void resetProfileOverlays() {
+        profileMenuOpen = false;
+        profileMenuTarget = null;
+        profileRenaming = null;
+        profileRenameReplaceAll = false;
+        profileRenameBuffer.setLength(0);
+        profileViewName = null;
+        profileViewScroll = 0;
+        profileViewMaxScroll = 0;
+        profileCards.clear();
+    }
+
+    /** Card hit test: left applies, right opens the menu. Rows below stay clickable. */
+    private boolean profileGridClick(Click click) {
+        if (profileCards.isEmpty() || !(panelModule instanceof Profiles profiles)) {
+            return false;
+        }
+        double mouseX = click.x();
+        double mouseY = click.y();
+        if (mouseY < profileGridClipTop || mouseY >= profileGridClipBottom) {
+            return false;
+        }
+        if (!inside(mouseX, mouseY, panelRect.x(), panelRect.y(), panelRect.w(), panelRect.h())) {
+            return false;
+        }
+        for (ProfileCard card : profileCards) {
+            Rect rect = card.rect();
+            if (!inside(mouseX, mouseY, rect.x(), rect.y(), rect.w(), rect.h())) {
+                continue;
+            }
+            if (click.button() == 1) {
+                openProfileMenu(card.name(), mouseX, mouseY);
+                Theme.uiSound();
+            } else if (click.button() == 0) {
+                showToast(profiles.applyProfile(card.name()));
+                Theme.uiSound();
+            }
+            return true;
+        }
+        return false;
     }
 
     /** Configs tab: named snapshots, right-click for the create/edit menu. */
@@ -1478,6 +1934,11 @@ public class ClickGuiScreen extends Screen {
     public boolean mouseClicked(Click click, boolean doubled) {
         double mouseX = click.x();
         double mouseY = click.y();
+        // The rename field is modal: Enter saves, Esc cancels, clicks are swallowed
+        // so the card grid underneath cannot apply a profile by accident.
+        if (profileRenaming != null) {
+            return true;
+        }
         // The HUD editor button sits in the titlebar, so it has to answer first. The
         // live media pill is drawn under the GUI and its hit rectangle can cover this
         // part of the titlebar on scaled-down windows (high GUI scale): a media-first
@@ -1513,6 +1974,12 @@ public class ClickGuiScreen extends Screen {
         }
         // A click that missed every menu item closes the menu.
         menuOpen = false;
+        profileMenuOpen = false;
+        if (profileViewName != null && inside(mouseX, mouseY, profileViewRect.x(),
+                profileViewRect.y(), profileViewRect.w(), profileViewRect.h())) {
+            // The preview popover of the Profiles module owns this area.
+            return true;
+        }
         if (tab == Tab.CONFIGS) {
             int fieldY = statusY - m.dp(40);
             int fieldW = Math.max(m.dp(120), contentW - 2 * contentPad - m.dp(90));
@@ -1548,6 +2015,9 @@ public class ClickGuiScreen extends Screen {
             return super.mouseClicked(click, doubled);
         }
         if (tab == Tab.MODULES) {
+            if (profileGridClick(click)) {
+                return true;
+            }
             if (inside(mouseX, mouseY, panelRect.x(), panelRect.y(), panelRect.w(), panelRect.h())
                     && panelModule != null
                     && card(panelModule).clickRows(mouseX, mouseY, click.button())) {
@@ -1614,6 +2084,16 @@ public class ClickGuiScreen extends Screen {
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double horizontalAmount, double verticalAmount) {
+        // Wheel over the profile preview scrolls its module list.
+        if (profileViewName != null
+                && inside(mouseX, mouseY, profileViewRect.x(), profileViewRect.y(),
+                        profileViewRect.w(), profileViewRect.h())
+                && profileViewMaxScroll > 0.5f) {
+            profileViewScroll = GuiMetrics.clamp(profileViewScroll
+                            - (int) Math.round(verticalAmount * Math.max(m.dp(18), m.rowH * 2)),
+                    0, profileViewMaxScroll);
+            return true;
+        }
         // Wheel over the side panel scrolls its settings, not the module list.
         if (inside(mouseX, mouseY, panelRect.x(), panelRect.y(), panelRect.w(), panelRect.h())
                 && panelMaxScroll > 0.5f) {
@@ -1638,6 +2118,30 @@ public class ClickGuiScreen extends Screen {
         int key = input.key();
         if (key == GLFW.GLFW_KEY_F2 || key == GLFW.GLFW_KEY_F11) {
             return super.keyPressed(input);
+        }
+        if (profileRenaming != null) {
+            if (key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER) {
+                commitProfileRename();
+            } else if (key == GLFW.GLFW_KEY_ESCAPE) {
+                cancelProfileRename();
+            } else if (key == GLFW.GLFW_KEY_BACKSPACE) {
+                if (profileRenameReplaceAll) {
+                    profileRenameBuffer.setLength(0);
+                } else if (profileRenameBuffer.length() > 0) {
+                    profileRenameBuffer.setLength(profileRenameBuffer.length() - 1);
+                }
+                profileRenameReplaceAll = false;
+            }
+            return true;
+        }
+        if (profileViewName != null && key == GLFW.GLFW_KEY_ESCAPE) {
+            profileViewName = null;
+            return true;
+        }
+        if (profileMenuOpen && key == GLFW.GLFW_KEY_ESCAPE) {
+            profileMenuOpen = false;
+            profileMenuTarget = null;
+            return true;
         }
         if (configNameFocused) {
             if (key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER) {
@@ -1710,6 +2214,23 @@ public class ClickGuiScreen extends Screen {
 
     @Override
     public boolean charTyped(CharInput input) {
+        if (profileRenaming != null) {
+            String typed = input.asString();
+            if (typed.length() == 1) {
+                char typedChar = typed.charAt(0);
+                // File names: letters, digits and underscore only.
+                if (Character.isLetterOrDigit(typedChar) || typedChar == '_') {
+                    if (profileRenameReplaceAll) {
+                        profileRenameBuffer.setLength(0);
+                        profileRenameReplaceAll = false;
+                    }
+                    if (profileRenameBuffer.length() < 32) {
+                        profileRenameBuffer.append(typedChar);
+                    }
+                }
+            }
+            return true;
+        }
         if (configNameFocused) {
             String typed = input.asString();
             if (typed.length() == 1 && typed.charAt(0) >= 32 && typed.charAt(0) != 127
@@ -1718,7 +2239,7 @@ public class ClickGuiScreen extends Screen {
             }
             return true;
         }
-        if (menuOpen) {
+        if (menuOpen || profileMenuOpen) {
             return true;
         }
         if (!searchFocused) {
