@@ -1,6 +1,7 @@
 package com.he.cheatclient.module.render;
 
 import com.he.cheatclient.CheatClient;
+import com.he.cheatclient.gui.ClickGuiScreen;
 import com.he.cheatclient.gui.Theme;
 import com.he.cheatclient.gui.UiFont;
 import com.he.cheatclient.mixin.AbstractTextureAccessor;
@@ -108,6 +109,11 @@ import javax.imageio.ImageIO;
  * open this widget is skipped there and the screen overlay pass draws it after the
  * complete screen render instead (see {@link #renderOverScreen(DrawContext)}), so the
  * panel keeps the same brightness it has in the world and is not covered by the screen.
+ *
+ * <p>While the {@link ClickGuiScreen} is open the panel is not drawn at all - neither by
+ * the HUD pass nor by an overlay - and it does not claim clicks: over the ClickGUI it
+ * covered the window header, the search field and the tabs, which the user never asked
+ * for. On every other screen (inventory, chest, ...) it behaves exactly as before.
  */
 public class MediaPlayer extends HudWidget {
     /**
@@ -914,6 +920,13 @@ public class MediaPlayer extends HudWidget {
     }
 
     public void renderWidget(DrawContext context, boolean preview) {
+        if (!preview && mc.currentScreen instanceof ClickGuiScreen) {
+            // The ClickGUI owns the whole screen and already draws a full-size window with
+            // its header, search field and tabs: a floating player on top of that covered
+            // exactly the controls the user needs. Hidden here for the HUD pass; the
+            // ClickGUI also no longer calls the widget itself.
+            return;
+        }
         if (!preview && mc.currentScreen instanceof HandledScreen) {
             // A container screen darkens everything the HUD pass draws, and the screen
             // overlay pass draws this panel again after the complete screen render
@@ -935,6 +948,11 @@ public class MediaPlayer extends HudWidget {
      * {@code HandledScreen.mouseClicked} before vanilla sees them.
      */
     public void renderOverScreen(DrawContext context) {
+        if (mc.currentScreen instanceof ClickGuiScreen) {
+            // Same rule as the HUD pass: no player over the ClickGUI. The overlay is only
+            // registered for container screens, but the guard keeps the intent explicit.
+            return;
+        }
         if (!isEnabled() || mc.player == null || mc.options.hudHidden) {
             return;
         }
@@ -1620,6 +1638,11 @@ public class MediaPlayer extends HudWidget {
      * @return true when the point is inside the player panel, i.e. the click was consumed
      */
     public boolean handleClick(double mouseX, double mouseY, int button) {
+        if (mc.currentScreen instanceof ClickGuiScreen) {
+            // The panel is not drawn while the ClickGUI is open, so it must not claim
+            // clicks there either: those belong to the GUI's own cards and rows.
+            return false;
+        }
         // The HUD only draws with a player in the world; a stale rect from the last
         // session must not swallow menu clicks.
         if (!isEnabled() || mc.player == null) {

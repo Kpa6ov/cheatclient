@@ -14,6 +14,7 @@ public class Win32Input {
     [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr hWnd, out RECT rect);
     [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr hWnd, ref POINT point);
     [DllImport("user32.dll")] public static extern IntPtr FindWindow(string cls, string title);
+    [DllImport("user32.dll")] public static extern uint MapVirtualKey(uint code, uint mapType);
     public struct RECT { public int Left, Top, Right, Bottom; }
     public struct POINT { public int X, Y; }
 }
@@ -42,9 +43,12 @@ function Press-Key([string]$name, [int]$holdMs = 60) {
               RSHIFT = 0xA1; TAB = 0x09; G = 0x47; E = 0x45; H = 0x48 }
     $vk = $map[$name.ToUpper()]
     if (-not $vk) { throw "unknown key $name" }
-    [Win32Input]::keybd_event([byte]$vk, 0, 0, [UIntPtr]::Zero)
+    $scan = [byte]([Win32Input]::MapVirtualKey([uint32]$vk, 0) -band 0xFF)
+    $ext = 0
+    if ($name.ToUpper() -eq 'RSHIFT') { $ext = 1 }
+    [Win32Input]::keybd_event([byte]$vk, $scan, [uint32]$ext, [UIntPtr]::Zero)
     Start-Sleep -Milliseconds $holdMs
-    [Win32Input]::keybd_event([byte]$vk, 0, 2, [UIntPtr]::Zero)
+    [Win32Input]::keybd_event([byte]$vk, $scan, [uint32](2 -bor $ext), [UIntPtr]::Zero)
     Start-Sleep -Milliseconds 120
 }
 

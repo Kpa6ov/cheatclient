@@ -7,7 +7,6 @@ import com.he.cheatclient.module.Module;
 import com.he.cheatclient.module.misc.Multiacc;
 import com.he.cheatclient.module.misc.Profiles;
 import com.he.cheatclient.module.render.HUD;
-import com.he.cheatclient.module.render.MediaPlayer;
 import com.he.cheatclient.util.Lang;
 import net.minecraft.client.font.TextRenderer;
 import net.minecraft.client.gui.Click;
@@ -88,6 +87,8 @@ public class ClickGuiScreen extends Screen {
     private int profileViewScroll;
     private int profileViewMaxScroll;
     private Rect profileViewRect = new Rect(0, 0, 0, 0);
+    /** Dashed "+ Новый" card at the end of the grid; null while the grid is not drawn. */
+    private Rect profileCreateRect;
 
     private enum ConfigMode {
         NONE,
@@ -209,15 +210,10 @@ public class ClickGuiScreen extends Screen {
         drawConfigMenu(context, mouseX, mouseY);
         drawProfileOverlays(context, mouseX, mouseY);
         UiFont.setScale(1f);
-        // The media player is a floating widget rather than part of the GUI chrome, so
-        // it is drawn on top of the window: its transport buttons stay visible and
-        // clickable while the ClickGUI is open, instead of being buried under the opaque
-        // panel (the HUD copy behind it is not reachable). It keeps its HUD position, so
-        // a player moved with the HUD editor also moves here.
-        MediaPlayer media = CheatClient.MODULES == null ? null : CheatClient.MODULES.get(MediaPlayer.class);
-        if (media != null && media.isEnabled() && client.player != null) {
-            media.renderWidget(context, false);
-        }
+        // The media player is not drawn here any more: its floating panel covered the
+        // GUI's own header, search field and tabs, which the user never asked for. The
+        // widget itself skips the HUD pass while this screen is open (see
+        // MediaPlayer.renderWidget), so the player only exists on world/container screens.
     }
 
     /** Tooltip for the setting under the cursor, drawn last so nothing clips it. */
@@ -674,14 +670,17 @@ public class ClickGuiScreen extends Screen {
     private record ProfileCard(String name, Rect rect) {
     }
 
+    /**
+     * Height the grid reserves in the panel. The grid always ends with the "+ Новый"
+     * card, so even an empty profile list still occupies one card row; with no
+     * profiles a one-line hint is reserved above it instead of the legend below.
+     */
     private int profileGridHeight(Profiles profiles) {
         int count = profiles.profileInfos().size();
-        int grid;
+        int rows = (count + 1 + PROFILE_COLUMNS - 1) / PROFILE_COLUMNS;
+        int grid = rows * m.dp(54) + (rows - 1) * m.dp(8);
         if (count == 0) {
-            grid = m.dp(34);
-        } else {
-            int rows = (count + PROFILE_COLUMNS - 1) / PROFILE_COLUMNS;
-            grid = rows * m.dp(54) + (rows - 1) * m.dp(8);
+            return Math.round(UiFont.SMALL.lineHeight()) + m.dp(4) + grid;
         }
         return grid + m.dp(6) + Math.round(UiFont.SMALL.lineHeight());
     }
@@ -696,10 +695,14 @@ public class ClickGuiScreen extends Screen {
     /**
      * Three cards per row, 86x54 design px: name on top, enabled module count
      * small underneath. Left click applies, right click opens the context menu.
+     * The grid always ends with the dashed "+ Новый" card: a left click saves the
+     * live state under the first free {@code profile_N} name, so the panel always
+     * offers a way to create a profile, even when none exist yet.
      */
     private void drawProfileGrid(DrawContext context, int mouseX, int mouseY, Profiles profiles,
                                  int x, int y, int innerW, int clipTop, int clipBottom) {
         profileCards.clear();
+        profileCreateRect = null;
         profileGridClipTop = clipTop;
         profileGridClipBottom = clipBottom;
         List<Profiles.ProfileInfo> infos = profiles.profileInfos();
@@ -710,62 +713,127 @@ public class ClickGuiScreen extends Screen {
         int gridX = x + Math.max(0, (innerW - gridW) / 2);
         boolean panelHovered = inside(mouseX, mouseY, panelRect.x(), panelRect.y(),
                 panelRect.w(), panelRect.h());
+        int lineH = Math.round(UiFont.SMALL.lineHeight());
+        int gridY = y;
         if (infos.isEmpty()) {
-            int boxW = Math.min(innerW, gridW);
-            int boxH = m.dp(28);
-            Theme.rounded(context, gridX, y, boxW, boxH, m.radius(4), PROFILE_CARD_FILL);
-            Theme.border(context, gridX, y, boxW, boxH, m.radius(4), PROFILE_CARD_BORDER);
+            // Nothing to click in the grid area yet, so say what the create card does.
             UiFont.SMALL.drawBaseline(context, textRenderer,
-                    UiFont.SMALL.trim(textRenderer, "профилей нет — сохрани текущее", boxW - m.dp(12)),
-                    gridX + m.dp(6), UiFont.SMALL.baselineInBox(y, boxH), Theme.TEXT_DIM);
-        } else {
-            for (int index = 0; index < infos.size(); index++) {
-                Profiles.ProfileInfo info = infos.get(index);
-                int column = index % PROFILE_COLUMNS;
-                int row = index / PROFILE_COLUMNS;
-                int cardX = gridX + column * (cardW + gap);
-                int cardY = y + row * (cardH + gap);
-                profileCards.add(new ProfileCard(info.name(), new Rect(cardX, cardY, cardW, cardH)));
-                boolean visible = cardY + cardH > clipTop && cardY < clipBottom;
-                boolean hovered = visible && panelHovered
-                        && inside(mouseX, mouseY, cardX, cardY, cardW, cardH);
-                Anim anim = profileHover(index);
-                anim.target(hovered ? 1f : 0f);
-                float hoverValue = anim.value();
-                boolean active = profiles.isActive(info.name());
-                boolean renaming = info.name().equals(profileRenaming);
+                    UiFont.SMALL.trim(textRenderer, "Профилей нет — нажми + Новый", innerW),
+                    x, y + Math.round(UiFont.SMALL.capHeight()), Theme.TEXT_DIM);
+            gridY = y + lineH + m.dp(4);
+        }
+        int total = infos.size() + 1;
+        for (int index = 0; index < total; index++) {
+            int column = index % PROFILE_COLUMNS;
+            int row = index / PROFILE_COLUMNS;
+            int cardX = gridX + column * (cardW + gap);
+            int cardY = gridY + row * (cardH + gap);
+            boolean visible = cardY + cardH > clipTop && cardY < clipBottom;
+            boolean hovered = visible && panelHovered
+                    && inside(mouseX, mouseY, cardX, cardY, cardW, cardH);
+            Anim anim = profileHover(index);
+            anim.target(hovered ? 1f : 0f);
+            float hoverValue = anim.value();
+            if (index == infos.size()) {
+                drawProfileCreateCard(context, cardX, cardY, cardW, cardH, hovered, hoverValue);
+                continue;
+            }
+            Profiles.ProfileInfo info = infos.get(index);
+            profileCards.add(new ProfileCard(info.name(), new Rect(cardX, cardY, cardW, cardH)));
+            boolean active = profiles.isActive(info.name());
+            boolean renaming = info.name().equals(profileRenaming);
 
-                Theme.rounded(context, cardX, cardY, cardW, cardH, m.radius(4), PROFILE_CARD_FILL);
-                if (hoverValue > 0.01f && !active) {
-                    Theme.rounded(context, cardX + 1, cardY + 1, cardW - 2, cardH - 2,
-                            m.radius(3), Theme.alpha(Theme.ACCENT, Math.round(20f * hoverValue)));
-                }
-                int border = active ? Theme.alpha(Theme.ACCENT, 170)
-                        : hovered || renaming ? Theme.ACCENT : PROFILE_CARD_BORDER;
-                Theme.border(context, cardX, cardY, cardW, cardH, m.radius(4), border);
+            Theme.rounded(context, cardX, cardY, cardW, cardH, m.radius(4), PROFILE_CARD_FILL);
+            if (hoverValue > 0.01f && !active) {
+                Theme.rounded(context, cardX + 1, cardY + 1, cardW - 2, cardH - 2,
+                        m.radius(3), Theme.alpha(Theme.ACCENT, Math.round(20f * hoverValue)));
+            }
+            int border = active ? Theme.alpha(Theme.ACCENT, 170)
+                    : hovered || renaming ? Theme.ACCENT : PROFILE_CARD_BORDER;
+            Theme.border(context, cardX, cardY, cardW, cardH, m.radius(4), border);
 
-                int left = cardX + m.dp(7);
-                if (active) {
-                    Theme.rounded(context, cardX + m.dp(4), cardY + m.dp(8),
-                            m.dp(2), cardH - m.dp(16), m.radius(1), Theme.ACCENT);
-                    left = cardX + m.dp(10);
+            int left = cardX + m.dp(7);
+            if (active) {
+                Theme.rounded(context, cardX + m.dp(4), cardY + m.dp(8),
+                        m.dp(2), cardH - m.dp(16), m.radius(1), Theme.ACCENT);
+                left = cardX + m.dp(10);
+            }
+            int textW = Math.max(m.dp(16), cardW - (left - cardX) - m.dp(6));
+            UiFont.BODY.drawBaseline(context, textRenderer,
+                    UiFont.BODY.trim(textRenderer, info.name(), textW),
+                    left, cardY + m.dp(14) + Math.round(UiFont.BODY.capHeight()),
+                    active ? Theme.ACCENT : Theme.TEXT);
+            UiFont.SMALL.drawBaseline(context, textRenderer,
+                    UiFont.SMALL.trim(textRenderer, Profiles.modulesLabel(info.enabledModules()), textW),
+                    left, cardY + cardH - m.dp(9),
+                    active ? Theme.alpha(Theme.ACCENT, 190) : Theme.TEXT_DIM);
+        }
+        if (!infos.isEmpty()) {
+            int rows = (total + PROFILE_COLUMNS - 1) / PROFILE_COLUMNS;
+            int gridHeight = rows * cardH + (rows - 1) * gap;
+            int hintBaseline = gridY + gridHeight + m.dp(6) + Math.round(UiFont.SMALL.capHeight());
+            UiFont.SMALL.drawBaseline(context, textRenderer,
+                    UiFont.SMALL.trim(textRenderer, "ЛКМ — применить · ПКМ — меню", innerW),
+                    x, hintBaseline, Theme.TEXT_DIM);
+        }
+    }
+
+    /** Dashed last card of the grid; the only element with a dashed border in the GUI. */
+    private void drawProfileCreateCard(DrawContext context, int cardX, int cardY, int cardW,
+                                       int cardH, boolean hovered, float hoverValue) {
+        profileCreateRect = new Rect(cardX, cardY, cardW, cardH);
+        Theme.rounded(context, cardX, cardY, cardW, cardH, m.radius(4), PROFILE_CARD_FILL);
+        if (hoverValue > 0.01f) {
+            Theme.rounded(context, cardX + 1, cardY + 1, cardW - 2, cardH - 2,
+                    m.radius(3), Theme.alpha(Theme.ACCENT, Math.round(18f * hoverValue)));
+        }
+        drawDashedBorder(context, cardX, cardY, cardW, cardH,
+                hovered ? Theme.ACCENT : Theme.alpha(Theme.TEXT_DIM, 170));
+        String label = UiFont.BODY.trim(textRenderer, "+ Новый", cardW - m.dp(10));
+        UiFont.BODY.drawCenteredBaseline(context, textRenderer, label,
+                cardX + cardW / 2, cardY + cardH / 2f + UiFont.BODY.capHeight() / 2f,
+                hovered ? Theme.ACCENT : Theme.TEXT);
+    }
+
+    /** 1px dashed rectangle: equal dash/gap steps along all four edges. */
+    private void drawDashedBorder(DrawContext context, int x, int y, int width, int height,
+                                  int color) {
+        int dash = Math.max(2, m.dp(3));
+        int step = dash + Math.max(2, m.dp(3));
+        for (int offset = 0; offset < width; offset += step) {
+            int length = Math.min(dash, width - offset);
+            context.fill(x + offset, y, x + offset + length, y + 1, color);
+            context.fill(x + offset, y + height - 1, x + offset + length, y + height, color);
+        }
+        for (int offset = 0; offset < height; offset += step) {
+            int length = Math.min(dash, height - offset);
+            context.fill(x, y + offset, x + 1, y + offset + length, color);
+            context.fill(x + width - 1, y + offset, x + width, y + offset + length, color);
+        }
+    }
+
+    /** Left click on "+ Новый": save the live state under the first free profile_N name. */
+    private void createProfileCard(Profiles profiles) {
+        showToast(profiles.saveCurrent(nextProfileName()));
+        Theme.uiSound();
+    }
+
+    private String nextProfileName() {
+        List<String> taken = CheatClient.CONFIG == null ? List.of() : CheatClient.CONFIG.profiles();
+        for (int index = 1; index <= 9999; index++) {
+            String candidate = "profile_" + index;
+            boolean used = false;
+            for (String name : taken) {
+                if (name.equalsIgnoreCase(candidate)) {
+                    used = true;
+                    break;
                 }
-                int textW = Math.max(m.dp(16), cardW - (left - cardX) - m.dp(6));
-                UiFont.BODY.drawBaseline(context, textRenderer,
-                        UiFont.BODY.trim(textRenderer, info.name(), textW),
-                        left, cardY + m.dp(14) + Math.round(UiFont.BODY.capHeight()),
-                        active ? Theme.ACCENT : Theme.TEXT);
-                UiFont.SMALL.drawBaseline(context, textRenderer,
-                        UiFont.SMALL.trim(textRenderer, Profiles.modulesLabel(info.enabledModules()), textW),
-                        left, cardY + cardH - m.dp(9),
-                        active ? Theme.alpha(Theme.ACCENT, 190) : Theme.TEXT_DIM);
+            }
+            if (!used) {
+                return candidate;
             }
         }
-        int hintBaseline = y + profileGridHeight(profiles) - Math.round(UiFont.SMALL.lineHeight())
-                + Math.round(UiFont.SMALL.capHeight());
-        UiFont.SMALL.drawBaseline(context, textRenderer,
-                UiFont.SMALL.trim(textRenderer, "ЛКМ — применить · ПКМ — меню", innerW),
-                x, hintBaseline, Theme.TEXT_DIM);
+        return "profile_new";
     }
 
     private Rect profileCardRect(String name) {
@@ -1051,11 +1119,12 @@ public class ClickGuiScreen extends Screen {
         profileViewScroll = 0;
         profileViewMaxScroll = 0;
         profileCards.clear();
+        profileCreateRect = null;
     }
 
-    /** Card hit test: left applies, right opens the menu. Rows below stay clickable. */
+    /** Card hit test: left applies, right opens the menu; the create card only creates. */
     private boolean profileGridClick(Click click) {
-        if (profileCards.isEmpty() || !(panelModule instanceof Profiles profiles)) {
+        if (!(panelModule instanceof Profiles profiles)) {
             return false;
         }
         double mouseX = click.x();
@@ -1065,6 +1134,14 @@ public class ClickGuiScreen extends Screen {
         }
         if (!inside(mouseX, mouseY, panelRect.x(), panelRect.y(), panelRect.w(), panelRect.h())) {
             return false;
+        }
+        Rect create = profileCreateRect;
+        if (create != null && inside(mouseX, mouseY, create.x(), create.y(), create.w(), create.h())) {
+            // "+ Новый" has no context menu: only a left click, and it saves at once.
+            if (click.button() == 0) {
+                createProfileCard(profiles);
+            }
+            return true;
         }
         for (ProfileCard card : profileCards) {
             Rect rect = card.rect();
@@ -1950,15 +2027,8 @@ public class ClickGuiScreen extends Screen {
             client.setScreen(new HudEditScreen(this));
             return true;
         }
-        // The media player is drawn on top of the ClickGUI (see render()), so it takes a
-        // click on its cover, bar or transport button before any GUI element drawn under
-        // that spot (module card, slider, ...). A click outside the panel returns false
-        // and the GUI handles it as always. The titlebar HUD button above keeps its own
-        // first chance, so a player positioned near it cannot take the button's click.
-        MediaPlayer media = CheatClient.MODULES == null ? null : CheatClient.MODULES.get(MediaPlayer.class);
-        if (media != null && media.handleClick(mouseX, mouseY, click.button())) {
-            return true;
-        }
+        // The media player is not shown over the ClickGUI, so its panel must not claim
+        // any click here either: every click belongs to the GUI elements below.
         if (HudEditor.click(mouseX, mouseY)) {
             return true;
         }
