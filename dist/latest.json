@@ -1,12 +1,12 @@
 {
-    "version":  "1.0.69",
-    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.69.jar",
-    "sha256":  "a6a80bbe59e0278d718fa530ecebecf9a2052097c5020179310edd304faa1646",
+    "version":  "1.0.70",
+    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.70.jar",
+    "sha256":  "f1d51ea0696868e960ca6b34c4e1e617a29ed44edff1ac54ef3354f11a91ea03",
     "notes":  "",
     "changes":  [
-                    "Медиа: таймауты WinRT ограничены 2 с, пустые метаданные больше не затирают трек",
-                    "Хелперы разных клиентов больше не убивают друг друга (токен + heartbeat)",
-                    "Насыщение: золотая обводка иконок еды"
+                    "Насыщение: золото по форме силуэта еды с мягким ореолом",
+                    "Плеер: настройка Scale 50-200 процентов, ширина по содержимому, центр по кнопке паузы",
+                    "Плеер: кнопки назад/пауза/вперёд, клики в GUI и инвентаре"
                 ],
-    "built":  "2026-12-03 02:25"
+    "built":  "2026-12-03 04:07"
 }
