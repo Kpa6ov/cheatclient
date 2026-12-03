@@ -1,12 +1,11 @@
 {
-    "version":  "1.0.73",
-    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.73.jar",
-    "sha256":  "03e4bce45cb7857d4397087af50fcbe80c5e45d14aece01e2c94c9ae7b5e4cc3",
+    "version":  "1.0.74",
+    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.74.jar",
+    "sha256":  "7f34f971237154d8717c565c0c1d3dac59a9bc4ce2ac3309a55412fea3b26338",
     "notes":  "",
     "changes":  [
-                    "Профили: карточки в ClickGUI, ЛКМ применить, ПКМ меню (переименовать/сохранить/просмотр)",
-                    "Редактор HUD: подписи виджетов над рамками, уголок растягивания всегда виден",
-                    "Плеер не дёргается при смене секунд"
+                    "Профили: карточка «+ Новый» с подсказкой при пустом списке",
+                    "Плеер больше не рисуется поверх ClickGUI и не перехватывает там клики"
                 ],
-    "built":  "2026-12-03 16:27"
+    "built":  "2026-12-03 16:40"
 }
