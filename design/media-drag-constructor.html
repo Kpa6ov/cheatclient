@@ -1,0 +1,730 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>cheatclient — плеер руками</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+  :root { --accent:#6bd98a; }
+  * { box-sizing:border-box; user-select:none; -webkit-user-select:none; }
+  html, body { height:100%; }
+  body { margin:0; padding:18px; background:#0b0c10; color:#e8e8ec;
+    font-family:'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+    display:grid; grid-template-columns:300px 1fr; gap:18px; align-items:start; }
+  h1 { font-size:14px; margin:0 0 3px; font-weight:600; }
+  .sub { font-size:11.5px; color:#8a8c94; margin-bottom:14px; line-height:1.55; }
+  .sub b { color:var(--accent); }
+  kbd { background:#23262e; border:1px solid #333; border-radius:4px; padding:0 4px; font-size:10.5px; }
+  .panel { background:#15171d; border:1px solid rgba(255,255,255,.1); border-radius:12px; padding:12px; }
+  .row { display:grid; grid-template-columns:110px 1fr 40px; gap:8px; align-items:center; margin-bottom:7px; font-size:11.5px; }
+  .row label { color:#8a8c94; }
+  .row output { text-align:right; font-variant-numeric:tabular-nums; }
+  input[type=range] { width:100%; accent-color:var(--accent); }
+  .stage { position:relative; border-radius:12px; min-height:430px; display:flex;
+    align-items:center; justify-content:center; overflow:hidden;
+    background:linear-gradient(180deg,#2a3550,#4a5260 55%,#37404e); }
+  #player { position:relative; background:rgba(11,12,16,.62);
+    border:1px solid rgba(255,255,255,.13); overflow:hidden; }
+
+  /* ---------- каждый элемент: absolute + явные width/height ---------- */
+  .item {
+    position:absolute; display:flex; align-items:center;
+    cursor:grab; touch-action:none;
+    min-width:8px; min-height:8px;
+    outline:1px dashed rgba(107,217,138,.55);
+    outline-offset:0;
+  }
+  .item:hover { outline-color:rgba(107,217,138,.95); }
+  .item.sel { outline:2px solid var(--accent); z-index:20; }
+  .item.dragging { cursor:grabbing; }
+  .item > *:not(.handle) { pointer-events:none; }
+
+  /* ---------- уголок-хэндл: 10x10, виден всегда ---------- */
+  .handle {
+    position:absolute; right:0; bottom:0;
+    width:10px; height:10px;
+    background:var(--accent); border:1px solid #0b0c10; border-radius:2px;
+    cursor:nwse-resize; pointer-events:auto; z-index:5;
+  }
+
+  /* ---------- конкретные элементы ---------- */
+  #item-cover { background:linear-gradient(135deg,#7f5af0,#2cb67d); border-radius:3px; }
+  #item-title { font-weight:600; color:#fff; line-height:1; white-space:nowrap; overflow:hidden; }
+  #item-artist { color:#9a9ca6; line-height:1; white-space:nowrap; overflow:hidden; }
+  #item-time { color:#9a9ca6; line-height:1; white-space:nowrap; overflow:hidden;
+    font-variant-numeric:tabular-nums; }
+  #item-bar { background:rgba(255,255,255,.14); border-radius:2px; }
+  #item-bar .fill { position:absolute; left:0; top:0; bottom:0; width:38%;
+    background:var(--accent); border-radius:2px; pointer-events:none; }
+  /* ---------- группа транспортных кнопок: один блок, внутри три иконки ---------- */
+  #item-buttons { justify-content:center; align-items:center; }
+  #item-buttons .btn { flex:0 0 auto; display:inline-flex; align-items:center;
+    justify-content:center; color:var(--accent); }
+  #item-buttons .glyph { display:block; width:100%; height:100%;
+    fill:currentColor; pointer-events:none; }
+
+  /* ---------- направляющие: оси, сетка, линии привязки ---------- */
+  .guides { position:absolute; inset:0; pointer-events:none; }
+  .guides .grid { position:absolute; inset:0; display:none;
+    background-image:
+      repeating-linear-gradient(to right, rgba(255,255,255,.04) 0 1px, transparent 1px 4px),
+      repeating-linear-gradient(to bottom, rgba(255,255,255,.04) 0 1px, transparent 1px 4px); }
+  .guides.grid-on .grid { display:block; }
+  .guides .axis-v { position:absolute; top:0; bottom:0; left:50%; width:0;
+    border-left:1px dashed rgba(107,217,138,.4); }
+  .guides .axis-h { position:absolute; left:0; right:0; top:50%; height:0;
+    border-top:1px dashed rgba(107,217,138,.4); }
+  .guides .axis-v.hot { border-left-color:rgba(107,217,138,.95); }
+  .guides .axis-h.hot { border-top-color:rgba(107,217,138,.95); }
+  .guides .snap { position:absolute; display:none; z-index:2;
+    background:rgba(107,217,138,.9); box-shadow:0 0 5px rgba(107,217,138,.75); }
+  .guides .snap-v { top:0; bottom:0; width:1px; }
+  .guides .snap-h { left:0; right:0; height:1px; }
+  .guides .snap.on { display:block; }
+
+  /* ---------- бейдж с размерами выделенного блока ---------- */
+  .dim { position:absolute; z-index:30; display:none; pointer-events:none;
+    font-size:10px; line-height:1.2; padding:1px 5px; border-radius:4px;
+    background:rgba(11,12,16,.88); border:1px solid rgba(107,217,138,.55);
+    color:#9fe0b5; white-space:nowrap; font-variant-numeric:tabular-nums; }
+
+  .stage-col { display:flex; flex-direction:column; align-items:center; gap:7px; }
+  .status { font-size:11px; color:#9fe0b5; font-variant-numeric:tabular-nums;
+    background:#0e0f14; border:1px solid rgba(255,255,255,.08); border-radius:6px;
+    padding:4px 10px; min-width:214px; min-height:23px; text-align:center;
+    line-height:1.35; white-space:nowrap; }
+  .chk { display:flex; align-items:center; gap:6px; margin:9px 0 0;
+    font-size:11.5px; color:#8a8c94; cursor:pointer; }
+  .chk input { accent-color:var(--accent); margin:0; }
+
+  .hint { position:absolute; left:10px; bottom:8px; font-size:11px;
+    color:#9a9ca6; pointer-events:none; }
+  pre { background:#0e0f14; border:1px solid rgba(255,255,255,.08); border-radius:8px;
+    padding:9px; font-size:10.5px; color:#9fe0b5; overflow:auto; margin:9px 0 0; max-height:200px; }
+  .btns { display:flex; gap:6px; margin-top:8px; }
+  button { background:var(--accent); color:#0b0c10; border:0; border-radius:8px;
+    padding:7px 11px; font-weight:600; font-size:11.5px; cursor:pointer; }
+  button.ghost { background:#23262e; color:#e8e8ec; }
+</style>
+</head>
+<body>
+  <aside>
+    <h1>Плеер руками</h1>
+    <div class="sub">
+      Тащи блок мышью. <kbd>Колесо</kbd> — размер/шрифт,
+      <kbd>Shift</kbd>+колесо — ширина/зазор. Уголок <b>■</b> в правом нижнем
+      углу — растянуть. <kbd>Стрелки</kbd> — сдвиг, <kbd>Del</kbd> — скрыть.
+    </div>
+    <div class="panel" id="panelControls"></div>
+    <label class="chk"><input type="checkbox" id="gridToggle" checked> сетка 4 px</label>
+    <pre id="out"></pre>
+    <div class="btns">
+      <button id="copyBtn" type="button">Скопировать JSON</button>
+      <button id="resetBtn" class="ghost" type="button">Сброс</button>
+    </div>
+  </aside>
+
+  <div class="stage">
+    <div class="stage-col">
+      <div id="player">
+        <div class="guides" id="guides" aria-hidden="true">
+          <div class="grid"></div>
+          <i class="axis axis-v" id="axisV"></i>
+          <i class="axis axis-h" id="axisH"></i>
+          <i class="snap snap-v" id="snapV"></i>
+          <i class="snap snap-h" id="snapH"></i>
+        </div>
+
+        <div class="item" id="item-cover" data-key="cover">
+          <b class="handle" data-k="cover"></b>
+        </div>
+
+        <div class="item" id="item-title" data-key="title">Стокгольмский синдром<b class="handle" data-k="title"></b></div>
+        <div class="item" id="item-artist" data-key="artist">Циркониевый Браслет<b class="handle" data-k="artist"></b></div>
+
+        <div class="item" id="item-bar" data-key="bar">
+          <i class="fill"></i><b class="handle" data-k="bar"></b>
+        </div>
+
+        <div class="item" id="item-time" data-key="time">1:23 / 3:45<b class="handle" data-k="time"></b></div>
+
+        <div class="item" id="item-buttons" data-key="buttons">
+          <span class="btn" aria-hidden="true">
+            <svg class="glyph" viewBox="0 0 24 24" preserveAspectRatio="none">
+              <path d="M6 6h2v12H6V6zm3.5 6L18 18V6l-8.5 6z"></path>
+            </svg>
+          </span>
+          <span class="btn" aria-hidden="true">
+            <svg class="glyph" viewBox="0 0 24 24" preserveAspectRatio="none">
+              <path d="M6 5h4v14H6V5zm8 0h4v14h-4V5z"></path>
+            </svg>
+          </span>
+          <span class="btn" aria-hidden="true">
+            <svg class="glyph" viewBox="0 0 24 24" preserveAspectRatio="none">
+              <path d="M16 6h2v12h-2V6zM6 18l8.5-6L6 6v12z"></path>
+            </svg>
+          </span>
+          <b class="handle" data-k="buttons"></b>
+        </div>
+
+        <div class="dim" id="dimBadge"></div>
+      </div>
+      <div class="status" id="statusLine">x: —  y: —  w: —  h: —</div>
+    </div>
+    <div class="hint">тащи блоки и уголки внутри панели</div>
+  </div>
+
+<script>
+(function () {
+  'use strict';
+
+  /* ======================= данные и константы ======================= */
+  var MIN_SIZE = 8;        // минимальный размер любого блока, px
+  var MIN_FONT = 5;
+  var MAX_FONT = 90;
+  var TEXT_LINE = 1.4;     // высота текстового блока = шрифт * 1.4
+
+  var PANEL_DEFAULTS = { w: 240, h: 110, r: 9 };
+
+  // у каждого элемента ЯВНЫЕ x/y (и w/h, кроме группы кнопок);
+  // у текстов ещё size (шрифт); у группы кнопок — size иконки и gap между ними,
+  // а width/height группы выводятся из них: 3*size + 2*gap на size
+  var DEFAULTS = {
+    cover:   { x: 5,   y: 5,  w: 44,  h: 44, hidden: false },
+    title:   { x: 58,  y: 7,  w: 126, h: 15, size: 11, hidden: false },
+    artist:  { x: 58,  y: 25, w: 112, h: 13, size: 9,  hidden: false },
+    bar:     { x: 58,  y: 43, w: 174, h: 8,  hidden: false },
+    time:    { x: 58,  y: 55, w: 72,  h: 13, size: 9,  hidden: false },
+    buttons: { x: 58,  y: 75, size: 20, gap: 8, hidden: false }
+  };
+
+  var ORDER = ['cover', 'title', 'artist', 'bar', 'time', 'buttons'];
+  var TEXTS = ['title', 'artist', 'time'];
+
+  function clone(o) { return JSON.parse(JSON.stringify(o)); }
+  function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+  function round1(v) { return Math.round(v * 10) / 10; }
+  function isText(key) { return TEXTS.indexOf(key) !== -1; }
+  function isButtons(key) { return key === 'buttons'; }
+  function textHeight(size) { return Math.max(MIN_SIZE, Math.round(size * TEXT_LINE)); }
+  function buttonsWidth(it) { return it.size * 3 + it.gap * 2; }
+  function buttonsHeight(it) { return it.size; }
+
+  var state = clone({ panel: PANEL_DEFAULTS, items: DEFAULTS });
+  var selectedKey = null;
+  var drag = null;
+
+  /* ======================= DOM ======================= */
+  var player = document.getElementById('player');
+  var out = document.getElementById('out');
+  var panelControls = document.getElementById('panelControls');
+  var els = {};
+  for (var i = 0; i < ORDER.length; i++) {
+    els[ORDER[i]] = document.getElementById('item-' + ORDER[i]);
+  }
+  var btnEls = els.buttons ? els.buttons.querySelectorAll('.btn') : [];
+  var guides = document.getElementById('guides');
+  var axisV = document.getElementById('axisV');
+  var axisH = document.getElementById('axisH');
+  var snapV = document.getElementById('snapV');
+  var snapH = document.getElementById('snapH');
+  var dimBadge = document.getElementById('dimBadge');
+  var statusLine = document.getElementById('statusLine');
+  var gridToggle = document.getElementById('gridToggle');
+
+  /* ======================= отрисовка ======================= */
+  function render() {
+    player.style.width = state.panel.w + 'px';
+    player.style.height = state.panel.h + 'px';
+    player.style.borderRadius = state.panel.r + 'px';
+
+    for (var i = 0; i < ORDER.length; i++) {
+      var key = ORDER[i];
+      var it = state.items[key];
+      var el = els[key];
+      // у группы кнопок width/height не хранятся: 3*size + 2*gap x size
+      if (isButtons(key)) {
+        it.w = buttonsWidth(it);
+        it.h = buttonsHeight(it);
+      }
+      // ВСЕ блоки: absolute + явные width/height
+      el.style.display = it.hidden ? 'none' : 'flex';
+      el.style.left = it.x + 'px';
+      el.style.top = it.y + 'px';
+      el.style.width = it.w + 'px';
+      el.style.height = (isText(key) ? textHeight(it.size) : it.h) + 'px';
+      if (isText(key)) el.style.fontSize = it.size + 'px';
+      if (isButtons(key)) {
+        el.style.gap = it.gap + 'px';
+        for (var b = 0; b < btnEls.length; b++) {
+          btnEls[b].style.width = it.size + 'px';
+          btnEls[b].style.height = it.size + 'px';
+        }
+      }
+    }
+
+    var data = {
+      panel: { w: state.panel.w, h: state.panel.h, r: state.panel.r },
+      items: {}
+    };
+    for (var j = 0; j < ORDER.length; j++) {
+      var k = ORDER[j];
+      var item = state.items[k];
+      var dump;
+      if (isButtons(k)) {
+        // группа кнопок в JSON задаётся size/gap, а не w/h
+        dump = {
+          x: item.x,
+          y: item.y,
+          size: item.size,
+          gap: item.gap,
+          hidden: !!item.hidden
+        };
+      } else {
+        dump = {
+          x: item.x,
+          y: item.y,
+          w: item.w,
+          h: isText(k) ? textHeight(item.size) : item.h,
+          hidden: !!item.hidden
+        };
+        if (isText(k)) dump.size = item.size;
+      }
+      data.items[k] = dump;
+    }
+    out.textContent = JSON.stringify(data, null, 2);
+    updateOverlay();
+    updateStatus();
+  }
+
+  /* ======================= размеры блока и бейдж/статус ======================= */
+  function itemBox(key) {
+    var it = state.items[key];
+    if (isButtons(key)) return { w: buttonsWidth(it), h: buttonsHeight(it) };
+    if (isText(key)) return { w: it.w, h: textHeight(it.size) };
+    return { w: it.w, h: it.h };
+  }
+
+  function updateOverlay() {
+    if (!dimBadge) return;
+    if (!selectedKey) { dimBadge.style.display = 'none'; return; }
+    var it = state.items[selectedKey];
+    if (it.hidden) { dimBadge.style.display = 'none'; return; }
+    var b = itemBox(selectedKey);
+    dimBadge.textContent = Math.round(b.w) + '×' + Math.round(b.h);
+    dimBadge.style.display = 'block';
+    var bw = dimBadge.offsetWidth || 54;
+    var bh = dimBadge.offsetHeight || 14;
+    // бейдж стоит рядом с уголком: снаружи справа, по нижнему краю блока;
+    // если справа не влезает — слева от блока
+    var left = it.x + b.w + 4;
+    var top = it.y + b.h - bh;
+    if (left + bw > state.panel.w - 1) left = it.x - bw - 4;
+    if (left < 1) left = it.x + b.w - bw - 12;
+    left = clamp(left, 1, Math.max(1, state.panel.w - bw - 1));
+    top = clamp(top, 1, Math.max(1, state.panel.h - bh - 1));
+    dimBadge.style.left = Math.round(left) + 'px';
+    dimBadge.style.top = Math.round(top) + 'px';
+  }
+
+  function updateStatus() {
+    if (!statusLine) return;
+    if (!selectedKey) {
+      statusLine.textContent = 'x: —  y: —  w: —  h: —';
+      return;
+    }
+    var it = state.items[selectedKey];
+    var b = itemBox(selectedKey);
+    var s = 'x: ' + Math.round(it.x) +
+            '  y: ' + Math.round(it.y) +
+            '  w: ' + Math.round(b.w) +
+            '  h: ' + Math.round(b.h);
+    if (isButtons(selectedKey)) s += '  size: ' + it.size + '  gap: ' + it.gap;
+    statusLine.textContent = s;
+  }
+
+  /* ======================= привязка при перетаскивании ======================= */
+  var SNAP = 2;
+
+  function snapTargets(axis, skipKey) {
+    var list = axis === 'x'
+      ? [0, state.panel.w / 2, state.panel.w]
+      : [0, state.panel.h / 2, state.panel.h];
+    for (var i = 0; i < ORDER.length; i++) {
+      var k = ORDER[i];
+      if (k === skipKey) continue;
+      var other = state.items[k];
+      if (other.hidden) continue;
+      var b = itemBox(k);
+      if (axis === 'x') list.push(other.x, other.x + b.w / 2, other.x + b.w);
+      else list.push(other.y, other.y + b.h / 2, other.y + b.h);
+    }
+    return list;
+  }
+
+  // край/центр блока ищет ближайшую цель в пределах SNAP px
+  function snapAxis(value, size, targets) {
+    var edges = [value, value + size / 2, value + size];
+    var bestD = null;
+    var bestAt = null;
+    for (var i = 0; i < targets.length; i++) {
+      for (var e = 0; e < edges.length; e++) {
+        var d = targets[i] - edges[e];
+        if (Math.abs(d) <= SNAP && (bestD === null || Math.abs(d) < Math.abs(bestD))) {
+          bestD = d;
+          bestAt = targets[i];
+        }
+      }
+    }
+    return bestD === null
+      ? { value: value, at: null }
+      : { value: value + bestD, at: bestAt };
+  }
+
+  function setSnapGuides(atX, atY) {
+    var centerX = atX !== null && Math.abs(atX - state.panel.w / 2) < 0.01;
+    var centerY = atY !== null && Math.abs(atY - state.panel.h / 2) < 0.01;
+    axisV.classList.toggle('hot', centerX);
+    axisH.classList.toggle('hot', centerY);
+    if (atX !== null && !centerX) {
+      snapV.style.left = atX + 'px';
+      snapV.classList.add('on');
+    } else {
+      snapV.classList.remove('on');
+    }
+    if (atY !== null && !centerY) {
+      snapH.style.top = atY + 'px';
+      snapH.classList.add('on');
+    } else {
+      snapH.classList.remove('on');
+    }
+  }
+
+  function clearSnapGuides() {
+    if (axisV) axisV.classList.remove('hot');
+    if (axisH) axisH.classList.remove('hot');
+    if (snapV) snapV.classList.remove('on');
+    if (snapH) snapH.classList.remove('on');
+  }
+
+  function select(key) {
+    selectedKey = key;
+    for (var i = 0; i < ORDER.length; i++) {
+      var k = ORDER[i];
+      var on = k === key;
+      if (els[k].classList) {
+        if (on) els[k].classList.add('sel');
+        else els[k].classList.remove('sel');
+      }
+    }
+    updateOverlay();
+    updateStatus();
+  }
+
+  /* ======================= перетаскивание (move) ======================= */
+  function onItemPointerDown(e) {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    var el = e.currentTarget;
+    var key = el.getAttribute('data-key');
+    if (!key || !els[key]) return;
+    var it = state.items[key];
+    var handle = (e.target && e.target.closest) ? e.target.closest('.handle') : null;
+
+    select(key);
+    drag = {
+      key: key,
+      mode: handle ? 'resize' : 'move',
+      pid: e.pointerId,
+      sx: e.clientX,
+      sy: e.clientY,
+      ox: it.x,
+      oy: it.y,
+      ow: it.w,
+      oh: it.h,
+      osize: it.size,
+      ogap: it.gap
+    };
+
+    if (el.classList) el.classList.add('dragging');
+    e.preventDefault();
+    try { el.setPointerCapture(e.pointerId); } catch (err) { /* не критично */ }
+
+    // move/up слушаем на window, а не на элементе
+    window.addEventListener('pointermove', onPointerMove, { passive: false });
+    window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onPointerUp);
+    render();
+  }
+
+  function onPointerMove(e) {
+    if (!drag) return;
+    var it = state.items[drag.key];
+    var dx = e.clientX - drag.sx;
+    var dy = e.clientY - drag.sy;
+
+    if (drag.mode === 'move') {
+      var box = itemBox(drag.key);
+      var sx = snapAxis(drag.ox + dx, box.w, snapTargets('x', drag.key));
+      var sy = snapAxis(drag.oy + dy, box.h, snapTargets('y', drag.key));
+      it.x = Math.round(clamp(sx.value, 0, Math.max(0, state.panel.w - box.w)));
+      it.y = Math.round(clamp(sy.value, 0, Math.max(0, state.panel.h - box.h)));
+      if (sx.at === null && sy.at === null) clearSnapGuides();
+      else setSnapGuides(sx.at, sy.at);
+    } else if (isButtons(drag.key)) {
+      // уголок группы кнопок: вертикаль — size, горизонталь — gap
+      var maxSize = Math.max(MIN_SIZE, Math.floor(Math.min(
+        MAX_FONT,
+        state.panel.h - it.y,
+        (state.panel.w - it.x - it.gap * 2) / 3
+      )));
+      it.size = Math.round(clamp(drag.osize + dy, MIN_SIZE, maxSize));
+      var maxGap = Math.max(0, Math.floor((state.panel.w - it.x - it.size * 3) / 2));
+      it.gap = Math.round(clamp(drag.ogap + dx, 0, maxGap));
+    } else {
+      var maxW = Math.max(MIN_SIZE, state.panel.w - it.x);
+      var maxH = Math.max(MIN_SIZE, state.panel.h - it.y);
+      it.w = Math.round(clamp(drag.ow + dx, MIN_SIZE, maxW));
+      if (isText(drag.key)) {
+        // у текста уголок меняет шрифт (и ширину), высота выводится из шрифта
+        var maxFont = Math.max(MIN_FONT, Math.min(MAX_FONT, maxH / TEXT_LINE));
+        it.size = round1(clamp(drag.osize + dy * 0.5, MIN_FONT, maxFont));
+      } else {
+        it.h = Math.round(clamp(drag.oh + dy, MIN_SIZE, maxH));
+      }
+    }
+
+    render();
+    if (e.cancelable) e.preventDefault();
+  }
+
+  function onPointerUp() {
+    if (!drag) return;
+    var el = els[drag.key];
+    if (el) {
+      try { el.releasePointerCapture(drag.pid); } catch (err) { /* не критично */ }
+      if (el.classList) el.classList.remove('dragging');
+    }
+    drag = null;
+    clearSnapGuides();
+    window.removeEventListener('pointermove', onPointerMove);
+    window.removeEventListener('pointerup', onPointerUp);
+    window.removeEventListener('pointercancel', onPointerUp);
+  }
+
+  /* ======================= колесо ======================= */
+  function onWheel(e, key) {
+    e.preventDefault();
+    var it = state.items[key];
+    var dir = e.deltaY < 0 ? 1 : -1;
+    var maxW = Math.max(MIN_SIZE, state.panel.w - it.x);
+    var maxH = Math.max(MIN_SIZE, state.panel.h - it.y);
+
+    if (isButtons(key)) {
+      // колесо над группой: size иконок; Shift+колесо — gap между ними
+      if (e.shiftKey) {
+        var maxGapW = Math.max(0, Math.floor((state.panel.w - it.x - it.size * 3) / 2));
+        it.gap = Math.round(clamp(it.gap + dir, 0, maxGapW));
+      } else {
+        var maxSizeW = Math.max(MIN_SIZE, Math.floor(Math.min(
+          MAX_FONT,
+          state.panel.h - it.y,
+          (state.panel.w - it.x - it.gap * 2) / 3
+        )));
+        it.size = Math.round(clamp(it.size + dir, MIN_SIZE, maxSizeW));
+      }
+    } else if (isText(key)) {
+      if (e.shiftKey) {
+        it.w = Math.round(clamp(it.w + dir * 4, MIN_SIZE, maxW));
+      } else {
+        var maxFont = Math.max(MIN_FONT, Math.min(MAX_FONT, maxH / TEXT_LINE));
+        it.size = round1(clamp(it.size + dir * 0.5, MIN_FONT, maxFont));
+      }
+    } else if (key === 'cover') {
+      var d = dir * (e.shiftKey ? 1 : 2);
+      it.w = Math.round(clamp(it.w + d, MIN_SIZE, maxW));
+      if (!e.shiftKey) it.h = Math.round(clamp(it.h + d, MIN_SIZE, maxH));
+    } else if (key === 'bar') {
+      if (e.shiftKey) it.w = Math.round(clamp(it.w + dir * 4, MIN_SIZE, maxW));
+      else it.h = Math.round(clamp(it.h + dir, MIN_SIZE, maxH));
+    }
+    render();
+  }
+
+  /* ======================= навешиваем события на каждый блок ======================= */
+  for (var n = 0; n < ORDER.length; n++) {
+    (function (key) {
+      var el = els[key];
+      el.addEventListener('pointerdown', onItemPointerDown);
+      el.addEventListener('wheel', function (e) { onWheel(e, key); }, { passive: false });
+    })(ORDER[n]);
+  }
+
+  /* ======================= панель (w/h/r) ======================= */
+  var SLIDERS = [
+    ['w', 'Ширина панели', 150, 380, 1],
+    ['h', 'Высота панели', 48, 180, 1],
+    ['r', 'Радиус', 0, 24, 1]
+  ];
+
+  function makeSliderRow(k, label, min, max, step) {
+    var row = document.createElement('div');
+    row.className = 'row';
+    var lab = document.createElement('label');
+    lab.textContent = label;
+    var inp = document.createElement('input');
+    inp.type = 'range';
+    inp.min = min;
+    inp.max = max;
+    inp.step = step;
+    inp.value = state.panel[k];
+    inp.setAttribute('data-p', k);
+    var o = document.createElement('output');
+    o.textContent = state.panel[k];
+    row.appendChild(lab);
+    row.appendChild(inp);
+    row.appendChild(o);
+    panelControls.appendChild(row);
+  }
+
+  for (var s = 0; s < SLIDERS.length; s++) {
+    makeSliderRow(SLIDERS[s][0], SLIDERS[s][1], SLIDERS[s][2], SLIDERS[s][3], SLIDERS[s][4]);
+  }
+
+  function keepInside() {
+    for (var i = 0; i < ORDER.length; i++) {
+      var key = ORDER[i];
+      var it = state.items[key];
+      if (isButtons(key)) {
+        // группа кнопок: сначала подгоняем size/gap, потом выводим w/h
+        var maxSizeK = Math.max(MIN_SIZE, Math.min(MAX_FONT,
+          Math.floor(Math.min(state.panel.h, (state.panel.w - it.gap * 2) / 3))));
+        it.size = Math.round(clamp(it.size, MIN_SIZE, maxSizeK));
+        var maxGapK = Math.max(0, Math.floor((state.panel.w - it.size * 3) / 2));
+        it.gap = Math.round(clamp(it.gap, 0, maxGapK));
+        it.w = buttonsWidth(it);
+        it.h = buttonsHeight(it);
+      } else {
+        it.w = Math.max(MIN_SIZE, Math.min(it.w, state.panel.w));
+        if (isText(key)) {
+          var room = Math.max(textHeight(MIN_FONT), state.panel.h - Math.max(0, Math.min(it.y, state.panel.h)));
+          it.size = round1(Math.max(MIN_FONT, Math.min(it.size, room / TEXT_LINE)));
+          it.h = textHeight(it.size);
+        } else {
+          it.h = Math.max(MIN_SIZE, Math.min(it.h, state.panel.h));
+        }
+      }
+      it.x = Math.max(0, Math.min(it.x, Math.max(0, state.panel.w - it.w)));
+      it.y = Math.max(0, Math.min(it.y, Math.max(0, state.panel.h - it.h)));
+    }
+  }
+
+  panelControls.addEventListener('input', function (e) {
+    var t = e.target;
+    var k = t && t.getAttribute ? t.getAttribute('data-p') : null;
+    if (!k) return;
+    state.panel[k] = parseFloat(t.value);
+    var o = t.parentElement ? t.parentElement.querySelector('output') : null;
+    if (o) o.textContent = String(state.panel[k]);
+    keepInside();
+    render();
+  });
+
+  /* ======================= клавиатура ======================= */
+  document.addEventListener('keydown', function (e) {
+    if (!selectedKey) return;
+    var it = state.items[selectedKey];
+
+    if (e.key === 'Delete' || e.key === 'Backspace') {
+      it.hidden = true;
+      render();
+      e.preventDefault();
+      return;
+    }
+    if (e.key === 'Escape') {
+      select(null);
+      e.preventDefault();
+      return;
+    }
+
+    var step = e.shiftKey ? 5 : 1;
+    var moved = true;
+    if (e.key === 'ArrowLeft') it.x -= step;
+    else if (e.key === 'ArrowRight') it.x += step;
+    else if (e.key === 'ArrowUp') it.y -= step;
+    else if (e.key === 'ArrowDown') it.y += step;
+    else moved = false;
+
+    if (moved) {
+      it.x = clamp(it.x, 0, Math.max(0, state.panel.w - it.w));
+      it.y = clamp(it.y, 0, Math.max(0, state.panel.h - it.h));
+      render();
+      e.preventDefault();
+    }
+  });
+
+  // клик по пустому месту — снять выделение
+  document.addEventListener('pointerdown', function (e) {
+    if (!e.target || !e.target.closest || !e.target.closest('.item')) select(null);
+  });
+
+  /* ======================= экспорт / сброс ======================= */
+  var copyBtn = document.getElementById('copyBtn');
+  var resetBtn = document.getElementById('resetBtn');
+
+  function flashCopied() {
+    if (!copyBtn) return;
+    var old = copyBtn.textContent;
+    copyBtn.textContent = 'Скопировано ✓';
+    setTimeout(function () { copyBtn.textContent = old; }, 1200);
+  }
+
+  function copyOut() {
+    var text = out.textContent;
+    function fallback() {
+      var ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.left = '-9999px';
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand('copy'); } catch (err) { /* ignore */ }
+      document.body.removeChild(ta);
+      flashCopied();
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(flashCopied, fallback);
+    } else {
+      fallback();
+    }
+  }
+
+  function resetAll() {
+    state = clone({ panel: PANEL_DEFAULTS, items: DEFAULTS });
+    select(null);
+    var inputs = panelControls.querySelectorAll('input[data-p]');
+    for (var i = 0; i < inputs.length; i++) {
+      var inp = inputs[i];
+      var k = inp.getAttribute('data-p');
+      inp.value = state.panel[k];
+      var o = inp.parentElement ? inp.parentElement.querySelector('output') : null;
+      if (o) o.textContent = String(state.panel[k]);
+    }
+    render();
+  }
+
+  if (copyBtn) copyBtn.addEventListener('click', copyOut);
+  if (resetBtn) resetBtn.addEventListener('click', resetAll);
+
+  /* ======================= сетка (чекбокс) ======================= */
+  function applyGrid() {
+    if (guides && gridToggle) guides.classList.toggle('grid-on', !!gridToggle.checked);
+  }
+  if (gridToggle) gridToggle.addEventListener('change', applyGrid);
+  applyGrid();
+
+  render();
+})();
+</script>
+</body>
+</html>

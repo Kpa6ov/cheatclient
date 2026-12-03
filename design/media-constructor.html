@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>cheatclient — конструктор плеера</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=Material+Icons+Outlined&display=swap" rel="stylesheet">
+<style>
+  :root { --accent: #6bd98a; }
+  * { box-sizing: border-box; }
+  body { margin:0; padding:22px; background:#0b0c10; color:#e8e8ec;
+    font-family:'Inter',system-ui,sans-serif; display:grid; grid-template-columns:360px 1fr; gap:22px; }
+  h1 { font-size:15px; margin:0 0 4px; font-weight:600; }
+  .sub { font-size:12px; color:#8a8c94; margin-bottom:16px; }
+  .panel { background:#15171d; border:1px solid rgba(255,255,255,.1); border-radius:12px; padding:14px; }
+  .row { display:grid; grid-template-columns:128px 1fr 44px; gap:8px; align-items:center; margin-bottom:8px; font-size:12px; }
+  .row label { color:#8a8c94; }
+  .row output { text-align:right; font-variant-numeric:tabular-nums; }
+  input[type=range] { width:100%; accent-color:var(--accent); }
+  .stage { display:flex; align-items:center; justify-content:center; min-height:380px; border-radius:12px;
+    background:linear-gradient(180deg,#2a3550,#4a5260 55%,#37404e); }
+  .media { background:rgba(11,12,16,.62); border:1px solid rgba(255,255,255,.13); color:#e8e8ec;
+    display:flex; flex-direction:column; }
+  .top { display:flex; gap:var(--gap); padding:var(--inset) var(--inset) 0 var(--inset); }
+  .cover { flex:0 0 auto; background:linear-gradient(135deg,#7f5af0,#2cb67d); border-radius:2px; }
+  .meta { flex:1 1 auto; min-width:0; display:flex; flex-direction:column; gap:1px; }
+  .mtitle { font-weight:600; line-height:1.1; white-space:nowrap; overflow:hidden; }
+  .martist { color:#9a9ca6; line-height:1.1; white-space:nowrap; overflow:hidden; }
+  .bar { background:rgba(255,255,255,.14); position:relative; overflow:hidden; margin-top:3px; }
+  .bar i { position:absolute; inset:0 auto 0 0; background:var(--accent); }
+  .time { color:#9a9ca6; font-variant-numeric:tabular-nums; margin-top:1px; }
+  .controls { display:flex; justify-content:center; align-items:center; gap:var(--btngap); padding:var(--inset) 0; }
+  .btn { color:var(--accent); display:inline-flex; align-items:center; justify-content:center;
+    width:var(--btn); height:var(--btn); }
+  .btn .material-icons-outlined { font-size:calc(var(--btn) - 2px); line-height:1; }
+  pre { background:#0e0f14; border:1px solid rgba(255,255,255,.08); border-radius:8px; padding:10px;
+    font-size:11px; color:#9fe0b5; overflow:auto; margin:10px 0 0; max-height:190px; }
+  button.copy { background:var(--accent); color:#0b0c10; border:0; border-radius:8px; padding:8px 12px;
+    font-weight:600; font-size:12px; cursor:pointer; margin-top:10px; }
+</style>
+</head>
+<body>
+  <div>
+    <h1>Конструктор плеера</h1>
+    <div class="sub">Крути ползунки, потом скопируй JSON и пришли мне.</div>
+    <div class="panel" id="controls"></div>
+    <pre id="out"></pre>
+    <button class="copy" onclick="copyOut()">Скопировать JSON</button>
+  </div>
+  <div class="stage">
+    <div class="media" id="player"></div>
+  </div>
+
+<script>
+const D = {
+  width: 218, height: 52, radius: 7, inset: 3, gap: 5,
+  coverSize: 33, titleSize: 9.5, artistSize: 8.5,
+  barHeight: 4, timeSize: 8.5, btnSize: 11, btnGap: 10
+};
+const META = [
+  ['width','Ширина панели',160,300,2], ['height','Высота панели',40,80,1],
+  ['radius','Радиус',0,16,1], ['inset','Внутренний отступ',0,10,1],
+  ['gap','Зазор обложка→текст',0,12,1], ['coverSize','Обложка',20,48,1],
+  ['titleSize','Шрифт названия',7,14,0.5], ['artistSize','Шрифт исполнителя',7,14,0.5],
+  ['barHeight','Толщина полоски',2,8,1], ['timeSize','Шрифт таймкода',7,14,0.5],
+  ['btnSize','Размер кнопок',7,20,1], ['btnGap','Зазор между кнопками',2,24,1]
+];
+const state = {...D};
+const controls = document.getElementById('controls');
+for (const [k,label,min,max,step] of META) {
+  const r = document.createElement('div');
+  r.className = 'row';
+  r.innerHTML = `<label>${label}</label><input type="range" min="${min}" max="${max}" step="${step}" value="${state[k]}" data-k="${k}"><output>${state[k]}</output>`;
+  controls.appendChild(r);
+}
+controls.addEventListener('input', e => {
+  const k = e.target.dataset.k; if (!k) return;
+  state[k] = parseFloat(e.target.value);
+  e.target.parentElement.querySelector('output').textContent = state[k];
+  render();
+});
+
+function render() {
+  const s = state;
+  const p = document.getElementById('player');
+  p.style.setProperty('--gap', s.gap + 'px');
+  p.style.setProperty('--inset', s.inset + 'px');
+  p.style.setProperty('--btn', s.btnSize + 'px');
+  p.style.setProperty('--btngap', s.btnGap + 'px');
+  p.style.width = s.width + 'px';
+  p.style.height = s.height + 'px';
+  p.style.borderRadius = s.radius + 'px';
+  p.style.overflow = 'hidden';
+  p.innerHTML = `
+    <div class="top" style="flex:1 1 auto">
+      <div class="cover" style="width:${s.coverSize}px;height:${s.coverSize}px"></div>
+      <div class="meta">
+        <div class="mtitle" style="font-size:${s.titleSize}px">Стокгольмский синдром</div>
+        <div class="martist" style="font-size:${s.artistSize}px">Циркониевый Браслет</div>
+        <div class="bar" style="height:${s.barHeight}px"><i style="width:42%"></i></div>
+        <div class="time" style="font-size:${s.timeSize}px">1:23 / 3:45</div>
+      </div>
+    </div>
+    <div class="controls">
+      <span class="btn"><span class="material-icons-outlined">skip_previous</span></span>
+      <span class="btn"><span class="material-icons-outlined">pause</span></span>
+      <span class="btn"><span class="material-icons-outlined">skip_next</span></span>
+    </div>`;
+  document.getElementById('out').textContent = JSON.stringify(state, null, 2);
+}
+function copyOut() { navigator.clipboard.writeText(JSON.stringify(state, null, 2)); alert('JSON скопирован'); }
+render();
+</script>
+</body>
+</html>

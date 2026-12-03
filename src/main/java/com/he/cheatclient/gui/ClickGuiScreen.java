@@ -188,6 +188,15 @@ public class ClickGuiScreen extends Screen {
         drawSettingHint(context, mouseX, mouseY);
         drawConfigMenu(context, mouseX, mouseY);
         UiFont.setScale(1f);
+        // The media player is a floating widget rather than part of the GUI chrome, so
+        // it is drawn on top of the window: its transport buttons stay visible and
+        // clickable while the ClickGUI is open, instead of being buried under the opaque
+        // panel (the HUD copy behind it is not reachable). It keeps its HUD position, so
+        // a player moved with the HUD editor also moves here.
+        MediaPlayer media = CheatClient.MODULES == null ? null : CheatClient.MODULES.get(MediaPlayer.class);
+        if (media != null && media.isEnabled() && client.player != null) {
+            media.renderWidget(context, false);
+        }
     }
 
     /** Tooltip for the setting under the cursor, drawn last so nothing clips it. */
@@ -1480,13 +1489,13 @@ public class ClickGuiScreen extends Screen {
             client.setScreen(new HudEditScreen(this));
             return true;
         }
-        // The media pill may only consume clicks where it is actually visible, i.e.
-        // outside the opaque ClickGUI window: inside it the click belongs to the GUI
-        // (close button, search, tabs, module cards) even when the hidden pill
-        // rectangle happens to overlap that spot.
+        // The media player is drawn on top of the ClickGUI (see render()), so it takes a
+        // click on its cover, bar or transport button before any GUI element drawn under
+        // that spot (module card, slider, ...). A click outside the panel returns false
+        // and the GUI handles it as always. The titlebar HUD button above keeps its own
+        // first chance, so a player positioned near it cannot take the button's click.
         MediaPlayer media = CheatClient.MODULES == null ? null : CheatClient.MODULES.get(MediaPlayer.class);
-        if (!inside(mouseX, mouseY, wx, wy, ww, wh)
-                && media != null && media.handleClick(mouseX, mouseY, click.button())) {
+        if (media != null && media.handleClick(mouseX, mouseY, click.button())) {
             return true;
         }
         if (HudEditor.click(mouseX, mouseY)) {

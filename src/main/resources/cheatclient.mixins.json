@@ -25,6 +25,7 @@
     "EntityMixin",
     "EntityTargetingMarginMixin",
     "GameRendererMixin",
+    "HandledScreenMixin",
     "HeldItemRendererMixin",
     "KeyboardMixin",
     "LightmapTextureManagerMixin",

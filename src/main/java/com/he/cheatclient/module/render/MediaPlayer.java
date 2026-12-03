@@ -1,17 +1,16 @@
 package com.he.cheatclient.module.render;
 
 import com.he.cheatclient.CheatClient;
-import com.he.cheatclient.gui.HudStyle;
 import com.he.cheatclient.gui.Theme;
 import com.he.cheatclient.gui.UiFont;
 import com.he.cheatclient.mixin.AbstractTextureAccessor;
 import com.he.cheatclient.setting.KeybindSetting;
+import com.he.cheatclient.setting.NumberSetting;
 import com.he.cheatclient.setting.TextSetting;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.textures.FilterMode;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.font.TextRenderer;
 import net.minecraft.client.gl.RenderPipelines;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.texture.NativeImage;
@@ -19,27 +18,50 @@ import net.minecraft.client.texture.NativeImageBackedTexture;
 import net.minecraft.util.Identifier;
 import org.lwjgl.glfw.GLFW;
 
+import java.awt.Font;
+import java.awt.FontMetrics;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayDeque;
+import java.util.LinkedHashMap;
 import java.util.Locale;
+import java.util.Map;
 import javax.imageio.ImageIO;
 
 /**
- * Media panel in the mockup geometry: a 9.5px bold title above, a dim 8.5px artist below,
- * a 4px progress bar and an 8.5px timecode; the 33x33 album cover written by the helper
- * (or the MEDIA glyph when there is none) sits on the left and the play/pause mark on the
- * right. Without a track it falls back to the one-row "нет трека" pill.
+ * Media panel laid out exactly like the player the user built in the HTML constructor:
+ * the 64x64 album cover on the left, the 9.4 px semibold title and the 9.0 px artist
+ * centred on the play/pause button, the 174x8 progress bar at y=41 with the 9.5 px
+ * "1:23 / 3:45" timecode to its right on the same line, and the three 20 px transport
+ * buttons along the bottom. Those are the 100% numbers; the "Scale" setting (50..200 %,
+ * default 75) multiplies all geometry, while the text sizes follow the scale down only
+ * to a readable floor, so the player can be resized live from the ClickGUI. The panel
+ * width is content-based (rightmost element plus the 5 px inset) and its height scales
+ * with the panel, so the layout never jumps with the track, the cover or the timeline.
+ *
+ * <p>The transport buttons are Material Icons glyphs from the bundled
+ * material_icons_outlined.otf: skip_previous U+E045, play_arrow U+E037, pause U+E034 and
+ * skip_next U+E044. Each glyph was verified to exist in that font by rendering it, so the
+ * Font Awesome fallback (U+F048/U+F04B/U+F04C/U+F051) is not used. The play mark follows
+ * the playback state: "playing" shows pause (the click pauses), anything else shows play.
+ * Every button is hit as its own scaled icon square, so the centres are exactly the glyph
+ * centres; a click on the bar seeks proportionally, and a click on the cover toggles
+ * playback. Every other click inside the panel is swallowed, so it can never reach a GUI
+ * element drawn underneath.
  *
  * <p>The cover is downscaled once through ImageIO to a {@value #COVER_CACHE}px square
- * and drawn at {@value #COVER_DRAW}px, i.e. one texture pixel per physical pixel at GUI
- * scale 2. The panel height depends only on whether that cover exists, never on the
- * timeline: {@value #HEIGHT_WITH_COVER}px with a cover and {@value #HEIGHT_NO_COVER}px
- * without, so a helper that briefly reports 0/0 cannot make the widget jump.
+ * and drawn at {@value #COVER_DRAW}px at 100% Scale, i.e. one texture pixel per physical
+ * pixel at GUI scale 2. A track change drops the old texture immediately and draws the
+ * MEDIA glyph until the helper has written the new picture, so the previous track's art
+ * never flashes on the next one; the helper writes the cover after the state file, which
+ * is why a cover whose stamp equals the one from the previous track is ignored for
+ * {@value #COVER_PENDING_TIMEOUT_MS} ms instead of being trusted.
  *
  * <p>Windows media sessions are read by a small PowerShell helper, because the mod
  * itself has no native bridge. The helper writes media.txt (title, artist, status,
@@ -96,48 +118,109 @@ public class MediaPlayer extends HudWidget {
     /** Two helper samples closer than this carry the same (frozen) SMTC timestamp. */
     private static final double POSITION_EPSILON = 0.05;
     /**
-     * Media panel geometry from the HTML constructor ("mediaWidth", "coverSize",
-     * "coverInset", "mediaGap", "panelRadius", "barHeight" and the text sizes). The panel
-     * is a fixed 218 px wide so the layout does not shift with the track title.
+     * Base media player geometry from the user's player constructor (logical pixels at
+     * 100% Scale, origin at the panel's top-left corner). Everything except the font
+     * floor is multiplied by the in-game "Scale" setting / 100, so the player can be
+     * resized in the ClickGUI without a rebuild:
+     * <pre>
+     *   cover   x=5,   y=5,   64x64 (cached at 128x128)
+     *   title   y=5,   size 9.4 semibold, centred on the pause button
+     *   artist  y=22,  size 9.0,          centred on the pause button
+     *   bar     x=74,  y=41,  w=174, h=8
+     *   time    x=252, y=39,  size 9.5 (right of the bar, on its line)
+     *   buttons x=110, y=49,  size 20, gap 24 (prev / play-pause / next)
+     * </pre>
+     * The panel width is not fixed at the constructor's 320: it is derived from the
+     * rightmost element (bar, timecode or button group) plus the same {@value #PADDING}
+     * px inset the cover uses on the left, so there is no dead space on the right. The
+     * panel height is 75. The transport row is a 3*20 + 2*24 = 108 px group from x=110
+     * to x=218, so its centres are 120 / 164 / 208 and the title/artist lines are
+     * centred on the pause button (164).
      */
-    private static final int MEDIA_WIDTH = 218;
-    /** Gap between the cover block, the text column and the mark/time column ("mediaGap"). */
-    private static final int GAP = 5;
-    /** Height of the title row: HUD_TITLE is 9.5 px, so a 12 px row centres its caps. */
-    private static final int TITLE_ROW = 12;
-    /** Height of the artist row: HUD is 8.5 px, so an 11 px row centres its caps. */
-    private static final int ARTIST_ROW = 11;
-    /** Two text rows: the bold title above, the dim artist below. */
-    private static final int TRACK_HEIGHT = TITLE_ROW + ARTIST_ROW;
-    /** Progress bar thickness ("barHeight"). */
-    private static final int PROGRESS_HEIGHT = 4;
-    private static final int TIME_ROW_HEIGHT = 12;
+    private static final int PADDING = 5;
+    private static final int PANEL_HEIGHT = 75;
+    private static final int PANEL_RADIUS = 9;
+    private static final int COVER_X = 5;
+    private static final int COVER_Y = 5;
+    private static final int COVER_DRAW = 64;
     /**
-     * The cover is cached downscaled to twice its drawn size ("coverSize"), so at GUI
-     * scale 2 the drawn 33 px cover is a 1:1 match of the 66 px texture.
+     * The cover is cached downscaled to twice its 100% drawn size, so at 100% Scale and
+     * GUI scale 2 the drawn cover is still a 1:1 match of the 128 px texture.
      */
-    private static final int COVER_DRAW = 33;
     private static final int COVER_CACHE = COVER_DRAW * 2;
-    /** Panel radius from the mockup ("panelRadius"); not a capsule. */
-    private static final int COVER_RADIUS = 7;
+    /** Placeholder cover tile radius: the mockup's small 2 px radius scaled to 64 px. */
+    private static final int COVER_RADIUS = 6;
+    /** Progress bar ("bar"): 74 .. 248, the bar left of the timecode. */
+    private static final int BAR_X = 74;
+    private static final int BAR_Y = 41;
+    private static final int BAR_WIDTH = 174;
+    private static final int BAR_HEIGHT = 8;
+    /** Timecode ("time") right of the bar: x=252 starts 4 px after the bar ends at 248. */
+    private static final int TIME_X = 252;
+    private static final int TIME_TOP = 39;
+    /** First transport button ("buttons.x") and its row ("buttons.y"). */
+    private static final int BUTTON_X = 110;
+    private static final int BUTTON_TOP = 49;
+    private static final int BUTTON_SIZE = 20;
+    private static final int BUTTON_GAP = 24;
+    /** Top of the title and artist text boxes in the constructor (ascent top line). */
+    private static final int TITLE_TOP = 5;
+    private static final int ARTIST_TOP = 22;
+    /** Default of the in-game Scale setting, in percent. */
+    private static final int DEFAULT_SCALE_PERCENT = 75;
+    /** Font floor: the panel may shrink, the text stops shrinking below these sizes. */
+    private static final float MIN_TITLE_SIZE = 8.5f;
+    private static final float MIN_ARTIST_SIZE = 8.0f;
+    private static final float MIN_TIME_SIZE = 8.0f;
+    /** Text sizes at 100% Scale ("title.size", "artist.size", "time.size"). */
+    private static final float BASE_TITLE_SIZE = 9.4f;
+    private static final float BASE_ARTIST_SIZE = 9.0f;
+    private static final float BASE_TIME_SIZE = 9.5f;
+
+    // ---------------------------------------------------------------------------------
+    // Scalable text. UiFont only offers fixed enum sizes, but the player's Scale setting
+    // needs 8.0 .. 19.0 px text at runtime, so this widget rasterizes its three strings
+    // and its Material Icons glyphs the same way UiFont does: Java2D at the physical
+    // pixel size, uploaded as a white texture and tinted when drawn. The cache is keyed
+    // by weight, size, GUI scale and string, and evicted textures are destroyed after a
+    // short delay so a texture still referenced by the current frame is never freed.
+    // ---------------------------------------------------------------------------------
+    private static final String FONT_ROOT = "/assets/cheatclient/font/";
+    private static final int TEXT_CACHE_LIMIT = 96;
+    private static final long TEXT_GC_NANOS = 200_000_000L;
+    private static final int FONT_CACHE_LIMIT = 48;
+    private static final ArrayDeque<TextGarbage> TEXT_GARBAGE = new ArrayDeque<>();
+    private static final Map<String, TextGlyph> TEXT_CACHE =
+            new LinkedHashMap<>(128, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(Map.Entry<String, TextGlyph> eldest) {
+                    if (size() > TEXT_CACHE_LIMIT) {
+                        TEXT_GARBAGE.add(new TextGarbage(eldest.getValue().id(), System.nanoTime()));
+                        return true;
+                    }
+                    return false;
+                }
+            };
+    private static final Map<String, ScaledFont> SCALED_FONTS = new LinkedHashMap<>(64, 0.75f, true);
+    private static final Font FONT_MEDIUM = loadTextFont("inter_medium.ttf");
+    private static final Font FONT_SEMIBOLD = loadTextFont("inter_semibold.ttf");
+    private static final Font FONT_ICONS = loadTextFont("material_icons_outlined.otf");
+    private static int nextTextId;
+
+    /** The sample timecode the default panel width is measured with. */
+    private static final String DEFAULT_TIMECODE = "1:23 / 3:45";
     /**
-     * Panel height with the album cover: the 33x33 cover drawn on the 3 px padding line,
-     * i.e. exactly 33 + 3 + 3 = 39 px, the same 3 px inset on every side.
+     * The default panel width: measured at the default Scale with the sample timecode, so
+     * the module can default its Offset X to {@code -width / 2} and stand centred.
      */
-    private static final int HEIGHT_WITH_COVER = COVER_DRAW + HudStyle.PADDING * 2;
-    /**
-     * Panel height without a cover: the two text rows plus the bar, with the timecode on
-     * the artist row, so the timeline still shows without a jumping pill.
-     */
-    private static final int HEIGHT_NO_COVER = TRACK_HEIGHT + PROGRESS_HEIGHT + 2;
+    private static final int DEFAULT_WIDTH = defaultPanelWidth();
+    private static final int DEFAULT_OFFSET_X = -(DEFAULT_WIDTH / 2);
     /** How far one Seek Back / Seek Forward key press moves the position. */
     private static final double SEEK_STEP_SECONDS = 10.0;
-    /**
-     * Click zones of the panel in the ClickGUI, in GUI pixels: the 33 px cover block
-     * (plus its 3 px inset) toggles play/pause and the last 20 px skip the track.
-     */
-    private static final int COVER_CLICK_WIDTH = HudStyle.PADDING + COVER_DRAW;
-    private static final int NEXT_CLICK_WIDTH = 20;
+
+
+    /** How long a cover equal to the previous track's stamp is ignored on a track change. */
+    private static final long COVER_PENDING_TIMEOUT_MS = 1200L;
     /** Shown instead of the clock when the helper has no timeline for the track. */
     private static final String TIME_PLACEHOLDER = "--:--";
     private static final String STATE_FILE = "media.txt";
@@ -151,12 +234,19 @@ public class MediaPlayer extends HudWidget {
     private static final String CMD_FILE_PREFIX = "media-";
     private static final Identifier COVER_ID = Identifier.of("cheatclient", "media_cover");
     /**
-     * Font Awesome play/pause, i.e. the ▶ / ⏸ shapes; Inter (the text font) has no
-     * U+23F8, so the mark comes from the bundled FA solid font like the potion icon.
+     * Material Icons outlined transport glyphs, verified present in the bundled
+     * material_icons_outlined.otf by rendering them; the play/pause mark follows the
+     * playback state (playing shows pause). MEDIA is the placeholder drawn on the
+     * 64x64 cover tile while the track has no picture yet.
      */
-    private static final String MARK_PLAY = "\uF04B";
-    private static final String MARK_PAUSE = "\uF04C";
+    private static final String GLYPH_PREVIOUS = "\uE045";
+    private static final String GLYPH_PLAY = "\uE037";
+    private static final String GLYPH_PAUSE = "\uE034";
+    private static final String GLYPH_NEXT = "\uE044";
+    private static final String GLYPH_MEDIA = "\uE405";
 
+    /** In-game scale of the whole player in percent: geometry, not the readable floor. */
+    private final NumberSetting scale = add(new NumberSetting("Scale", DEFAULT_SCALE_PERCENT, 50, 200, 5));
     private final TextSetting appFilter = add(new TextSetting("App Filter", "yandex"));
     private final KeybindSetting pause = add(new KeybindSetting("Pause Key", GLFW.GLFW_KEY_UNKNOWN));
     private final KeybindSetting next = add(new KeybindSetting("Next Key", GLFW.GLFW_KEY_UNKNOWN));
@@ -201,18 +291,38 @@ public class MediaPlayer extends HudWidget {
     private double durationSeconds;
     /** Last value actually read from media.txt, used to notice a moving SMTC position. */
     private double lastReportedPosition = -1.0;
-    private int lastWidth = 64;
-    private int lastHeight = HEIGHT_NO_COVER;
+    private int lastWidth = DEFAULT_WIDTH;
+    private int lastHeight = Math.round(PANEL_HEIGHT * DEFAULT_SCALE_PERCENT / 100f);
     /** Set while a cover texture is registered under {@link #COVER_ID}. */
     private boolean coverReady;
     private long coverModified = Long.MIN_VALUE;
     private long coverSize = -1L;
     private long lastCoverLoad;
+    /**
+     * Track key (title + artist) of the cover currently drawn. It changes on every track
+     * switch, which is what makes the old texture drop at once instead of staying on
+     * screen until the helper writes the new picture.
+     */
+    private String coverTrackKey = "";
+    /**
+     * Set after a track switch: a cover whose stamp equals the previous track's
+     * ({@link #staleCoverModified}/{@link #staleCoverSize}) is not the new one and is
+     * ignored until {@link #COVER_PENDING_TIMEOUT_MS} has passed, while the panel draws
+     * the MEDIA glyph. The timeout covers the legitimate "identical art" case, where the
+     * helper's byte-hash check does not rewrite the file at all.
+     */
+    private boolean coverPending;
+    private long coverPendingAt;
+    private long staleCoverModified = Long.MIN_VALUE;
+    private long staleCoverSize = -1L;
     /** Set once an empty-title sample was reported for a known track, so it logs once. */
     private boolean emptyTitleLogged;
 
     public MediaPlayer() {
-        super("MediaPlayer", "Плеер-плашка: трек, исполнитель, пауза и переключение", -95, -120);
+        // The player is content-sized at the default Scale, so its default offset is
+        // exactly -width/2: it stands centred on the screen (see panelLeft()).
+        super("MediaPlayer", "Плеер: обложка, трек, прогресс, таймкод и кнопки",
+                DEFAULT_OFFSET_X, -120);
         // The helper runs as a separate process and the JVM does not kill it on exit.
         // Without this hook every closed (or killed) client left a helper behind; those
         // leftovers keep polling the same media session and older builds rewrite
@@ -251,6 +361,7 @@ public class MediaPlayer extends HudWidget {
     public void onEnable() {
         resetTrack();
         // A cover left from the previous track must not stick to the next one.
+        resetCoverTracking();
         clearCover();
         lastCoverLoad = 0L;
         startHelper();
@@ -268,8 +379,18 @@ public class MediaPlayer extends HudWidget {
         stopHelper();
         deleteCommand();
         resetTrack();
+        resetCoverTracking();
         clearCover();
         refreshOnNextTick = false;
+    }
+
+    /** Forgets which cover belongs to which track, so the next enable starts clean. */
+    private void resetCoverTracking() {
+        coverTrackKey = "";
+        coverPending = false;
+        coverPendingAt = 0L;
+        staleCoverModified = Long.MIN_VALUE;
+        staleCoverSize = -1L;
     }
 
     @Override
@@ -405,6 +526,349 @@ public class MediaPlayer extends HudWidget {
         lastReportedPosition = -1.0;
     }
 
+    // ---------------------------------------------------------------------------------
+    // Layout
+    // ---------------------------------------------------------------------------------
+
+    /** Current player Scale as a factor: the "Scale" setting is stored in percent. */
+    private float layoutScale() {
+        return (float) Math.max(0.5, Math.min(2.0, scale.get() / 100.0));
+    }
+
+    /** The panel's left edge: centred on screen, shifted by a manual Offset X drag. */
+    private int panelLeft(int width) {
+        int center = mc.getWindow().getScaledWidth() / 2;
+        // The stored offset is -DEFAULT_WIDTH/2 at the default centred position; the
+        // half-width correction keeps the panel centred when Scale changes its width.
+        return Math.round(center + offsetX() + (DEFAULT_WIDTH - width) / 2f);
+    }
+
+    /** "1:23 / 3:45" while a length is known, "--:--" otherwise. */
+    private static String timecodeText(double position, double duration) {
+        return duration > 0.0
+                ? formatTime(position) + " / " + formatTime(duration)
+                : TIME_PLACEHOLDER;
+    }
+
+    /**
+     * One frame's geometry. Every constructor coordinate is multiplied by the Scale
+     * setting, the panel width is derived from the rightmost element so there is no dead
+     * space on the right, and the click zones use the very same numbers.
+     */
+    private MediaLayout layoutFor(String timecode) {
+        float s = layoutScale();
+        int padding = Math.max(1, Math.round(PADDING * s));
+        int panelRadius = Math.max(1, Math.round(PANEL_RADIUS * s));
+        int coverX = Math.round(COVER_X * s);
+        int coverY = Math.round(COVER_Y * s);
+        int coverSize = Math.max(1, Math.round(COVER_DRAW * s));
+        int coverRadius = Math.max(1, Math.round(COVER_RADIUS * s));
+        float coverIconSize = Math.max(6f, coverSize * 20f / COVER_DRAW);
+        int buttonX = Math.round(BUTTON_X * s);
+        int buttonTop = Math.round(BUTTON_TOP * s);
+        int buttonSize = Math.max(1, Math.round(BUTTON_SIZE * s));
+        int buttonGap = Math.max(0, Math.round(BUTTON_GAP * s));
+        int buttonStep = buttonSize + buttonGap;
+        int textCenterX = buttonX + buttonStep + buttonSize / 2;
+        int barX = Math.round(BAR_X * s);
+        int barY = Math.round(BAR_Y * s);
+        int barWidth = Math.max(1, Math.round(BAR_WIDTH * s));
+        int barHeight = Math.max(1, Math.round(BAR_HEIGHT * s));
+        int timeX = Math.round(TIME_X * s);
+        int timeTop = Math.round(TIME_TOP * s);
+        int titleTop = Math.round(TITLE_TOP * s);
+        int artistTop = Math.round(ARTIST_TOP * s);
+        // The font floor keeps the text readable when the geometry shrinks.
+        float titleSize = Math.max(MIN_TITLE_SIZE, BASE_TITLE_SIZE * s);
+        float artistSize = Math.max(MIN_ARTIST_SIZE, BASE_ARTIST_SIZE * s);
+        float timeSize = Math.max(MIN_TIME_SIZE, BASE_TIME_SIZE * s);
+        int timeWidth = textWidth(timecode, Weight.MEDIUM, timeSize);
+        int buttonsRight = buttonX + 3 * buttonSize + 2 * buttonGap;
+        int right = Math.max(Math.max(barX + barWidth, timeX + timeWidth), buttonsRight);
+        int width = right + padding;
+        int height = Math.max(1, Math.round(PANEL_HEIGHT * s));
+        // A line centred on the pause button must stay inside the text column: it may
+        // not run under the cover on the left nor past the right inset.
+        int textMaxWidth = 2 * Math.max(0, Math.min(textCenterX - barX,
+                width - padding - textCenterX));
+        return new MediaLayout(width, height, padding, panelRadius,
+                coverX, coverY, coverSize, coverRadius, coverIconSize,
+                titleSize, artistSize, timeSize, titleTop, artistTop, textCenterX, textMaxWidth,
+                barX, barY, barWidth, barHeight, timeX, timeTop,
+                buttonX, buttonTop, buttonSize, buttonStep);
+    }
+
+    // ---------------------------------------------------------------------------------
+    // Scalable text drawing (the UiFont enum has no runtime-sizable entries)
+    // ---------------------------------------------------------------------------------
+
+    private static Font loadTextFont(String file) {
+        try (InputStream input = MediaPlayer.class.getResourceAsStream(FONT_ROOT + file)) {
+            if (input != null) {
+                return Font.createFont(Font.TRUETYPE_FONT, input);
+            }
+        } catch (Exception ignored) {
+            // Fall through to a system font, exactly like UiFont does.
+        }
+        return new Font(Font.SANS_SERIF, Font.PLAIN, 12);
+    }
+
+    private static Font baseFont(Weight weight) {
+        return switch (weight) {
+            case MEDIUM -> FONT_MEDIUM;
+            case SEMIBOLD -> FONT_SEMIBOLD;
+            case ICONS -> FONT_ICONS;
+        };
+    }
+
+    /** GUI scale, identical to UiFont.guiScale() so the two text systems agree. */
+    private static int textGuiScale() {
+        MinecraftClient client = MinecraftClient.getInstance();
+        if (client == null || client.getWindow() == null) {
+            return 1;
+        }
+        return Math.max(1, Math.min(4, client.getWindow().getScaleFactor()));
+    }
+
+    /** The font at one logical size and the current GUI scale (rasterization metrics). */
+    private static ScaledFont scaledFont(Weight weight, float logicalSize) {
+        int gui = textGuiScale();
+        int sizeKey = Math.round(logicalSize * 100f);
+        int uiKey = Math.round(UiFont.scale() * 1000f);
+        String key = weight + "|" + sizeKey + "|" + gui + "|" + uiKey;
+        ScaledFont cached = SCALED_FONTS.get(key);
+        if (cached != null) {
+            return cached;
+        }
+        float pixelSize = logicalSize * UiFont.scale() * gui;
+        Font font = baseFont(weight).deriveFont(Font.PLAIN, pixelSize);
+        BufferedImage probe = new BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D graphics = probe.createGraphics();
+        FontMetrics metrics;
+        float capHeight;
+        try {
+            graphics.setRenderingHint(RenderingHints.KEY_FRACTIONALMETRICS,
+                    RenderingHints.VALUE_FRACTIONALMETRICS_OFF);
+            graphics.setFont(font);
+            metrics = graphics.getFontMetrics();
+            capHeight = (float) -font.createGlyphVector(graphics.getFontRenderContext(), "H")
+                    .getVisualBounds().getY();
+        } finally {
+            graphics.dispose();
+        }
+        ScaledFont scaled = new ScaledFont(font, metrics, metrics.getAscent() / (float) gui,
+                metrics.getDescent() / (float) gui, capHeight / (float) gui);
+        while (SCALED_FONTS.size() >= FONT_CACHE_LIMIT) {
+            var iterator = SCALED_FONTS.entrySet().iterator();
+            if (!iterator.hasNext()) {
+                break;
+            }
+            iterator.next();
+            iterator.remove();
+        }
+        SCALED_FONTS.put(key, scaled);
+        return scaled;
+    }
+
+    /** Width of a string in logical GUI pixels, like UiFont.width(). */
+    private static int textWidth(String value, Weight weight, float logicalSize) {
+        if (value == null || value.isEmpty()) {
+            return 0;
+        }
+        return Math.round(scaledFont(weight, logicalSize).metrics().stringWidth(value)
+                / (float) textGuiScale());
+    }
+
+    /** Distance from baseline to the top of the font box in logical GUI pixels. */
+    private static float textAscent(Weight weight, float logicalSize) {
+        return scaledFont(weight, logicalSize).ascent();
+    }
+
+    /** Height of a capital letter in logical GUI pixels. */
+    private static float textCapHeight(Weight weight, float logicalSize) {
+        return scaledFont(weight, logicalSize).capHeight();
+    }
+
+    /** Ellipsis-trims a string to fit {@code maxWidth}, like UiFont.trim(). */
+    private static String trimText(String value, Weight weight, float logicalSize, int maxWidth) {
+        if (value == null || value.isEmpty() || textWidth(value, weight, logicalSize) <= maxWidth) {
+            return value;
+        }
+        String ellipsis = "\u2026";
+        int budget = maxWidth - textWidth(ellipsis, weight, logicalSize);
+        if (budget <= 0) {
+            return "";
+        }
+        String result = value;
+        while (!result.isEmpty() && textWidth(result, weight, logicalSize) > budget) {
+            result = result.substring(0, result.length() - 1);
+        }
+        return result + ellipsis;
+    }
+
+    /** One rasterized string: a white texture plus the baseline/scale used to place it. */
+    private static TextGlyph textGlyph(String value, Weight weight, float logicalSize) {
+        int gui = textGuiScale();
+        int sizeKey = Math.round(logicalSize * 100f);
+        int uiKey = Math.round(UiFont.scale() * 1000f);
+        String key = weight + "|" + sizeKey + "|" + gui + "|" + uiKey + "|" + value;
+        TextGlyph cached = TEXT_CACHE.get(key);
+        if (cached != null) {
+            return cached;
+        }
+        ScaledFont scaled = scaledFont(weight, logicalSize);
+        Font font = scaled.font();
+        FontMetrics metrics = scaled.metrics();
+        int advance = metrics.stringWidth(value);
+        int padding = Math.max(1, Math.round(font.getSize2D() * 0.06f));
+        int ascent = metrics.getAscent();
+        int descent = metrics.getDescent();
+        int width = Math.max(1, advance + padding * 2);
+        int height = Math.max(1, ascent + descent + padding * 2);
+        BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D graphics = image.createGraphics();
+        try {
+            graphics.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING,
+                    RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+            graphics.setRenderingHint(RenderingHints.KEY_ANTIALIASING,
+                    RenderingHints.VALUE_ANTIALIAS_ON);
+            graphics.setRenderingHint(RenderingHints.KEY_FRACTIONALMETRICS,
+                    RenderingHints.VALUE_FRACTIONALMETRICS_OFF);
+            graphics.setFont(font);
+            graphics.setColor(java.awt.Color.WHITE);
+            graphics.drawString(value, padding, padding + ascent);
+        } finally {
+            graphics.dispose();
+        }
+        NativeImage nativeImage = new NativeImage(NativeImage.Format.RGBA, width, height, true);
+        int[] pixels = image.getRGB(0, 0, width, height, null, 0, width);
+        for (int py = 0; py < height; py++) {
+            int row = py * width;
+            for (int px = 0; px < width; px++) {
+                int alpha = (pixels[row + px] >>> 24) & 0xFF;
+                if (alpha != 0) {
+                    nativeImage.setColorArgb(px, py, (alpha << 24) | 0xFFFFFF);
+                }
+            }
+        }
+        Identifier id = Identifier.of("cheatclient", "media_text/" + (nextTextId++));
+        NativeImageBackedTexture texture = new NativeImageBackedTexture(
+                () -> "cheatclient media text", nativeImage);
+        ((AbstractTextureAccessor) texture).cheatclient$setSampler(
+                RenderSystem.getSamplerCache().getRepeated(FilterMode.LINEAR));
+        MinecraftClient.getInstance().getTextureManager().registerTexture(id, texture);
+        TextGlyph glyph = new TextGlyph(id, width, height, padding, padding + ascent, gui);
+        TEXT_CACHE.put(key, glyph);
+        return glyph;
+    }
+
+    /** Frees textures evicted from the cache, after a frame's delay like UiFont.purge(). */
+    private static void purgeText() {
+        long now = System.nanoTime();
+        while (!TEXT_GARBAGE.isEmpty()
+                && now - TEXT_GARBAGE.peekFirst().at() > TEXT_GC_NANOS) {
+            Identifier id = TEXT_GARBAGE.removeFirst().id();
+            try {
+                MinecraftClient.getInstance().getTextureManager().destroyTexture(id);
+            } catch (RuntimeException ignored) {
+                // The texture may already be gone during shutdown.
+            }
+        }
+    }
+
+    /** Draws one line with its baseline at {@code baselineY.} */
+    private static void drawTextBaseline(DrawContext context, String value, Weight weight,
+                                         float logicalSize, int x, float baselineY, int color) {
+        if (value == null || value.isEmpty()) {
+            return;
+        }
+        purgeText();
+        TextGlyph glyph = textGlyph(value, weight, logicalSize);
+        int denom = glyph.pixelsPerUnit();
+        int destX = x - Math.round(glyph.padding() / (float) denom);
+        int destY = Math.round(baselineY) - Math.round(glyph.baseline() / (float) denom);
+        int destW = Math.max(1, Math.round(glyph.width() / (float) denom));
+        int destH = Math.max(1, Math.round(glyph.height() / (float) denom));
+        context.drawTexture(RenderPipelines.GUI_TEXTURED, glyph.id(), destX, destY, 0.0f, 0.0f,
+                destW, destH, glyph.width(), glyph.height(), glyph.width(), glyph.height(), color);
+    }
+
+    /** Draws one line horizontally centred on {@code centerX}. */
+    private static void drawTextCenteredBaseline(DrawContext context, String value, Weight weight,
+                                                 float logicalSize, int centerX, float baselineY,
+                                                 int color) {
+        drawTextBaseline(context, value, weight, logicalSize,
+                centerX - textWidth(value, weight, logicalSize) / 2, baselineY, color);
+    }
+
+    /** Centres a Material Icons glyph on a point (no latin caps, so its em box is used). */
+    private static void drawIconCentered(DrawContext context, String glyph, float iconSize,
+                                         int centerX, int centerY, int color) {
+        ScaledFont font = scaledFont(Weight.ICONS, iconSize);
+        float baseline = centerY + (font.ascent() - font.descent()) / 2f;
+        drawTextCenteredBaseline(context, glyph, Weight.ICONS, iconSize, centerX, baseline, color);
+    }
+
+    /** Width measured at 100% scale (GUI scale 1), used for the default panel width. */
+    private static int rawTextWidth(String value, Weight weight, float logicalSize) {
+        Font font = baseFont(weight).deriveFont(Font.PLAIN, logicalSize);
+        BufferedImage probe = new BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D graphics = probe.createGraphics();
+        try {
+            graphics.setRenderingHint(RenderingHints.KEY_FRACTIONALMETRICS,
+                    RenderingHints.VALUE_FRACTIONALMETRICS_OFF);
+            graphics.setFont(font);
+            return graphics.getFontMetrics().stringWidth(value);
+        } finally {
+            graphics.dispose();
+        }
+    }
+
+    /** Panel width at the default Scale, from the same content-based rule as layoutFor(). */
+    private static int defaultPanelWidth() {
+        float s = DEFAULT_SCALE_PERCENT / 100f;
+        int padding = Math.max(1, Math.round(PADDING * s));
+        int barRight = Math.round(BAR_X * s) + Math.max(1, Math.round(BAR_WIDTH * s));
+        int buttonX = Math.round(BUTTON_X * s);
+        int buttonSize = Math.max(1, Math.round(BUTTON_SIZE * s));
+        int buttonGap = Math.max(0, Math.round(BUTTON_GAP * s));
+        int buttonsRight = buttonX + 3 * buttonSize + 2 * buttonGap;
+        int timeRight = Math.round(TIME_X * s)
+                + rawTextWidth(DEFAULT_TIMECODE, Weight.MEDIUM,
+                Math.max(MIN_TIME_SIZE, BASE_TIME_SIZE * s));
+        int right = Math.max(Math.max(barRight, timeRight), buttonsRight);
+        return right + padding;
+    }
+
+    private enum Weight {
+        MEDIUM, SEMIBOLD, ICONS
+    }
+
+    private record ScaledFont(Font font, FontMetrics metrics, float ascent, float descent,
+                              float capHeight) {
+    }
+
+    private record TextGlyph(Identifier id, int width, int height, int padding, int baseline,
+                             int pixelsPerUnit) {
+    }
+
+    private record TextGarbage(Identifier id, long at) {
+    }
+
+    /**
+     * One frame's player geometry in logical pixels: the scaled constructor coordinates
+     * plus the content-derived panel width and the shared text sizes.
+     */
+    private record MediaLayout(int width, int height, int padding, int panelRadius,
+                               int coverX, int coverY, int coverSize, int coverRadius,
+                               float coverIconSize,
+                               float titleSize, float artistSize, float timeSize,
+                               int titleTop, int artistTop, int textCenterX, int textMaxWidth,
+                               int barX, int barY, int barWidth, int barHeight,
+                               int timeX, int timeTop,
+                               int buttonX, int buttonTop, int buttonSize, int buttonStep) {
+    }
+
     public int widgetWidth() {
         return lastWidth;
     }
@@ -414,7 +878,6 @@ public class MediaPlayer extends HudWidget {
     }
 
     public void renderWidget(DrawContext context, boolean preview) {
-        TextRenderer tr = MinecraftClient.getInstance().textRenderer;
         String shownTitle;
         String shownArtist;
         boolean playing;
@@ -435,136 +898,108 @@ public class MediaPlayer extends HudWidget {
             shownPosition = displayedPosition(System.currentTimeMillis());
             shownDuration = durationSeconds;
         }
-        int x = screenX();
+        renderPlayer(context, shownTitle, shownArtist, playing, shownPosition, shownDuration);
+    }
+
+    /**
+     * Draws the player at the current Scale: every constructor coordinate is multiplied
+     * by the Scale setting, the panel width comes from the rightmost element (no dead
+     * space on the right), and the title/artist lines are centred on the play/pause
+     * button. Without a track the same panel shows the MEDIA glyph and "нет трека"
+     * centred instead of the player rows.
+     */
+    private void renderPlayer(DrawContext context, String titleText, String artistText,
+                              boolean playing, double position, double duration) {
+        String timecode = timecodeText(position, duration);
+        MediaLayout l = layoutFor(timecode);
+        lastWidth = l.width();
+        lastHeight = l.height();
+        int x = panelLeft(l.width());
         int y = screenY();
-        if (shownTitle.isEmpty()) {
-            renderEmpty(context, tr, x, y);
-        } else {
-            renderTrack(context, tr, x, y, shownTitle, shownArtist, playing,
-                    shownPosition, shownDuration);
+        Theme.rounded(context, x, y, l.width(), l.height(), l.panelRadius(), 0x8A0B0C10);
+        Theme.border(context, x, y, l.width(), l.height(), l.panelRadius(), 0x22FFFFFF);
+        if (titleText.isEmpty()) {
+            drawEmptyState(context, x, y, l);
+            return;
         }
-    }
-
-    /** One HudStyle row for the "nothing is playing" state, exactly like the old pill. */
-    private void renderEmpty(DrawContext context, TextRenderer tr, int x, int y) {
-        String line = UiFont.HUD.trim(tr, "нет трека", MEDIA_WIDTH - HudStyle.PADDING * 2);
-        int width = Math.min(MEDIA_WIDTH, HudStyle.PADDING * 2 + UiFont.HUD.width(tr, line));
-        lastWidth = width;
-        lastHeight = HudStyle.HEIGHT;
-        Theme.rounded(context, x, y, width, HudStyle.HEIGHT, HudStyle.RADIUS, 0x8A0B0C10);
-        Theme.border(context, x, y, width, HudStyle.HEIGHT, HudStyle.RADIUS, 0x22FFFFFF);
-        UiFont.HUD.drawBaseline(context, tr, line, x + HudStyle.PADDING,
-                UiFont.HUD.baselineInBox(y, HudStyle.HEIGHT), Theme.TEXT);
-    }
-
-    /**
-     * Text column x inside the media panel. With the cover it is the cover block plus
-     * the mockup "mediaGap"; without a cover the MEDIA glyph is measured by the shared
-     * HudStyle helper, so the icon-to-text gap is the same as on every other pill.
-     */
-    private static int trackTextX(int x, boolean hasCover) {
-        if (hasCover) {
-            return x + HudStyle.PADDING + COVER_DRAW + GAP;
-        }
-        return HudStyle.textX(x + HudStyle.PADDING,
-                HudStyle.iconAdvance(HudStyle.Icon.MEDIA));
-    }
-
-    /**
-     * Bold 9.5 px title above, dim 8.5 px artist below, the 33x33 cover on the left and
-     * the play mark on the right, with the 4 px progress bar and the timecode under the
-     * text column. The panel is a fixed {@link #MEDIA_WIDTH} wide and its height only
-     * depends on whether the cover exists, never on the timeline, so a helper that
-     * reports 0/0 cannot make the widget jump.
-     */
-    private void renderTrack(DrawContext context, TextRenderer tr, int x, int y,
-                             String titleText, String artistText, boolean playing,
-                             double position, double duration) {
-        boolean hasCover = coverReady;
-        boolean hasDuration = duration > 0.0;
-        int height = hasCover ? HEIGHT_WITH_COVER : HEIGHT_NO_COVER;
-        int width = MEDIA_WIDTH;
-        String mark = playing ? MARK_PLAY : MARK_PAUSE;
-        int markWidth = UiFont.FA.width(tr, mark);
-        int textX = trackTextX(x, hasCover);
-        // The text gets what the cover/icon, the mark and the paddings leave of MEDIA_WIDTH.
-        int textMax = Math.max(0, width - (textX - x) - (GAP + markWidth + HudStyle.PADDING));
-        String timecode = hasDuration
-                ? formatTime(position) + " / " + formatTime(duration)
-                : TIME_PLACEHOLDER;
-        int timecodeWidth = UiFont.HUD.width(tr, timecode);
-        String shownTitle = UiFont.HUD_TITLE.trim(tr, titleText, textMax);
-        String shownArtist;
-        if (hasCover) {
-            shownArtist = UiFont.HUD.trim(tr, artistText, textMax);
-        } else {
-            // The short panel keeps the timecode on the artist row, left of the mark.
-            shownArtist = UiFont.HUD.trim(tr, artistText,
-                    Math.max(0, textMax - timecodeWidth - GAP));
-        }
-        lastWidth = width;
-        lastHeight = height;
-
-        // Both states are a rounded 7 px rectangle: the capsule radius would cut through
-        // the square 33 px cover.
-        Theme.rounded(context, x, y, width, height, COVER_RADIUS, 0x8A0B0C10);
-        Theme.border(context, x, y, width, height, COVER_RADIUS, 0x22FFFFFF);
-        if (hasCover) {
-            // The cached texture is COVER_CACHE square and is drawn at COVER_DRAW, i.e.
-            // one texel per physical pixel at GUI scale 2. The 39 px panel leaves exactly
-            // HudStyle.PADDING on every side of the 33 px cover.
+        // A track change drops the previous texture, so this branch draws the MEDIA
+        // placeholder until the helper has written the new cover to disk.
+        if (coverReady) {
             context.drawTexture(RenderPipelines.GUI_TEXTURED, COVER_ID,
-                    x + HudStyle.PADDING, y + HudStyle.PADDING, 0.0f, 0.0f,
-                    COVER_DRAW, COVER_DRAW, COVER_CACHE, COVER_CACHE,
+                    x + l.coverX(), y + l.coverY(), 0.0f, 0.0f,
+                    l.coverSize(), l.coverSize(), COVER_CACHE, COVER_CACHE,
                     COVER_CACHE, COVER_CACHE, 0xFFFFFFFF);
         } else {
-            // HudStyle.drawIcon centres the glyph inside one HEIGHT row; centre that row
-            // in the panel instead of keeping the icon on the title line.
-            HudStyle.drawIcon(context, x + HudStyle.PADDING,
-                    y + (height - HudStyle.HEIGHT) / 2, HudStyle.Icon.MEDIA, Theme.ACCENT);
+            Theme.rounded(context, x + l.coverX(), y + l.coverY(), l.coverSize(),
+                    l.coverSize(), l.coverRadius(), 0x26FFFFFF);
+            drawIconCentered(context, GLYPH_MEDIA, l.coverIconSize(),
+                    x + l.coverX() + l.coverSize() / 2,
+                    y + l.coverY() + l.coverSize() / 2, Theme.TEXT_DIM);
         }
-        // The text block (title, artist, bar, plus the timecode row when the cover is
-        // drawn) is centred vertically, so the cover has the same optical centre as the text.
-        int blockHeight = TRACK_HEIGHT + PROGRESS_HEIGHT + (hasCover ? TIME_ROW_HEIGHT : 0);
-        int top = y + (height - blockHeight) / 2;
-        UiFont.HUD_TITLE.drawBaseline(context, tr, shownTitle, textX,
-                UiFont.HUD_TITLE.baselineInBox(top, TITLE_ROW), Theme.TEXT);
-        float artistBaseline = UiFont.HUD.baselineInBox(top + TITLE_ROW, ARTIST_ROW);
-        UiFont.HUD.drawBaseline(context, tr, shownArtist, textX, artistBaseline, Theme.TEXT_DIM);
-        UiFont.FA.drawRightBaseline(context, tr, mark, x + width - HudStyle.PADDING,
-                UiFont.HUD.baselineInBox(y, height),
-                playing ? Theme.ACCENT : Theme.TEXT_DIM);
-        int barY = top + TRACK_HEIGHT;
-        drawProgressBar(context, x, barY, width, textX, position, duration);
-        if (hasCover) {
-            UiFont.HUD.drawBaseline(context, tr, timecode, textX,
-                    UiFont.HUD.baselineInBox(barY + PROGRESS_HEIGHT, TIME_ROW_HEIGHT),
-                    Theme.TEXT_DIM);
-        } else {
-            // Right of the artist row but left of the mark, so the two cannot collide.
-            UiFont.HUD.drawRightBaseline(context, tr, timecode,
-                    x + width - HudStyle.PADDING - markWidth - GAP,
-                    artistBaseline, Theme.TEXT_DIM);
+
+        // Title and artist share one vertical axis with the play/pause button: each line
+        // is trimmed to the column and centred on the same x, so the two line centres
+        // match even though the strings have different lengths.
+        String shownTitle = trimText(titleText, Weight.SEMIBOLD, l.titleSize(), l.textMaxWidth());
+        drawTextCenteredBaseline(context, shownTitle, Weight.SEMIBOLD, l.titleSize(),
+                x + l.textCenterX(),
+                y + l.titleTop() + textAscent(Weight.SEMIBOLD, l.titleSize()), Theme.TEXT);
+        String shownArtist = trimText(artistText, Weight.MEDIUM, l.artistSize(), l.textMaxWidth());
+        drawTextCenteredBaseline(context, shownArtist, Weight.MEDIUM, l.artistSize(),
+                x + l.textCenterX(),
+                y + l.artistTop() + textAscent(Weight.MEDIUM, l.artistSize()), Theme.TEXT_DIM);
+
+        drawProgressBar(context, x, y, l, position, duration);
+        drawTextBaseline(context, timecode, Weight.MEDIUM, l.timeSize(), x + l.timeX(),
+                y + l.timeTop() + textAscent(Weight.MEDIUM, l.timeSize()), Theme.TEXT_DIM);
+        drawTransport(context, x, y, l, playing);
+    }
+
+    /** Empty state: the same scaled panel with the MEDIA glyph and "нет трека" centred. */
+    private void drawEmptyState(DrawContext context, int x, int y, MediaLayout l) {
+        String label = "нет трека";
+        float iconSize = Math.max(8f, l.buttonSize());
+        float labelSize = l.artistSize();
+        int iconWidth = textWidth(GLYPH_MEDIA, Weight.ICONS, iconSize);
+        int labelWidth = textWidth(label, Weight.MEDIUM, labelSize);
+        int gap = Math.max(2, Math.round(4 * layoutScale()));
+        int groupWidth = iconWidth + gap + labelWidth;
+        int left = x + (l.width() - groupWidth) / 2;
+        int centerY = y + l.height() / 2;
+        drawIconCentered(context, GLYPH_MEDIA, iconSize,
+                left + iconWidth / 2, centerY, Theme.TEXT_DIM);
+        drawTextCenteredBaseline(context, label, Weight.MEDIUM, labelSize,
+                left + iconWidth + gap + labelWidth / 2,
+                centerY + textCapHeight(Weight.MEDIUM, labelSize) / 2f, Theme.TEXT_DIM);
+    }
+
+    /** The three transport buttons: glyph size == hit square size, step = size + gap. */
+    private static void drawTransport(DrawContext context, int x, int y, MediaLayout l,
+                                      boolean playing) {
+        String[] glyphs = {GLYPH_PREVIOUS, playing ? GLYPH_PAUSE : GLYPH_PLAY, GLYPH_NEXT};
+        for (int index = 0; index < glyphs.length; index++) {
+            int left = x + l.buttonX() + index * l.buttonStep();
+            drawIconCentered(context, glyphs[index], l.buttonSize(),
+                    left + l.buttonSize() / 2, y + l.buttonTop() + l.buttonSize() / 2,
+                    Theme.ACCENT);
         }
     }
 
-    /**
-     * 4 px bar under the two text rows: accent fill while the length is known, the
-     * bare grey bar otherwise (the "--:--" case must not lose the bar or the row).
-     */
-    private void drawProgressBar(DrawContext context, int x, int barY, int width,
-                                 int textX, double position, double duration) {
-        int trackWidth = Math.max(1, x + width - HudStyle.PADDING - textX);
-        Theme.rounded(context, textX, barY, trackWidth, PROGRESS_HEIGHT,
-                PROGRESS_HEIGHT / 2, 0x22FFFFFF);
+    /** The bar: accent fill while the length is known, the bare grey bar otherwise. */
+    private void drawProgressBar(DrawContext context, int x, int y, MediaLayout l,
+                                 double position, double duration) {
+        int barX = x + l.barX();
+        int barY = y + l.barY();
+        Theme.rounded(context, barX, barY, l.barWidth(), l.barHeight(),
+                l.barHeight() / 2, 0x22FFFFFF);
         if (duration <= 0.0) {
             return;
         }
         float fraction = (float) Math.max(0.0, Math.min(1.0, position / duration));
-        int filled = Math.round(trackWidth * fraction);
+        int filled = Math.round(l.barWidth() * fraction);
         if (filled > 0) {
-            Theme.rounded(context, textX, barY, Math.max(PROGRESS_HEIGHT, filled),
-                    PROGRESS_HEIGHT, PROGRESS_HEIGHT / 2, Theme.ACCENT);
+            Theme.rounded(context, barX, barY, Math.max(l.barHeight(), filled),
+                    l.barHeight(), l.barHeight() / 2, Theme.ACCENT);
         }
     }
 
@@ -578,9 +1013,15 @@ public class MediaPlayer extends HudWidget {
      * The media helper may drop an album thumbnail next to media.txt. It is downscaled
      * once to {@link #COVER_CACHE}px and uploaded only when the file stamp changes, and
      * any failure falls back to the MEDIA glyph, so a broken or half-written PNG can
-     * never break the HUD. A forced refresh (module enabled / first tick) skips the
-     * retry delay, so the cover of a track that is already playing is uploaded at once
-     * instead of waiting for the next mtime change.
+     * never break the HUD. A forced refresh (module enabled / first tick / track change)
+     * skips the retry delay, so the cover of a track that is already playing is uploaded
+     * at once instead of waiting for the next mtime change.
+     *
+     * <p>While {@link #coverPending} is set (a track switch happened), a file that still
+     * carries the previous track's stamp is not drawn: the helper writes media.txt first
+     * and the picture a moment later, so that file is the old cover. After
+     * {@link #COVER_PENDING_TIMEOUT_MS} it is accepted anyway, because a new track with
+     * byte-identical art ({@code Save-Cover} skips the rewrite) keeps that stamp forever.
      */
     private void refreshCover(long now, boolean force) {
         Path file = directory().resolve(COVER_FILE);
@@ -600,12 +1041,28 @@ public class MediaPlayer extends HudWidget {
         if (modified == coverModified && size == coverSize) {
             return;
         }
+        if (RenderSystem.tryGetDevice() == null) {
+            // The module can be enabled from the config load inside the MinecraftClient
+            // constructor, before the GPU device exists; uploading a texture then throws
+            // "Can't getDevice() before it was initialized". Nothing is remembered here,
+            // so the cover is uploaded on the first tick after the renderer is ready.
+            return;
+        }
+        if (coverPending
+                && modified == staleCoverModified && size == staleCoverSize
+                && now - coverPendingAt < COVER_PENDING_TIMEOUT_MS) {
+            // The picture on disk is still the previous track's one.
+            return;
+        }
         // A helper that rewrites the file every poll must not upload a texture every tick.
         if (!force && now - lastCoverLoad < COVER_RETRY_MS) {
             return;
         }
         lastCoverLoad = now;
         loadCover(file, modified, size);
+        if (coverReady) {
+            coverPending = false;
+        }
     }
 
     private void loadCover(Path file, long modified, long size) {
@@ -688,16 +1145,50 @@ public class MediaPlayer extends HudWidget {
      * Reads the helper files and updates the widget. {@code force} skips the poll interval
      * (onEnable and the first tick), so a state file that is already on disk is applied
      * at once instead of waiting up to {@link #READ_INTERVAL_MS}.
+     *
+     * <p>The cover belongs to the track, so a change of the title/artist key drops the
+     * old texture on this very refresh and only accepts a picture whose stamp differs
+     * from the previous track's (or, after {@link #COVER_PENDING_TIMEOUT_MS}, the
+     * identical-art case). Until then the panel renders the MEDIA glyph, never the
+     * previous track's picture.
      */
     private void refresh(long now, boolean force) {
         if (!force && now - lastRead < READ_INTERVAL_MS) {
             return;
         }
         lastRead = now;
-        boolean trackChanged = readState(now);
+        String previousCoverKey = coverTrackKey;
+        readState(now);
+        String key = coverTrackKey();
+        boolean coverTrackChanged = !key.equals(previousCoverKey);
+        if (coverTrackChanged) {
+            boolean hadTrack = !previousCoverKey.isEmpty();
+            if (hadTrack && !key.isEmpty()) {
+                // The helper writes the new cover after the state file, so the stamp of
+                // the picture on disk still belongs to the previous track for a moment.
+                coverPending = true;
+                coverPendingAt = now;
+                staleCoverModified = coverModified;
+                staleCoverSize = coverSize;
+            } else {
+                coverPending = false;
+            }
+            coverTrackKey = key;
+            // Drop the old texture right away: the panel draws the MEDIA placeholder
+            // instead of the previous track's art while the new one is being written.
+            clearCover();
+        }
         // A new track must pick its own cover up on this very refresh, even inside the
         // cover retry window; the stamp check still avoids re-uploading the same art.
-        refreshCover(now, force || trackChanged);
+        refreshCover(now, force || coverTrackChanged);
+    }
+
+    /** Title + artist identity of the current track; empty when nothing is playing. */
+    private String coverTrackKey() {
+        if (title.isEmpty()) {
+            return "";
+        }
+        return title + '\u0000' + artist;
     }
 
     /**
@@ -961,55 +1452,71 @@ public class MediaPlayer extends HudWidget {
     }
 
     /**
-     * Handles a ClickGUI click that landed on the pill. The ClickGUI checks this before
-     * any of its own widgets, so a hit is always consumed: the cover block on the left
-     * toggles play/pause, the progress bar seeks to the clicked fraction and the last
-     * 20px skip to the next track. A click on the rest of the pill is swallowed too, so
-     * it never activates a GUI element drawn underneath.
+     * Handles a click on the player panel. The ClickGUI and the inventory mixin call this
+     * before their own hit testing and consume the click when it returns true, so the
+     * transport buttons never fall through to a GUI element or an inventory slot drawn
+     * underneath - and a click outside the panel returns false, leaving vanilla alone.
      *
-     * @return true when the point is inside the pill, i.e. the click was consumed
+     * <p>The zones are derived from the same scaled {@link MediaLayout} the renderer uses:
+     * the three transport buttons are their own hit squares, the bar seeks proportionally
+     * (with a small grab margin so a 1 px bar stays clickable), the cover toggles playback
+     * and every other click inside the panel is swallowed. The empty "нет трека" panel
+     * draws no player rows, so it only swallows.
+     *
+     * @return true when the point is inside the player panel, i.e. the click was consumed
      */
     public boolean handleClick(double mouseX, double mouseY, int button) {
         // The HUD only draws with a player in the world; a stale rect from the last
         // session must not swallow menu clicks.
-        if (!isEnabled() || mc.player == null || lastWidth <= 0 || lastHeight <= 0) {
+        if (!isEnabled() || mc.player == null) {
             return false;
         }
-        int x = screenX();
+        MediaLayout l = layoutFor(timecodeText(displayedPosition(System.currentTimeMillis()),
+                durationSeconds));
+        int x = panelLeft(l.width());
         int y = screenY();
-        int width = lastWidth;
-        int height = lastHeight;
-        if (mouseX < x || mouseX >= x + width || mouseY < y || mouseY >= y + height) {
+        if (mouseX < x || mouseX >= x + l.width()
+                || mouseY < y || mouseY >= y + l.height()) {
             return false;
         }
         if (button != 0) {
-            // Right/middle clicks over the pill are consumed but do nothing.
+            // Right/middle clicks over the panel are consumed but do nothing.
             return true;
         }
-        // The drawn height is the source of truth: HEIGHT_WITH_COVER means the track is
-        // rendered with its 33px cover, HEIGHT_NO_COVER is the coverless variant and
-        // HudStyle.HEIGHT is the "нет трека" pill.
-        boolean hasCover = height == HEIGHT_WITH_COVER;
-        if (hasCover && mouseX < x + COVER_CLICK_WIDTH) {
-            // The cover sits at x + 3 and is 33px wide; the inset also answers.
-            command("playpause");
+        if (title.isEmpty()) {
+            // The empty panel draws no cover, bar or buttons: nothing to press there.
             return true;
         }
-        int textX = trackTextX(x, hasCover);
-        int trackWidth = Math.max(1, x + width - HudStyle.PADDING - textX);
-        int blockHeight = TRACK_HEIGHT + PROGRESS_HEIGHT + (hasCover ? TIME_ROW_HEIGHT : 0);
-        int barY = y + (height - blockHeight) / 2 + TRACK_HEIGHT;
-        if (height > HudStyle.HEIGHT && durationSeconds > 0.0
-                && mouseX >= textX && mouseX < textX + trackWidth
-                && mouseY >= barY - 2 && mouseY < barY + PROGRESS_HEIGHT + 2) {
+        // Transport buttons: their hit square is exactly the glyph's 20x20 (scaled) box,
+        // checked first so the bar grab margin cannot steal a button click.
+        int buttonsTop = y + l.buttonTop();
+        for (int index = 0; index < 3; index++) {
+            int left = x + l.buttonX() + index * l.buttonStep();
+            if (mouseX >= left && mouseX < left + l.buttonSize()
+                    && mouseY >= buttonsTop && mouseY < buttonsTop + l.buttonSize()) {
+                command(index == 0 ? "prev" : index == 1 ? "playpause" : "next");
+                return true;
+            }
+        }
+        // The bar seeks proportionally to the clicked fraction of its scaled width.
+        int barX = x + l.barX();
+        int barY = y + l.barY();
+        int barGrab = Math.max(1, Math.round(l.barHeight() * 0.25f));
+        if (durationSeconds > 0.0
+                && mouseX >= barX && mouseX < barX + l.barWidth()
+                && mouseY >= barY - barGrab && mouseY < barY + l.barHeight() + barGrab) {
             double fraction = Math.max(0.0, Math.min(1.0,
-                    (mouseX - textX) / (double) trackWidth));
+                    (mouseX - barX) / (double) l.barWidth()));
             seekTo(fraction * durationSeconds);
             return true;
         }
-        if (mouseX >= x + width - NEXT_CLICK_WIDTH) {
-            command("next");
+        if (mouseX >= x + l.coverX() && mouseX < x + l.coverX() + l.coverSize()
+                && mouseY >= y + l.coverY() && mouseY < y + l.coverY() + l.coverSize()) {
+            // The cover: a click there toggles playback.
+            command("playpause");
         }
+        // Any other click inside the panel is swallowed, so it cannot reach a GUI element
+        // or a container slot drawn underneath.
         return true;
     }
 
