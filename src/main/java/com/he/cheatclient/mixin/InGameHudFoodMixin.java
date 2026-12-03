@@ -8,11 +8,15 @@ import net.minecraft.client.texture.Sprite;
 import net.minecraft.client.texture.SpriteAtlasTexture;
 import net.minecraft.client.texture.SpriteContents;
 import net.minecraft.component.DataComponentTypes;
+import net.minecraft.component.type.ConsumableComponent;
 import net.minecraft.component.type.FoodComponent;
+import net.minecraft.entity.effect.StatusEffectInstance;
 import net.minecraft.entity.effect.StatusEffects;
 import net.minecraft.entity.player.HungerManager;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.item.ItemStack;
+import net.minecraft.item.consume.ApplyEffectsConsumeEffect;
+import net.minecraft.item.consume.ConsumeEffect;
 import net.minecraft.util.Atlases;
 import net.minecraft.util.Identifier;
 import org.spongepowered.asm.mixin.Mixin;
@@ -54,18 +58,30 @@ import java.util.Map;
  *       gold wash over the meat are drawn at {@code TAIL}, over the vanilla icon.</li>
  * </ul>
  *
- * <p><b>Held-food previews.</b> While food is held and {@link HudStats#saturationBarActive()}
- * is on, three previews blink together with the same phase:
+ * <p><b>Held-food previews.</b> While food that can actually be eaten right now is held
+ * and {@link HudStats#saturationBarActive()} is on, three previews blink together with
+ * the same phase:
  * <ul>
  *   <li>green ghost food icons on the hunger row for the food points the meal will
- *       restore ({@link FoodComponent#nutrition()}),</li>
- *   <li>gold ghost food icons for the saturation points it will restore
- *       ({@code nutrition * saturationModifier * 2}),</li>
+ *       restore ({@link FoodComponent#nutrition()}), starting at the current food
+ *       level;</li>
+ *   <li>gold ghost food icons for the saturation points it will restore, starting at
+ *       the current saturation level — {@link FoodComponent#saturation()} already
+ *       returns the final saturation points (the component builder stores
+ *       {@code nutrition * saturationModifier * 2}), and the result is capped by the
+ *       new food level;</li>
  *   <li>red ghost hearts on the health row for the health the meal will let the player
- *       regenerate (fast/slow natural regeneration simulated from the resulting food
- *       level and saturation, exactly like AppleSkin estimates it).</li>
+ *       regenerate — fast/slow natural regeneration simulated from the resulting food
+ *       level and saturation (like AppleSkin estimates it), plus the health of the
+ *       meal's own Regeneration effect (golden apple, golden carrot, ...).</li>
  * </ul>
- * The blink is a 600 ms sine between alpha {@code 0x40} and {@code 0x90}; the current
+ * No preview is drawn when nothing can be eaten: at a full hunger bar normal food
+ * (steak, bread, carrot, ...) is not edible and shows nothing, while always-edible items
+ * (golden apple, enchanted golden apple, chorus fruit, honey bottle, ...) still show
+ * their saturation/health preview. A held item without a food component never shows a
+ * preview.
+ *
+ * <p>The blink is a 600 ms sine between alpha {@code 0x40} and {@code 0x90}; the current
  * (non-preview) bars never blink.
  */
 @Mixin(InGameHud.class)
@@ -125,7 +141,6 @@ public class InGameHudFoodMixin {
     @Unique
     private static final Identifier HEART_FULL = Identifier.ofVanilla("hud/heart/full");
 
-    /** Per-sprite 9x9 alpha masks, invalidated when the atlas reloads. */
     @Unique
     private static final Map<Identifier, boolean[]> MASK_CACHE = new HashMap<>();
     @Unique
@@ -209,7 +224,8 @@ public class InGameHudFoodMixin {
         if (!HudStats.saturationBarActive() || player == null) {
             return;
         }
-        FoodComponent food = cheatclient$heldFood(player);
+        ItemStack held = cheatclient$heldFoodStack(player);
+        FoodComponent food = cheatclient$foodOf(held);
         if (food == null) {
             return;
         }
@@ -226,9 +242,11 @@ public class InGameHudFoodMixin {
         int foodLevel = hunger.getFoodLevel();
         float saturation = hunger.getSaturationLevel();
         int nutrition = food.nutrition();
-        // Vanilla: HungerConstants.calculateSaturation(nutrition, saturationModifier)
-        // is nutrition * saturationModifier * 2; saturation cannot exceed the new food level.
-        float saturationGain = nutrition * food.saturation() * 2.0f;
+        // FoodComponent#saturation() is already the final saturation amount in points:
+        // the component builder stores HungerConstants.calculateSaturation(nutrition,
+        // saturationModifier) == nutrition * saturationModifier * 2. The gain must not be
+        // multiplied again; saturation still cannot exceed the new food level.
+        float saturationGain = food.saturation();
         int newFoodLevel = Math.min(MAX_FOOD, foodLevel + nutrition);
         float newSaturation = Math.min(saturation + saturationGain, (float) newFoodLevel);
 
@@ -253,7 +271,8 @@ public class InGameHudFoodMixin {
         if (maxHealth > MAX_FOOD || absorption > 0) {
             return;
         }
-        FoodComponent food = cheatclient$heldFood(player);
+        ItemStack held = cheatclient$heldFoodStack(player);
+        FoodComponent food = cheatclient$foodOf(held);
         if (food == null) {
             return;
         }
@@ -267,9 +286,11 @@ public class InGameHudFoodMixin {
         }
         int nutrition = food.nutrition();
         int newFoodLevel = Math.min(MAX_FOOD, hunger.getFoodLevel() + nutrition);
-        float newSaturation = Math.min(hunger.getSaturationLevel() + nutrition * food.saturation() * 2.0f,
-                (float) newFoodLevel);
-        float increment = cheatclient$estimateHealthIncrement(newFoodLevel, newSaturation);
+        float newSaturation = Math.min(hunger.getSaturationLevel() + food.saturation(), (float) newFoodLevel);
+        // Natural regeneration from the restored food/saturation, plus the health the
+        // meal's own Regeneration effect will restore (golden apple, golden carrot, ...).
+        float increment = cheatclient$estimateHealthIncrement(newFoodLevel, newSaturation)
+                + cheatclient$foodRegenerationHealth(held);
         if (increment <= 0.0f) {
             return;
         }
@@ -292,18 +313,30 @@ public class InGameHudFoodMixin {
     }
 
     /**
-     * Food component of the held item (main hand first, then off hand). The previews
-     * are pure information: they show how much the held food would restore, so they
-     * are shown even while the player cannot eat right now (AppleSkin hides them in
-     * that case, but this HUD is meant to read as a food-value readout).
+     * Held item that can be eaten right now (main hand first, then off hand), or
+     * {@link ItemStack#EMPTY} when there is nothing edible. The previews are only drawn
+     * for food that is actually edible: with a full hunger bar normal food cannot be
+     * eaten and draws no preview at all, while always-edible items (golden apple,
+     * enchanted golden apple, chorus fruit, honey bottle, ...) keep their preview.
+     * Non-food items never produce a preview.
      */
     @Unique
-    private static FoodComponent cheatclient$heldFood(PlayerEntity player) {
-        FoodComponent food = cheatclient$foodOf(player.getMainHandStack());
-        if (food != null) {
-            return food;
+    private static ItemStack cheatclient$heldFoodStack(PlayerEntity player) {
+        ItemStack main = player.getMainHandStack();
+        if (cheatclient$isEdibleFood(player, main)) {
+            return main;
         }
-        return cheatclient$foodOf(player.getOffHandStack());
+        ItemStack off = player.getOffHandStack();
+        if (cheatclient$isEdibleFood(player, off)) {
+            return off;
+        }
+        return ItemStack.EMPTY;
+    }
+
+    @Unique
+    private static boolean cheatclient$isEdibleFood(PlayerEntity player, ItemStack stack) {
+        FoodComponent food = cheatclient$foodOf(stack);
+        return food != null && player.canConsume(food.canAlwaysEat());
     }
 
     @Unique
@@ -312,6 +345,39 @@ public class InGameHudFoodMixin {
             return null;
         }
         return stack.get(DataComponentTypes.FOOD);
+    }
+
+    /**
+     * Health the meal's own Regeneration effect will restore, e.g. golden apple grants
+     * Regeneration II for 100 ticks. Vanilla applies one healing tick every
+     * {@code 50 >> amplifier} ticks, so the restored health is
+     * {@code floor(duration / (50 >> amplifier))} per effect, weighted by its probability.
+     */
+    @Unique
+    private static float cheatclient$foodRegenerationHealth(ItemStack stack) {
+        if (stack == null || stack.isEmpty()) {
+            return 0.0f;
+        }
+        ConsumableComponent consumable = stack.get(DataComponentTypes.CONSUMABLE);
+        if (consumable == null) {
+            return 0.0f;
+        }
+        float health = 0.0f;
+        for (ConsumeEffect consumeEffect : consumable.onConsumeEffects()) {
+            if (!(consumeEffect instanceof ApplyEffectsConsumeEffect applyEffects)) {
+                continue;
+            }
+            float probability = Math.max(0.0f, Math.min(1.0f, applyEffects.probability()));
+            for (StatusEffectInstance instance : applyEffects.effects()) {
+                if (!StatusEffects.REGENERATION.equals(instance.getEffectType())) {
+                    continue;
+                }
+                int amplifier = instance.getAmplifier();
+                int duration = instance.getDuration();
+                health += (float) Math.floor(duration / Math.max(50 >> amplifier, 1)) * probability;
+            }
+        }
+        return health;
     }
 
     // ------------------------------------------------------------------
