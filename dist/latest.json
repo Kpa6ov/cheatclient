@@ -1,12 +1,11 @@
 {
-    "version":  "1.0.75",
-    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.75.jar",
-    "sha256":  "27e9936849e47e039cdeb59d2a6576f843692495060a038993f45e00f111939c",
+    "version":  "1.0.76",
+    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.76.jar",
+    "sha256":  "db582a1148113d924300711d64f46196d485073ee6cf22046af3ccf73fd7cad9",
     "notes":  "",
     "changes":  [
-                    "Конфиги: отдельная вкладка с панелями профилей (5 в ряд, 120x76)",
-                    "Модуль Profiles удалён, логика перенесена в ProfileService",
-                    "Профили: применить/переименовать/сохранить/просмотр/удалить, клавиши ] и [ работают без модуля"
+                    "Конфиги: крупные карточки, ровно 3 в ряд, миниатюра профиля",
+                    "Насыщение: золото идёт слева направо, как полоса голода"
                 ],
-    "built":  "2026-12-03 17:19"
+    "built":  "2026-12-03 17:35"
 }
