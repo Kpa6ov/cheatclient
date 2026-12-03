@@ -1,11 +1,11 @@
 {
-    "version":  "1.0.77",
-    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.77.jar",
-    "sha256":  "3d529f7cea60a92e4c9c5ebb2a68d7e4b878edc9891816aac181a540630f9798",
+    "version":  "1.0.78",
+    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.78.jar",
+    "sha256":  "b4e1a656d2ca9d547a00880908fe05296b6700b5bcaa842ea0045b74d2f52143",
     "notes":  "",
     "changes":  [
-                    "Насыщение: золото нарастает от правого края, стык частичной иконки ровный",
-                    "Превью еды как в AppleSkin: мигают голод (зелёный), насыщение (золото) и здоровье (сердца)"
+                    "Превью еды: исправлена прибавка насыщения (было умножение на nutrition)",
+                    "Превью скрывается, если еду нельзя съесть (полный голод + обычная еда)"
                 ],
-    "built":  "2026-12-03 18:32"
+    "built":  "2026-12-03 18:54"
 }
