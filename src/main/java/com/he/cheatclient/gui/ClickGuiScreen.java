@@ -645,12 +645,17 @@ public class ClickGuiScreen extends Screen {
     // Configs tab: full-width profile grid, context menu, rename and preview.
     // ------------------------------------------------------------------
 
-    private static final int PROFILE_COLUMNS = 5;
-    private static final int PROFILE_CARD_W = 120;
-    private static final int PROFILE_CARD_H = 76;
+    private static final int PROFILE_COLUMNS = 3;
+    /** Fixed card height; the width is derived from the work area so exactly three fit. */
+    private static final int PROFILE_CARD_H = 110;
     private static final int PROFILE_GAP = 10;
+    /** Square slot for a profile thumbnail/icon in the card's left column. */
+    private static final int PROFILE_THUMB = 46;
+    private static final int PROFILE_CARD_PAD = 12;
     private static final int PROFILE_CARD_FILL = 0xCC15171D;
     private static final int PROFILE_CARD_BORDER = 0x22FFFFFF;
+    /** Material Icons "person" glyph: the placeholder in the thumbnail slot. */
+    private static final String PROFILE_ICON = "\uE7FD";
     private static final DateTimeFormatter PROFILE_DATE = DateTimeFormatter.ofPattern("dd.MM.yyyy");
 
     private record ProfileCard(String name, Rect rect) {
@@ -664,10 +669,12 @@ public class ClickGuiScreen extends Screen {
     }
 
     /**
-     * The whole content area of the Configs tab: a centred five-column grid of
-     * 120x76 profile cards followed by the dashed "+ Новый" card. Left click
-     * applies a profile, right click opens its context menu; the shared list
-     * scroll moves the grid with the usual 60 ms smoothing.
+     * The whole content area of the Configs tab: a centred three-column grid of
+     * profile cards whose width is a third of the work area, so exactly three fit
+     * per row, followed by the dashed "+ Новый" card. Each card has a thumbnail
+     * slot on the left and a larger name, module count and date on the right.
+     * Left click applies a profile, right click opens its context menu; the
+     * shared list scroll moves the grid with the usual 60 ms smoothing.
      */
     private void drawProfilesPage(DrawContext context, int mouseX, int mouseY) {
         profileCards.clear();
@@ -685,10 +692,12 @@ public class ClickGuiScreen extends Screen {
         }
         drawProfileToggles(context, mouseX, mouseY, profiles);
 
-        int cardW = m.dp(PROFILE_CARD_W);
-        int cardH = m.dp(PROFILE_CARD_H);
         int gap = m.dp(PROFILE_GAP);
-        int innerW = Math.max(cardW, contentW - 2 * contentPad);
+        int cardH = m.dp(PROFILE_CARD_H);
+        int innerW = Math.max(1, contentW - 2 * contentPad);
+        // Exactly three cards per row: the width is the work area minus the two
+        // gaps, split three ways, so no ragged fourth column can ever appear.
+        int cardW = Math.max(1, (innerW - (PROFILE_COLUMNS - 1) * gap) / PROFILE_COLUMNS);
         int gridW = PROFILE_COLUMNS * cardW + (PROFILE_COLUMNS - 1) * gap;
         int gridX = contentX + contentPad + Math.max(0, (innerW - gridW) / 2);
         int total = infos.size() + 1;
@@ -733,29 +742,50 @@ public class ClickGuiScreen extends Screen {
                     : hovered || renaming ? Theme.ACCENT : PROFILE_CARD_BORDER;
             Theme.border(context, cardX, cardY, cardW, cardH, radius, border);
 
-            int left = cardX + m.dp(9);
+            int pad = m.dp(PROFILE_CARD_PAD);
             if (active) {
-                Theme.rounded(context, cardX + m.dp(5), cardY + m.dp(12),
-                        m.dp(2), cardH - m.dp(24), m.radius(1), Theme.ACCENT);
-                left = cardX + m.dp(12);
+                Theme.rounded(context, cardX + m.dp(5), cardY + m.dp(14),
+                        m.dp(2), cardH - m.dp(28), m.radius(1), Theme.ACCENT);
             }
-            int textW = Math.max(m.dp(16), cardX + cardW - m.dp(9) - left);
-            int nameBaseline = cardY + m.dp(11) + Math.round(UiFont.NAME.capHeight());
-            UiFont.NAME.drawBaseline(context, textRenderer,
-                    UiFont.NAME.trim(textRenderer, info.name(), textW), left, nameBaseline,
+
+            // Thumbnail slot: a tinted square with the avatar glyph, centred vertically.
+            int thumb = m.dp(PROFILE_THUMB);
+            int thumbX = cardX + pad;
+            int thumbY = cardY + (cardH - thumb) / 2;
+            int thumbRadius = m.radius(8);
+            Theme.rounded(context, thumbX, thumbY, thumb, thumb, thumbRadius,
+                    active ? Theme.alpha(Theme.ACCENT, 26) : 0x14FFFFFF);
+            Theme.border(context, thumbX, thumbY, thumb, thumb, thumbRadius,
+                    active ? Theme.alpha(Theme.ACCENT, 120) : 0x22FFFFFF);
+            int iconX = thumbX + (thumb - UiFont.ICONS.width(textRenderer, PROFILE_ICON)) / 2;
+            float iconBaseline = thumbY + thumb / 2f
+                    + (UiFont.ICONS.ascent() - UiFont.ICONS.descent()) / 2f;
+            UiFont.ICONS.drawBaseline(context, textRenderer, PROFILE_ICON, iconX, iconBaseline,
+                    active ? Theme.ACCENT : Theme.alpha(Theme.TEXT_DIM, 210));
+
+            // Name / module count / date share the text column to the right of the
+            // thumbnail and are centred as one three-line block in the card.
+            int textX = thumbX + thumb + m.dp(10);
+            int textW = Math.max(m.dp(16), cardX + cardW - pad - textX);
+            float nameCap = UiFont.NAME_BOLD.capHeight();
+            float smallCap = UiFont.SMALL.capHeight();
+            float lineGap = m.dp(3);
+            float blockH = nameCap + lineGap + smallCap + m.dp(5) + smallCap;
+            float nameBaseline = cardY + (cardH - blockH) / 2f + nameCap;
+            float countBaseline = nameBaseline + lineGap + smallCap;
+            float dateBaseline = countBaseline + m.dp(5) + smallCap;
+            UiFont.NAME_BOLD.drawBaseline(context, textRenderer,
+                    UiFont.NAME_BOLD.trim(textRenderer, info.name(), textW), textX, nameBaseline,
                     active ? Theme.ACCENT : Theme.TEXT);
-            int countBaseline = nameBaseline + m.dp(3) + Math.round(UiFont.SMALL.capHeight());
             UiFont.SMALL.drawBaseline(context, textRenderer,
                     UiFont.SMALL.trim(textRenderer,
                             ProfileService.modulesLabel(info.enabledModules()), textW),
-                    left, countBaseline, active ? Theme.alpha(Theme.ACCENT, 190) : Theme.TEXT_DIM);
-            context.fill(left, cardY + m.dp(48), cardX + cardW - m.dp(9),
-                    cardY + m.dp(48) + 1, Theme.alpha(Theme.BORDER, 170));
+                    textX, countBaseline, active ? Theme.alpha(Theme.ACCENT, 190) : Theme.TEXT_DIM);
             String date = profileDate(info.modifiedAt());
             if (!date.isEmpty()) {
-                UiFont.HUD.drawBaseline(context, textRenderer,
-                        UiFont.HUD.trim(textRenderer, date, textW),
-                        left, cardY + cardH - m.dp(9), Theme.TEXT_DIM);
+                UiFont.SMALL.drawBaseline(context, textRenderer,
+                        UiFont.SMALL.trim(textRenderer, date, textW),
+                        textX, dateBaseline, Theme.TEXT_DIM);
             }
         }
         int legendBaseline = gridY + gridH + m.dp(10) + Math.round(UiFont.SMALL.capHeight());
@@ -851,9 +881,9 @@ public class ClickGuiScreen extends Screen {
         }
         drawDashedBorder(context, cardX, cardY, cardW, cardH,
                 hovered ? Theme.ACCENT : Theme.alpha(Theme.TEXT_DIM, 170));
-        String label = UiFont.BODY.trim(textRenderer, "+ Новый", cardW - m.dp(10));
-        UiFont.BODY.drawCenteredBaseline(context, textRenderer, label,
-                cardX + cardW / 2, cardY + cardH / 2f + UiFont.BODY.capHeight() / 2f,
+        String label = UiFont.TAB_BOLD.trim(textRenderer, "+ Новый", cardW - m.dp(16));
+        UiFont.TAB_BOLD.drawCenteredBaseline(context, textRenderer, label,
+                cardX + cardW / 2, cardY + cardH / 2f + UiFont.TAB_BOLD.capHeight() / 2f,
                 hovered ? Theme.ACCENT : Theme.TEXT);
     }
 

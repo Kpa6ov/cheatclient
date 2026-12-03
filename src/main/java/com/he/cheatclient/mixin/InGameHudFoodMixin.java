@@ -48,10 +48,12 @@ import java.util.Map;
  * silhouette between two icons stays dark, and the grey gaps between cutlets stay
  * visible.
  *
- * <p>One icon owns two saturation points. A full icon gets the whole shape; the
- * partially saturated icon is clipped to its left-hand part, matching the direction in
- * which the vanilla hunger bar fills (the {@code food_half} sprite is the left half of
- * the meal).
+ * <p>One icon owns two saturation points. Saturation is consumed from the left end
+ * of the hunger row to the right: the first saturation point fills the left-most
+ * cutlet, and the partially saturated cutlet keeps its left-hand part, so the gold
+ * grows continuously from the left edge (the {@code food_half} sprite is the left
+ * half of the meal). The vanilla hunger sprites themselves are still drawn from the
+ * right edge, so the icon index used for the mask lookup is mirrored.
  */
 @Mixin(InGameHud.class)
 public class InGameHudFoodMixin {
@@ -134,13 +136,16 @@ public class InGameHudFoodMixin {
             return;
         }
         int foodLevel = hunger.getFoodLevel();
+        // Vanilla paints the hunger row from the right edge inwards; saturation fills
+        // the same row from left to right, so icon 0 is the left-most slot.
+        int rowLeft = right - ICON_SIZE - (ICON_COUNT - 1) * ICON_STEP;
 
         for (int icon = 0; icon < ICON_COUNT; icon++) {
             float owned = Math.min(SATURATION_PER_ICON, saturation - icon * SATURATION_PER_ICON);
             if (owned <= 0.0f) {
                 break;
             }
-            int iconX = right - icon * ICON_STEP - ICON_SIZE;
+            int iconX = rowLeft + icon * ICON_STEP;
             // The partially saturated icon keeps only its left-hand part, like food_half.
             int maxLocalX = owned >= SATURATION_PER_ICON
                     ? ICON_SIZE - 1
@@ -148,10 +153,12 @@ public class InGameHudFoodMixin {
             if (maxLocalX < 0) {
                 continue;
             }
+            // The sprite at this screen slot is the vanilla icon counted from the right.
+            int vanillaIcon = ICON_COUNT - 1 - icon;
             boolean[] foodMask = null;
-            if (icon * 2 + 1 < foodLevel) {
+            if (vanillaIcon * 2 + 1 < foodLevel) {
                 foodMask = cheatclient$maskOf(atlas, hungerEffect ? FOOD_FULL_HUNGER : FOOD_FULL);
-            } else if (icon * 2 + 1 == foodLevel) {
+            } else if (vanillaIcon * 2 + 1 == foodLevel) {
                 foodMask = cheatclient$maskOf(atlas, hungerEffect ? FOOD_HALF_HUNGER : FOOD_HALF);
             }
             if (onTop) {
