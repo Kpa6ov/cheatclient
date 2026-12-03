@@ -1,11 +1,12 @@
 {
-    "version":  "1.0.74",
-    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.74.jar",
-    "sha256":  "7f34f971237154d8717c565c0c1d3dac59a9bc4ce2ac3309a55412fea3b26338",
+    "version":  "1.0.75",
+    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.75.jar",
+    "sha256":  "27e9936849e47e039cdeb59d2a6576f843692495060a038993f45e00f111939c",
     "notes":  "",
     "changes":  [
-                    "Профили: карточка «+ Новый» с подсказкой при пустом списке",
-                    "Плеер больше не рисуется поверх ClickGUI и не перехватывает там клики"
+                    "Конфиги: отдельная вкладка с панелями профилей (5 в ряд, 120x76)",
+                    "Модуль Profiles удалён, логика перенесена в ProfileService",
+                    "Профили: применить/переименовать/сохранить/просмотр/удалить, клавиши ] и [ работают без модуля"
                 ],
-    "built":  "2026-12-03 16:40"
+    "built":  "2026-12-03 17:19"
 }
