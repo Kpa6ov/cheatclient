@@ -29,11 +29,15 @@ public class DebugShot extends Module {
     private final NumberSetting autoSeconds = add(new NumberSetting("Auto Seconds", 0, 0, 120, 5));
     private final BoolSetting autoConnect = add(new BoolSetting("Auto Connect", false));
     private final TextSetting server = add(new TextSetting("Server", "127.0.0.1:25566"));
+    private final NumberSetting editorSeconds = add(new NumberSetting("Open Editor", 0, 0, 120, 5));
+    private final NumberSetting inventorySeconds = add(new NumberSetting("Open Inventory", 0, 0, 120, 5));
 
     private boolean keyWasDown;
     private long connectedAt;
     private long lastShot;
     private boolean joined;
+    private boolean editorOpened;
+    private boolean inventoryOpened;
 
     public DebugShot() {
         super("DebugShot", "Снимок HUD в файл и автоподключение к стенду", Category.MISC);
@@ -49,6 +53,16 @@ public class DebugShot extends Module {
         }
         if (client.player != null && connectedAt == 0L) {
             connectedAt = System.currentTimeMillis();
+        }
+        if (client.player != null && editorSeconds.get().intValue() > 0 && !editorOpened
+                && System.currentTimeMillis() - connectedAt >= editorSeconds.get().longValue() * 1000L) {
+            editorOpened = true;
+            client.setScreen(new com.he.cheatclient.gui.HudEditScreen(null));
+        }
+        if (client.player != null && inventorySeconds.get().intValue() > 0 && !inventoryOpened
+                && System.currentTimeMillis() - connectedAt >= inventorySeconds.get().longValue() * 1000L) {
+            inventoryOpened = true;
+            client.setScreen(new net.minecraft.client.gui.screen.ingame.InventoryScreen(client.player));
         }
         if (autoSeconds.get().intValue() > 0 && client.player != null
                 && System.currentTimeMillis() - lastShot >= autoSeconds.get().longValue() * 1000L) {

@@ -10,9 +10,11 @@ import com.he.cheatclient.setting.TextSetting;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.textures.FilterMode;
 import net.fabricmc.loader.api.FabricLoader;
+import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gl.RenderPipelines;
 import net.minecraft.client.gui.DrawContext;
+import net.minecraft.client.gui.screen.ingame.HandledScreen;
 import net.minecraft.client.texture.NativeImage;
 import net.minecraft.client.texture.NativeImageBackedTexture;
 import net.minecraft.util.Identifier;
@@ -94,7 +96,18 @@ import javax.imageio.ImageIO;
  *
  * <p>Yandex Music reports a frozen SMTC position, so while the reported position does
  * not move the timecode is driven by a local clock: the last reported position plus the
- * wall-clock seconds elapsed since it last changed. A moving SMTC position always wins.
+ * wall-clock seconds elapsed since it was anchored. A pause rebases that clock on the
+ * exact value that is on screen, so the timecode freezes where it was and a resume
+ * continues from the same value; nothing is ever added for the paused interval. A real
+ * SMTC position is adopted one second at a time (a difference of at most
+ * {@value #MAX_CLOCK_STEP_SECONDS} s per tick), so a re-synced timeline never makes the
+ * timecode jump, while a seek moves the shown position at once.
+ *
+ * <p>The panel is drawn by the HUD pass, i.e. behind an open container screen and its
+ * darkening. While a {@link net.minecraft.client.gui.screen.ingame.HandledScreen} is
+ * open this widget is skipped there and the screen overlay pass draws it after the
+ * complete screen render instead (see {@link #renderOverScreen(DrawContext)}), so the
+ * panel keeps the same brightness it has in the world and is not covered by the screen.
  */
 public class MediaPlayer extends HudWidget {
     /**
@@ -113,10 +126,14 @@ public class MediaPlayer extends HudWidget {
      * window a state file older than the helper start is treated as stale and dropped.
      */
     private static final long HELPER_GRACE_MS = 3000L;
-    /** A position frozen for this long while playing is replaced by the local clock. */
-    private static final long FROZEN_POSITION_MS = 3000L;
     /** Two helper samples closer than this carry the same (frozen) SMTC timestamp. */
     private static final double POSITION_EPSILON = 0.05;
+    /**
+     * Largest step the shown timecode may take in one client tick when the local clock and
+     * a re-synced SMTC position disagree: a smaller difference is adopted at once, a
+     * bigger one is approached at 1 s per tick so the timecode never jumps.
+     */
+    private static final double MAX_CLOCK_STEP_SECONDS = 1.0;
     /**
      * Base media player geometry from the user's player constructor (logical pixels at
      * 100% Scale, origin at the panel's top-left corner). Everything except the font
@@ -282,11 +299,18 @@ public class MediaPlayer extends HudWidget {
     /**
      * Baseline playback position in seconds (the last value the helper reported, or the
      * value the local clock was reset to) and the wall-clock millis of that baseline.
-     * When the SMTC position stays frozen for {@link #FROZEN_POSITION_MS} while playing,
-     * the shown timecode becomes this baseline plus the time elapsed since.
+     * While playing the shown timecode is this baseline plus the time elapsed since;
+     * while paused it is the baseline itself.
      */
     private double positionSeconds;
     private long positionAt;
+    /**
+     * A real SMTC position the shown clock is gliding towards after a re-sync, in
+     * seconds. {@link Double#NaN} means "no re-sync running"; the value is chosen only
+     * when the difference to the shown clock exceeds {@link #MAX_CLOCK_STEP_SECONDS}, so
+     * the timecode moves by at most one second per tick until it agrees with SMTC.
+     */
+    private double resyncTarget = Double.NaN;
     /** Track length in seconds; zero when SMTC has no timeline. */
     private double durationSeconds;
     /** Last value actually read from media.txt, used to notice a moving SMTC position. */
@@ -317,6 +341,8 @@ public class MediaPlayer extends HudWidget {
     private long staleCoverSize = -1L;
     /** Set once an empty-title sample was reported for a known track, so it logs once. */
     private boolean emptyTitleLogged;
+    /** Set once the screen overlay listener is registered, so it is registered only once. */
+    private boolean screenOverlayRegistered;
 
     public MediaPlayer() {
         // The player is content-sized at the default Scale, so its default offset is
@@ -359,6 +385,9 @@ public class MediaPlayer extends HudWidget {
 
     @Override
     public void onEnable() {
+        // The panel must be drawn above an open container screen and its darkening; the
+        // listener is registered once and skips every screen that is not a container.
+        registerScreenOverlay();
         resetTrack();
         // A cover left from the previous track must not stick to the next one.
         resetCoverTracking();
@@ -404,6 +433,10 @@ public class MediaPlayer extends HudWidget {
         boolean force = refreshOnNextTick;
         refreshOnNextTick = false;
         refresh(now, force);
+        // The re-sync runs after the sample has been applied and on every tick, so a
+        // correction larger than one second walks towards SMTC 1 s per tick instead of
+        // snapping there.
+        stepResync(now);
     }
 
     /**
@@ -522,6 +555,7 @@ public class MediaPlayer extends HudWidget {
         status = "";
         positionSeconds = 0.0;
         positionAt = 0L;
+        resyncTarget = Double.NaN;
         durationSeconds = 0.0;
         lastReportedPosition = -1.0;
     }
@@ -878,6 +912,60 @@ public class MediaPlayer extends HudWidget {
     }
 
     public void renderWidget(DrawContext context, boolean preview) {
+        if (!preview && mc.currentScreen instanceof HandledScreen) {
+            // A container screen darkens everything the HUD pass draws, and the screen
+            // overlay pass draws this panel again after the complete screen render
+            // (renderOverScreen). Skipping the HUD pass here keeps the translucent panel
+            // from being composited twice.
+            return;
+        }
+        renderContent(context, preview);
+    }
+
+    /**
+     * Draws the panel on top of an open container screen. The HUD pass draws it behind
+     * the screen, where the inventory's darkening covers it; {@link #registerScreenOverlay()}
+     * draws it after the complete screen render instead, so the panel stays as bright as
+     * it is in the world and is not covered by the screen's own parts (tabs, tooltips).
+     * The HUD pass skips the widget while a container screen is open (see
+     * {@link #renderWidget(DrawContext, boolean)}), so the translucent panel is never
+     * composited twice. Clicks are untouched: they are claimed in
+     * {@code HandledScreen.mouseClicked} before vanilla sees them.
+     */
+    public void renderOverScreen(DrawContext context) {
+        if (!isEnabled() || mc.player == null || mc.options.hudHidden) {
+            return;
+        }
+        // Same text scale the HUD pass sets before drawing any widget.
+        UiFont.setScale(1f);
+        renderContent(context, false);
+    }
+
+    /**
+     * Registers the overlay pass once. Fabric's global {@code ScreenEvents.AFTER_INIT}
+     * hands out the per-screen events; for every container screen an
+     * {@code afterRender} listener is attached. That event fires after the whole screen
+     * (including its darkening, slots and creative tabs) has been rendered, which is
+     * exactly the point where the panel must be drawn: above the darkening, but below the
+     * mouse cursor and without being covered by the screen's own parts. Called from
+     * {@link #onEnable()}, so a module that is switched on later still registers.
+     */
+    private void registerScreenOverlay() {
+        if (screenOverlayRegistered) {
+            return;
+        }
+        screenOverlayRegistered = true;
+        ScreenEvents.AFTER_INIT.register((client, screen, scaledWidth, scaledHeight) -> {
+            if (screen instanceof HandledScreen) {
+                ScreenEvents.afterRender(screen).register(
+                        (ignored, context, mouseX, mouseY, tickDelta) ->
+                                renderOverScreen(context));
+            }
+        });
+    }
+
+    /** Draws the player rows; {@code preview} swaps live data for sample data. */
+    private void renderContent(DrawContext context, boolean preview) {
         String shownTitle;
         String shownArtist;
         boolean playing;
@@ -1305,60 +1393,115 @@ public class MediaPlayer extends HudWidget {
     /**
      * Feeds one helper sample into the local playback clock.
      *
-     * <p>Yandex Music freezes the SMTC position at the start of a track, so a reported
-     * value that differs from the previous one becomes the new baseline and the widget
-     * trusts the helper again. A value that does not move for
-     * {@link #FROZEN_POSITION_MS} leaves the baseline in place while
-     * {@link #displayedPosition(long)} adds the elapsed wall-clock seconds. A track
-     * change (title or length differs) resets the baseline, and a play/pause change
-     * rebases it on the currently shown value, so paused time is never counted.
+     * <p>The shown clock is the anchor ({@link #positionSeconds} at {@link #positionAt})
+     * plus the wall-clock time since the anchor while playing, and exactly the anchor
+     * while paused. A play/pause change therefore rebases the anchor on the value that is
+     * on screen <em>before</em> the new status is applied: a pause freezes the timecode at
+     * the value it had, and a resume continues from that value, so nothing is ever added
+     * for the paused interval. The status is handled before the reported position, so a
+     * position the media app syncs together with the status change (Yandex Music reports
+     * the real position when it pauses, not while it plays) can never yank the clock
+     * across the pause.
+     *
+     * <p>A reported position that moved is either steady playback or a re-synced
+     * timeline. A difference of at most {@link #MAX_CLOCK_STEP_SECONDS} seconds is adopted
+     * at once; a larger one only becomes {@link #resyncTarget} and
+     * {@link #stepResync(long)} approaches it by at most one second per tick. A track
+     * change (title or length differs) starts the clock at the reported value.
      */
     private void updateClock(String nextTitle, String nextStatus, double nextPosition,
                              double nextDuration, long now) {
         boolean trackChanged = !title.equals(nextTitle)
                 || Math.abs(nextDuration - durationSeconds) > 0.5;
         boolean statusChanged = !status.equalsIgnoreCase(nextStatus);
+        boolean playing = "playing".equalsIgnoreCase(nextStatus);
+        // What is on screen right now, before this sample is applied.
+        double shown = displayedPosition(now);
         if (trackChanged) {
-            // New track (or the length appeared/disappeared): the old base is useless.
+            // New track (or the length appeared/disappeared): the old anchor is useless.
             positionSeconds = nextPosition;
             positionAt = now;
             lastReportedPosition = nextPosition;
-        } else if (Math.abs(nextPosition - lastReportedPosition) > POSITION_EPSILON) {
-            // The SMTC position is moving (or was seeked): trust it and restart the timer.
-            lastReportedPosition = nextPosition;
-            positionSeconds = nextPosition;
-            positionAt = now;
-        } else if (statusChanged) {
-            // Freeze the clock at the value on screen, so pause time is not added later.
-            positionSeconds = displayedPosition(now);
-            positionAt = now;
+            resyncTarget = Double.NaN;
+        } else {
+            if (statusChanged) {
+                // Freeze on the shown value first: pause keeps the timecode where it was
+                // and resume continues from it, so the paused interval is never counted.
+                positionSeconds = shown;
+                positionAt = now;
+                resyncTarget = Double.NaN;
+            }
+            if (Math.abs(nextPosition - lastReportedPosition) > POSITION_EPSILON) {
+                lastReportedPosition = nextPosition;
+                if (playing) {
+                    double difference = nextPosition - displayedPosition(now);
+                    if (Math.abs(difference) <= MAX_CLOCK_STEP_SECONDS) {
+                        // Steady playback or a seek: agree with SMTC at once.
+                        positionSeconds = nextPosition;
+                        positionAt = now;
+                        resyncTarget = Double.NaN;
+                    } else {
+                        // A re-synced timeline: approach it 1 s per tick, never jump.
+                        resyncTarget = nextPosition;
+                    }
+                }
+            }
         }
         title = nextTitle;
         status = nextStatus;
         durationSeconds = nextDuration;
         if (nextDuration <= 0.0) {
             positionSeconds = 0.0;
+            positionAt = now;
+            resyncTarget = Double.NaN;
         } else {
             positionSeconds = Math.max(0.0, Math.min(positionSeconds, nextDuration));
+            if (!Double.isNaN(resyncTarget)) {
+                resyncTarget = Math.max(0.0, Math.min(resyncTarget, nextDuration));
+            }
         }
     }
 
     /**
-     * Playback position to show. While the helper still moves the SMTC position this is
-     * exactly that value; once it has been frozen for {@link #FROZEN_POSITION_MS} while
-     * playing it is {@code base + (now - baseAt) / 1000}, clamped to the track length.
-     * Paused tracks never advance, so a pause always shows the last known position.
+     * Glides the shown clock towards {@link #resyncTarget} by at most
+     * {@link #MAX_CLOCK_STEP_SECONDS} per tick, so a real SMTC position that appears after
+     * a frozen timeline never makes the timecode jump by the whole difference. Runs from
+     * the client tick, i.e. 20 times a second; when the target is within one step the
+     * clock is simply anchored on it. Pausing, seeking and a track change cancel the
+     * glide.
+     */
+    private void stepResync(long now) {
+        if (Double.isNaN(resyncTarget)) {
+            return;
+        }
+        if (durationSeconds <= 0.0 || !"playing".equalsIgnoreCase(status)) {
+            resyncTarget = Double.NaN;
+            return;
+        }
+        double shown = displayedPosition(now);
+        double difference = resyncTarget - shown;
+        if (Math.abs(difference) <= MAX_CLOCK_STEP_SECONDS) {
+            positionSeconds = Math.max(0.0, Math.min(resyncTarget, durationSeconds));
+            positionAt = now;
+            resyncTarget = Double.NaN;
+            return;
+        }
+        double step = Math.copySign(MAX_CLOCK_STEP_SECONDS, difference);
+        positionSeconds = Math.max(0.0, Math.min(shown + step, durationSeconds));
+        positionAt = now;
+    }
+
+    /**
+     * Playback position to show. While playing it is the anchor plus the wall-clock time
+     * since it, clamped to the track length; while paused (or without a timeline) it is
+     * the anchor itself, so a paused clock never advances.
      */
     private double displayedPosition(long now) {
         double base = Math.max(0.0, Math.min(positionSeconds, durationSeconds));
         if (durationSeconds <= 0.0 || !"playing".equalsIgnoreCase(status)) {
             return base;
         }
-        long frozenFor = now - positionAt;
-        if (frozenFor < FROZEN_POSITION_MS) {
-            return base;
-        }
-        return Math.min(durationSeconds, base + frozenFor / 1000.0);
+        return Math.min(durationSeconds, base + Math.max(0L, now - positionAt) / 1000.0);
     }
 
     /** Reads one non-negative finite seconds value from a media.txt line, or zero. */
@@ -1440,14 +1583,23 @@ public class MediaPlayer extends HudWidget {
     }
 
     /**
-     * Writes a seek request. The helper converts the seconds to the 100ns ticks that
-     * {@code TryChangePlaybackPositionAsync} expects.
+     * Moves the position at once and writes the seek request. The helper converts the
+     * seconds to the 100ns ticks that {@code TryChangePlaybackPositionAsync} expects.
+     *
+     * <p>A seek is the one case where the shown clock is allowed to jump: the anchor is
+     * moved to the target before the helper round-trip, so the timecode and the bar
+     * react to the click immediately instead of waiting for the next sample. A pause or
+     * track change cancels a running re-sync; the reported position that follows the
+     * seek agrees with the new anchor, so no glide is started.
      */
     private void seekTo(double seconds) {
         double target = Math.max(0.0, seconds);
         if (durationSeconds > 0.0) {
             target = Math.min(target, durationSeconds);
         }
+        positionSeconds = target;
+        positionAt = System.currentTimeMillis();
+        resyncTarget = Double.NaN;
         command("seek:" + Math.round(target));
     }
 

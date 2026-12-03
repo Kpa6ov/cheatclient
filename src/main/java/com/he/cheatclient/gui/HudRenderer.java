@@ -11,6 +11,7 @@ import com.he.cheatclient.module.render.PlayerESP;
 import com.he.cheatclient.module.render.Tracers;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
+import org.joml.Matrix3x2fStack;
 
 import java.util.Comparator;
 import java.util.List;
@@ -68,7 +69,7 @@ public final class HudRenderer {
 
         for (com.he.cheatclient.module.Module module : CheatClient.MODULES.all()) {
             if (module instanceof com.he.cheatclient.module.render.HudWidget widget && widget.isEnabled()) {
-                widget.renderHud(context);
+                renderWidget(context, widget);
             }
         }
 
@@ -110,5 +111,31 @@ public final class HudRenderer {
         if (hitMarker != null && hitMarker.isEnabled()) {
             hitMarker.renderHud(context);
         }
+    }
+
+    /**
+     * Draws one HUD readout, applying the widget's editor scale around its top-left
+     * corner: content drawn at {@code (x + dx, y + dy)} lands at
+     * {@code (x + dx * scale, y + dy * scale)}, so the corner stays anchored and the
+     * whole widget — pills, text, icons, item sprites — scales as one piece. A widget
+     * at 100% (and a self-scaled widget such as MediaPlayer) is drawn exactly as
+     * before, without touching the matrix stack.
+     */
+    private static void renderWidget(DrawContext context,
+                                     com.he.cheatclient.module.render.HudWidget widget) {
+        float scale = widget.renderScale();
+        if (scale == 1.0f) {
+            widget.renderHud(context);
+            return;
+        }
+        int x = widget.screenX();
+        int y = widget.screenY();
+        Matrix3x2fStack matrices = context.getMatrices();
+        matrices.pushMatrix();
+        matrices.translate(x, y);
+        matrices.scale(scale, scale);
+        matrices.translate(-x, -y);
+        widget.renderHud(context);
+        matrices.popMatrix();
     }
 }
