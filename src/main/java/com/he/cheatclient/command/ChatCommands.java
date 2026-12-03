@@ -2,7 +2,6 @@ package com.he.cheatclient.command;
 
 import com.he.cheatclient.CheatClient;
 import com.he.cheatclient.module.misc.Multiacc;
-import com.he.cheatclient.module.misc.Profiles;
 import com.he.cheatclient.util.Friends;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.text.Text;
@@ -53,6 +52,7 @@ public final class ChatCommands {
             unbind <server> — remove a binding
             bindings — list server bindings
             auto [on/off] — toggle auto-load
+            announce [on/off] — toggle autoload chat messages
             status — show the current profile state""";
 
     private ChatCommands() {
@@ -162,7 +162,6 @@ public final class ChatCommands {
             reply("Configs unavailable");
             return;
         }
-        Profiles profiles = CheatClient.MODULES == null ? null : CheatClient.MODULES.get(Profiles.class);
         if (parts.length < 2) {
             reply(CFG_HELP);
             return;
@@ -209,23 +208,25 @@ public final class ChatCommands {
             }
             case "bindings" -> listBindings();
             case "auto" -> {
-                if (profiles == null) {
-                    reply("Profiles module unavailable");
-                    return;
-                }
-                boolean value = parts.length < 3 ? !profiles.autoLoad() : parseOn(parts[2], profiles.autoLoad());
-                profiles.setAutoLoad(value);
+                boolean value = parts.length < 3
+                        ? !CheatClient.CONFIG.profileAutoLoad()
+                        : parseOn(parts[2], CheatClient.CONFIG.profileAutoLoad());
+                CheatClient.CONFIG.setProfileAutoLoad(value);
                 reply("AutoLoad " + (value ? "on" : "off"));
             }
+            case "announce" -> {
+                boolean value = parts.length < 3
+                        ? !CheatClient.CONFIG.profileAnnounce()
+                        : parseOn(parts[2], CheatClient.CONFIG.profileAnnounce());
+                CheatClient.CONFIG.setProfileAnnounce(value);
+                reply("Announce " + (value ? "on" : "off"));
+            }
             case "status" -> {
-                if (profiles == null) {
-                    reply("Profiles module unavailable");
-                    return;
-                }
                 String active = CheatClient.CONFIG.activeProfile();
                 StringBuilder text = new StringBuilder("Profiles:");
                 text.append("\nActive: ").append(active.isEmpty() ? "none" : active);
-                text.append("\nAutoLoad: ").append(profiles.autoLoad() ? "on" : "off");
+                text.append("\nAutoLoad: ").append(CheatClient.CONFIG.profileAutoLoad() ? "on" : "off");
+                text.append("\nAnnounce: ").append(CheatClient.CONFIG.profileAnnounce() ? "on" : "off");
                 text.append("\nBindings: ").append(CheatClient.CONFIG.serverBindings().size());
                 reply(text.toString());
             }

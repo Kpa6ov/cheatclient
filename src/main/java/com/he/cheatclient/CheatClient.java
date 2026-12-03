@@ -2,6 +2,7 @@ package com.he.cheatclient;
 
 import com.he.cheatclient.command.ChatCommands;
 import com.he.cheatclient.config.ConfigManager;
+import com.he.cheatclient.config.ProfileService;
 import com.he.cheatclient.event.EventBus;
 import com.he.cheatclient.gui.HudRenderer;
 import com.he.cheatclient.module.ModuleManager;
@@ -27,6 +28,8 @@ public class CheatClient implements ClientModInitializer {
 
     public static ModuleManager MODULES;
     public static ConfigManager CONFIG;
+    /** Owns profile cards, apply/save/rename/delete, hotkeys and per-server autoload. */
+    public static ProfileService PROFILES;
 
     @Override
     public void onInitializeClient() {
@@ -41,6 +44,9 @@ public class CheatClient implements ClientModInitializer {
 
         CONFIG = new ConfigManager();
         CONFIG.load();
+
+        // Created after the config so autoload/announce and the active profile are known.
+        PROFILES = new ProfileService();
 
         ClientSendMessageEvents.ALLOW_CHAT.register(ChatCommands::handle);
         ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> CONFIG.onServerJoin(handler, client));

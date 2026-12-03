@@ -1,6 +1,7 @@
 package com.he.cheatclient.module;
 
 import com.he.cheatclient.CheatClient;
+import com.he.cheatclient.config.ProfileService;
 import com.he.cheatclient.event.PacketEvent;
 import com.he.cheatclient.gui.ClickGuiScreen;
 import com.he.cheatclient.gui.ClientChatScreen;
@@ -49,7 +50,6 @@ import com.he.cheatclient.module.misc.DebugShot;
 import com.he.cheatclient.module.misc.Multiacc;
 import com.he.cheatclient.module.misc.NameProtect;
 import com.he.cheatclient.module.misc.PacketLogger;
-import com.he.cheatclient.module.misc.Profiles;
 import com.he.cheatclient.module.movement.Fly;
 import com.he.cheatclient.module.movement.Jesus;
 import com.he.cheatclient.module.movement.NoFall;
@@ -122,7 +122,6 @@ public final class ModuleManager {
         register(new NameProtect(), ModuleTag.VISION);
         register(new PacketLogger(), ModuleTag.UTILITY);
         register(new Multiacc(), ModuleTag.UTILITY);
-        register(new Profiles(), ModuleTag.UTILITY);
 
         register(new AutoTotem(), ModuleTag.UTILITY);
         register(new AutoArmor(), ModuleTag.DEFENSE);
@@ -249,7 +248,10 @@ public final class ModuleManager {
             return;
         }
 
-        if (client.currentScreen == null && Profiles.handleKey(key)) {
+        // Profiles are a service now, not a module: cycle hotkeys still have to
+        // answer before the module bind loop (the service is created after CONFIG).
+        ProfileService profiles = ProfileService.INSTANCE;
+        if (client.currentScreen == null && profiles != null && profiles.handleKey(key)) {
             return;
         }
 

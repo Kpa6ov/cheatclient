@@ -7,10 +7,8 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.he.cheatclient.CheatClient;
-import com.he.cheatclient.command.ChatCommands;
 import com.he.cheatclient.gui.Theme;
 import com.he.cheatclient.module.Module;
-import com.he.cheatclient.module.misc.Profiles;
 import com.he.cheatclient.multi.MultiSessionManager;
 import com.he.cheatclient.setting.Setting;
 import com.he.cheatclient.util.Friends;
@@ -35,7 +33,8 @@ import java.util.stream.Stream;
  * <ul>
  *     <li>{@code cheatclient.json} keeps the live state plus global things (theme, friends, panels);</li>
  *     <li>{@code cheatclient/profiles/<name>.json} keeps module snapshots that can be swapped
- *     mid-game. The Profiles module exposes the selector and keybinds; this class only stores.</li>
+ *     mid-game. {@link ProfileService} exposes the cards and hotkeys; this class only stores,
+ *     including the active profile name and the autoload/announce preferences.</li>
  * </ul>
  */
 public final class ConfigManager {
@@ -56,9 +55,27 @@ public final class ConfigManager {
     private String guiTab = "MODULES";
     private String guiCategory = "COMBAT";
     private boolean perServer = false;
+    private boolean profileAutoLoad = true;
+    private boolean profileAnnounce = true;
 
     public String activeProfile() {
         return activeProfile;
+    }
+
+    public boolean profileAutoLoad() {
+        return profileAutoLoad;
+    }
+
+    public void setProfileAutoLoad(boolean value) {
+        profileAutoLoad = value;
+    }
+
+    public boolean profileAnnounce() {
+        return profileAnnounce;
+    }
+
+    public void setProfileAnnounce(boolean value) {
+        profileAnnounce = value;
     }
 
     /** Last ClickGUI tab/category; restored on the next open and across restarts. */
@@ -75,14 +92,9 @@ public final class ConfigManager {
         guiCategory = category;
     }
 
-    /** Selector was set to None: stop tracking, keep the current module state. */
-    public void clearActive() {
-        activeProfile = "";
-    }
-
     public void save() {
         JsonObject root = new JsonObject();
-        writeState(root, true);
+        writeState(root);
 
         JsonObject panels = new JsonObject();
         panelPositions.forEach((name, position) -> {
@@ -112,6 +124,12 @@ public final class ConfigManager {
 
         root.addProperty("perServer", perServer);
 
+        // Profiles state lives outside the module list now; the removed Profiles
+        // module used to persist the selection inside its hidden ModeSetting.
+        root.addProperty("activeProfile", activeProfile);
+        root.addProperty("autoload", profileAutoLoad);
+        root.addProperty("announce", profileAnnounce);
+
         JsonObject servers = new JsonObject();
         serverProfiles.forEach(servers::addProperty);
         root.add("servers", servers);
@@ -129,10 +147,6 @@ public final class ConfigManager {
     }
 
     public void load() {
-        Profiles profiles = Profiles.INSTANCE;
-        if (profiles != null) {
-            profiles.refreshModes();
-        }
         if (!Files.exists(path)) {
             return;
         }
@@ -172,7 +186,7 @@ public final class ConfigManager {
                 }
             }
 
-            applyState(root, true);
+            applyState(root);
 
             if (root.has("friends")) {
                 List<String> friends = new ArrayList<>();
@@ -212,23 +226,20 @@ public final class ConfigManager {
 
             // The saved state is already the active profile's state; do not reload it
             // on startup and throw away edits made after the last profile switch.
-            if (profiles != null) {
-                String selected = profiles.selected();
-                activeProfile = profiles().contains(selected) ? selected : "";
-            }
+            loadProfilePreferences(root);
         } catch (Exception exception) {
             CheatClient.LOGGER.warn("Failed to load config", exception);
         }
     }
 
-    /** Snapshot of every gameplay module; the Profiles module itself stays global. */
+    /** Snapshot of every gameplay module. */
     public String saveProfile(String rawName) {
         String name = normalizeName(rawName);
         if (name == null) {
             return "Profile name: 1-32 letters, digits, _ -";
         }
         JsonObject root = new JsonObject();
-        writeState(root, false);
+        writeState(root);
         try {
             Files.createDirectories(profilesDir);
             Files.writeString(profileFile(name), GSON.toJson(root));
@@ -237,7 +248,7 @@ public final class ConfigManager {
             return "Could not save profile " + name;
         }
         activeProfile = name;
-        syncSelector(name);
+        invalidateProfileCache();
         return "Saved profile " + name;
     }
 
@@ -252,13 +263,13 @@ public final class ConfigManager {
         }
         try {
             JsonObject root = JsonParser.parseString(Files.readString(file)).getAsJsonObject();
-            applyState(root, false);
+            applyState(root);
         } catch (Exception exception) {
             CheatClient.LOGGER.warn("Failed to load profile {}", name, exception);
             return "Profile " + name + " is broken";
         }
         activeProfile = name;
-        syncSelector(name);
+        invalidateProfileCache();
         return "Loaded profile " + name;
     }
 
@@ -288,8 +299,8 @@ public final class ConfigManager {
         }
         if (from.equals(activeProfile)) {
             activeProfile = to;
-            syncSelector(to);
         }
+        invalidateProfileCache();
         return null;
     }
 
@@ -311,7 +322,7 @@ public final class ConfigManager {
         if (name.equals(activeProfile)) {
             activeProfile = "";
         }
-        syncSelector(activeProfile.isEmpty() ? "None" : activeProfile);
+        invalidateProfileCache();
         return "Deleted profile " + name;
     }
 
@@ -396,37 +407,24 @@ public final class ConfigManager {
                 if (snapshot != null) {
                     restoringServer = true;
                     try {
-                        applyState(snapshot.deepCopy(), true);
+                        applyState(snapshot.deepCopy());
                     } finally {
                         restoringServer = false;
                     }
                 } else {
                     JsonObject fresh = new JsonObject();
-                    writeState(fresh, true);
+                    writeState(fresh);
                     serverStates.put(key, fresh);
                 }
                 currentServer = key;
             });
         }
 
-        Profiles profiles = Profiles.INSTANCE;
-        if (profiles == null || !profiles.isEnabled() || !profiles.autoLoad()) {
-            return;
+        // Autoload/announce for the bound profile lives in the service now.
+        ProfileService service = ProfileService.INSTANCE;
+        if (service != null) {
+            service.onServerJoin(handler, client, address);
         }
-        if (address.isEmpty()) {
-            return;
-        }
-        client.execute(() -> {
-            Profiles current = Profiles.INSTANCE;
-            if (current == null || !current.isEnabled() || !current.autoLoad()
-                    || handler != client.getNetworkHandler()) {
-                return;
-            }
-            String result = loadForServer(address);
-            if (result != null && current.announce()) {
-                ChatCommands.reply(result);
-            }
-        });
     }
 
     /** Leaves: freeze the live state into the slot of the server we just left. */
@@ -436,7 +434,7 @@ public final class ConfigManager {
             return;
         }
         JsonObject snapshot = new JsonObject();
-        writeState(snapshot, true);
+        writeState(snapshot);
         serverStates.put(currentServer, snapshot);
         currentServer = "";
         save();
@@ -451,7 +449,7 @@ public final class ConfigManager {
         save();
     }
 
-    private String loadForServer(String address) {
+    public String loadForServer(String address) {
         String key = normalizeServer(address);
         if (key.isEmpty()) {
             return null;
@@ -472,12 +470,9 @@ public final class ConfigManager {
         return loadProfile(name);
     }
 
-    private void writeState(JsonObject root, boolean includeProfiles) {
+    private void writeState(JsonObject root) {
         JsonObject modules = new JsonObject();
         for (Module module : CheatClient.MODULES.all()) {
-            if (!includeProfiles && module instanceof Profiles) {
-                continue;
-            }
             JsonObject entry = new JsonObject();
             entry.addProperty("enabled", module.isEnabled());
 
@@ -491,15 +486,12 @@ public final class ConfigManager {
         root.add("modules", modules);
     }
 
-    private void applyState(JsonObject root, boolean includeProfiles) {
+    private void applyState(JsonObject root) {
         if (!root.has("modules")) {
             return;
         }
         JsonObject modules = root.getAsJsonObject("modules");
         for (Module module : CheatClient.MODULES.all()) {
-            if (!includeProfiles && module instanceof Profiles) {
-                continue;
-            }
             if (!modules.has(module.name)) {
                 continue;
             }
@@ -512,18 +504,71 @@ public final class ConfigManager {
                     }
                 }
             }
-            // Profiles must switch modules off as well, not only on.
+            // A snapshot must switch modules off as well, not only on.
             module.setEnabled(entry.has("enabled") && entry.get("enabled").getAsBoolean());
         }
     }
 
-    private void syncSelector(String name) {
-        Profiles profiles = Profiles.INSTANCE;
-        if (profiles == null) {
-            return;
+    /**
+     * Restores the active profile name plus the autoload/announce preferences.
+     * Configs written before the Profiles module was removed kept them in that
+     * module's settings; those values are migrated once and then persisted at the
+     * top level under {@code activeProfile}, {@code autoload} and {@code announce}.
+     */
+    private void loadProfilePreferences(JsonObject root) {
+        boolean hasActive = root.has("activeProfile") && root.get("activeProfile").isJsonPrimitive();
+        if (hasActive) {
+            activeProfile = root.get("activeProfile").getAsString();
         }
-        profiles.refreshModes();
-        profiles.setActive(name);
+        if (root.has("autoload")) {
+            profileAutoLoad = root.get("autoload").getAsBoolean();
+        }
+        if (root.has("announce")) {
+            profileAnnounce = root.get("announce").getAsBoolean();
+        }
+
+        JsonObject legacy = legacyProfilesSettings(root);
+        if (legacy != null) {
+            if (!hasActive && legacy.has("Profile") && legacy.get("Profile").isJsonPrimitive()) {
+                String name = legacy.get("Profile").getAsString();
+                if (!"None".equalsIgnoreCase(name)) {
+                    activeProfile = name;
+                }
+            }
+            if (!root.has("autoload") && legacy.has("AutoLoad")) {
+                profileAutoLoad = legacy.get("AutoLoad").getAsBoolean();
+            }
+            if (!root.has("announce") && legacy.has("Announce")) {
+                profileAnnounce = legacy.get("Announce").getAsBoolean();
+            }
+        }
+        // A profile file removed outside the game must not stay "active".
+        if (!activeProfile.isEmpty() && !profiles().contains(activeProfile)) {
+            activeProfile = "";
+        }
+    }
+
+    /** Settings of the removed {@code Profiles} module, or null when absent. */
+    private static JsonObject legacyProfilesSettings(JsonObject root) {
+        if (!root.has("modules") || !root.get("modules").isJsonObject()) {
+            return null;
+        }
+        JsonObject modules = root.getAsJsonObject("modules");
+        if (!modules.has("Profiles") || !modules.get("Profiles").isJsonObject()) {
+            return null;
+        }
+        JsonObject module = modules.getAsJsonObject("Profiles");
+        if (!module.has("settings") || !module.get("settings").isJsonObject()) {
+            return null;
+        }
+        return module.getAsJsonObject("settings");
+    }
+
+    private static void invalidateProfileCache() {
+        ProfileService service = ProfileService.INSTANCE;
+        if (service != null) {
+            service.invalidate();
+        }
     }
 
     private Path profileFile(String name) {

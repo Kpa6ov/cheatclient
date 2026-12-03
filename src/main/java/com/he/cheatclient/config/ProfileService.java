@@ -1,17 +1,16 @@
-package com.he.cheatclient.module.misc;
+package com.he.cheatclient.config;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.he.cheatclient.CheatClient;
 import com.he.cheatclient.command.ChatCommands;
-import com.he.cheatclient.module.Category;
 import com.he.cheatclient.module.Module;
-import com.he.cheatclient.setting.BoolSetting;
 import com.he.cheatclient.setting.KeybindSetting;
-import com.he.cheatclient.setting.ModeSetting;
 import com.he.cheatclient.setting.Setting;
 import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.network.ClientPlayNetworkHandler;
 import org.lwjgl.glfw.GLFW;
 
 import java.nio.file.Files;
@@ -24,38 +23,32 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * Selector for {@link com.he.cheatclient.config.ConfigManager} snapshots. The
- * ClickGUI draws a grid of profile cards (see {@code ClickGuiScreen}); the
- * ModeSetting is hidden from the settings panel and only keeps the active
- * profile persisted in the config, while the two keybinds cycle profiles
- * without opening the GUI.
+ * Named module snapshots ("profiles") living in {@code config/cheatclient/profiles}.
+ *
+ * <p>This service replaces the former {@code Profiles} module: the ClickGUI's
+ * Configs tab and the {@code -cfg} chat commands read the card data, apply,
+ * save, rename and delete snapshots through it. It also owns the Next/Previous
+ * hotkeys (default {@code ]} and {@code [}) and the per-server autoload with its
+ * announce message, so those keep working with no module registered at all.</p>
  */
-public class Profiles extends Module {
-    public static Profiles INSTANCE;
+public final class ProfileService {
+    public static ProfileService INSTANCE;
 
     private static final long CACHE_TTL_MS = 1000L;
-    private static final String NONE = "None";
-
-    /** Hidden persistence channel for the active profile. */
-    private final ModeSetting profile = add(new ModeSetting("Profile", NONE, NONE));
-    private final KeybindSetting next = add(new KeybindSetting("Next", GLFW.GLFW_KEY_RIGHT_BRACKET));
-    private final KeybindSetting previous = add(new KeybindSetting("Previous", GLFW.GLFW_KEY_LEFT_BRACKET));
-    private final BoolSetting autoLoad = add(new BoolSetting("AutoLoad", true));
-    private final BoolSetting announce = add(new BoolSetting("Announce", true));
 
     private final List<ProfileInfo> infos = new ArrayList<>();
     private final Map<String, ProfileDetail> details = new HashMap<>();
     private boolean cacheDirty = true;
     private long cacheAt;
+    private int nextKey = GLFW.GLFW_KEY_RIGHT_BRACKET;
+    private int previousKey = GLFW.GLFW_KEY_LEFT_BRACKET;
 
-    public Profiles() {
-        super("Profiles", "Named hvh configs with per-server auto-load", Category.MISC);
+    public ProfileService() {
         INSTANCE = this;
-        setEnabled(true);
     }
 
-    /** One card: the profile name and how many modules its snapshot enables. */
-    public record ProfileInfo(String name, int enabledModules) {
+    /** One card: the profile name, how many modules its snapshot enables and when it changed. */
+    public record ProfileInfo(String name, int enabledModules, long modifiedAt) {
     }
 
     /** One "label: value" line in the profile preview. */
@@ -70,107 +63,84 @@ public class Profiles extends Module {
     public record ProfileDetail(int enabledModules, List<ProfileModule> modules) {
     }
 
-    @Override
-    public void onTick() {
-        String selected = profile.get();
-        if (selected == null || selected.isEmpty() || NONE.equalsIgnoreCase(selected)) {
-            if (!CheatClient.CONFIG.activeProfile().isEmpty()) {
-                CheatClient.CONFIG.clearActive();
-            }
-            return;
-        }
-        if (!selected.equalsIgnoreCase(CheatClient.CONFIG.activeProfile())) {
-            if (!CheatClient.CONFIG.hasProfile(selected)) {
-                // The file was removed outside the game; reset instead of retrying every tick.
-                setActive(NONE);
-                if (announce.get()) {
-                    ChatCommands.reply("Profile " + selected + " is missing");
-                }
-                return;
-            }
-            String result = CheatClient.CONFIG.loadProfile(selected);
-            invalidate();
-            if (announce.get()) {
-                ChatCommands.reply(result);
-            }
-        }
-    }
+    // ------------------------------------------------------------------
+    // Hotkeys. Called from ModuleManager.onKey before the module binds so they
+    // work with the ClickGUI closed and without any module being registered.
+    // ------------------------------------------------------------------
 
-    /** Keybinds are global: they work even when the ClickGUI is closed. */
-    public static boolean handleKey(int key) {
-        Profiles profiles = INSTANCE;
-        if (profiles == null || !profiles.isEnabled()) {
+    public boolean handleKey(int key) {
+        if (CheatClient.CONFIG == null) {
             return false;
         }
-        if (profiles.next.isBound() && key == profiles.next.get()) {
+        if (key == nextKey) {
             ChatCommands.reply(CheatClient.CONFIG.cycleProfile(1));
-            profiles.invalidate();
+            invalidate();
             return true;
         }
-        if (profiles.previous.isBound() && key == profiles.previous.get()) {
+        if (key == previousKey) {
             ChatCommands.reply(CheatClient.CONFIG.cycleProfile(-1));
-            profiles.invalidate();
+            invalidate();
             return true;
         }
         return false;
     }
 
-    /**
-     * Rebuilds the hidden selector's mode list from the files on disk. The
-     * ClickGUI card grid reads the same directory and refreshes its own cache.
-     */
-    public void refreshModes() {
-        invalidate();
-        if (CheatClient.CONFIG == null) {
+    public int nextKey() {
+        return nextKey;
+    }
+
+    public int previousKey() {
+        return previousKey;
+    }
+
+    public void setNextKey(int key) {
+        nextKey = key;
+    }
+
+    public void setPreviousKey(int key) {
+        previousKey = key;
+    }
+
+    // ------------------------------------------------------------------
+    // Per-server autoload. ConfigManager computes the address and calls this
+    // after the per-server state block; the announce message stays optional.
+    // ------------------------------------------------------------------
+
+    public void onServerJoin(ClientPlayNetworkHandler handler, MinecraftClient client, String address) {
+        if (CheatClient.CONFIG == null || !CheatClient.CONFIG.profileAutoLoad() || address.isEmpty()) {
             return;
         }
-        List<String> names = new ArrayList<>();
-        names.add(NONE);
-        names.addAll(CheatClient.CONFIG.profiles());
-        profile.setModes(names.toArray(new String[0]));
-    }
-
-    public void setActive(String name) {
-        String value = name == null || name.isBlank() ? NONE : name;
-        if (NONE.equalsIgnoreCase(value)) {
-            value = NONE;
-        }
-        boolean known = false;
-        for (String mode : profile.modes()) {
-            if (mode.equals(value)) {
-                known = true;
-                break;
+        client.execute(() -> {
+            if (CheatClient.CONFIG == null || !CheatClient.CONFIG.profileAutoLoad()
+                    || handler != client.getNetworkHandler()) {
+                return;
             }
-        }
-        if (!known) {
-            refreshModes();
-        }
-        profile.set(value);
-        invalidate();
+            String result = CheatClient.CONFIG.loadForServer(address);
+            if (result != null && CheatClient.CONFIG.profileAnnounce()) {
+                ChatCommands.reply(result);
+            }
+        });
     }
 
-    public String selected() {
-        String value = profile.get();
-        return value == null || value.isEmpty() ? NONE : value;
-    }
-
+    /** AutoLoad/Announce themselves are persisted by ConfigManager. */
     public boolean autoLoad() {
-        return autoLoad.get();
+        return CheatClient.CONFIG != null && CheatClient.CONFIG.profileAutoLoad();
     }
 
     public void setAutoLoad(boolean value) {
-        autoLoad.set(value);
+        if (CheatClient.CONFIG != null) {
+            CheatClient.CONFIG.setProfileAutoLoad(value);
+        }
     }
 
     public boolean announce() {
-        return announce.get();
+        return CheatClient.CONFIG != null && CheatClient.CONFIG.profileAnnounce();
     }
 
-    /** Drops the cached file metadata; the next frame re-reads the profile directory. */
-    public void invalidate() {
-        cacheDirty = true;
-        cacheAt = 0L;
-        details.clear();
+    public void setAnnounce(boolean value) {
+        if (CheatClient.CONFIG != null) {
+            CheatClient.CONFIG.setProfileAnnounce(value);
+        }
     }
 
     // ------------------------------------------------------------------
@@ -243,6 +213,45 @@ public class Profiles extends Module {
         return error;
     }
 
+    /** Deletes the profile file; returns a message for the toast. */
+    public String deleteProfile(String name) {
+        if (CheatClient.CONFIG == null) {
+            return "Configs unavailable";
+        }
+        String result = CheatClient.CONFIG.deleteProfile(name);
+        invalidate();
+        if (result != null && result.startsWith("Deleted profile")) {
+            return "Удалён профиль: " + name;
+        }
+        return result;
+    }
+
+    /** First free {@code profile_N} name for the "+ Новый" card. */
+    public String nextProfileName() {
+        List<String> taken = CheatClient.CONFIG == null ? List.of() : CheatClient.CONFIG.profiles();
+        for (int index = 1; index <= 9999; index++) {
+            String candidate = "profile_" + index;
+            boolean used = false;
+            for (String name : taken) {
+                if (name.equalsIgnoreCase(candidate)) {
+                    used = true;
+                    break;
+                }
+            }
+            if (!used) {
+                return candidate;
+            }
+        }
+        return "profile_new";
+    }
+
+    /** Drops the cached file metadata; the next frame re-reads the profile directory. */
+    public void invalidate() {
+        cacheDirty = true;
+        cacheAt = 0L;
+        details.clear();
+    }
+
     public static String modulesLabel(int count) {
         int mod100 = count % 100;
         int mod10 = count % 10;
@@ -272,7 +281,7 @@ public class Profiles extends Module {
             return;
         }
         for (String name : CheatClient.CONFIG.profiles()) {
-            infos.add(new ProfileInfo(name, countEnabled(readProfile(name))));
+            infos.add(new ProfileInfo(name, countEnabled(readProfile(name)), modifiedAt(name)));
         }
     }
 
@@ -386,6 +395,15 @@ public class Profiles extends Module {
             return JsonParser.parseString(Files.readString(file)).getAsJsonObject();
         } catch (Exception exception) {
             return null;
+        }
+    }
+
+    private static long modifiedAt(String name) {
+        try {
+            Path file = profileDir().resolve(name + ".json");
+            return Files.isRegularFile(file) ? Files.getLastModifiedTime(file).toMillis() : 0L;
+        } catch (Exception exception) {
+            return 0L;
         }
     }
 

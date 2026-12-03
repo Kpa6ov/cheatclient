@@ -1,7 +1,6 @@
 package com.he.cheatclient.gui;
 
 import com.he.cheatclient.module.Module;
-import com.he.cheatclient.module.misc.Profiles;
 import com.he.cheatclient.setting.Setting;
 import com.he.cheatclient.util.Lang;
 import net.minecraft.client.font.TextRenderer;
@@ -46,20 +45,8 @@ final class ModuleCard {
     ModuleCard(Module module) {
         this.module = module;
         for (Setting<?> setting : module.settings.all()) {
-            if (hiddenSetting(setting)) {
-                continue;
-            }
             rows.add(new SettingRow(setting));
         }
-    }
-
-    /**
-     * The Profiles module draws a card grid in the side panel instead of the old
-     * "Profile" mode row; the setting itself stays as the config persistence
-     * channel and is never rendered as a row.
-     */
-    private boolean hiddenSetting(Setting<?> setting) {
-        return module instanceof Profiles && "Profile".equals(setting.name);
     }
 
     Module module() {
