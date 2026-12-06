@@ -1,11 +1,12 @@
 {
-    "version":  "1.0.84",
-    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.84.jar",
-    "sha256":  "6cc98f273c6d014e9c5cebf619b1a2329e5b500906816089f47d9f98430af9bf",
+    "version":  "1.0.85",
+    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.85.jar",
+    "sha256":  "0a23c5c80bd52bf20da087c78eac9ac294857730871efbe22283751e6674532f",
     "notes":  "",
     "changes":  [
-                    "KillAura: ожидание крита ограничено (Crit Wait, по умолчанию 2 тика) — аура больше не стоит, пока игрок в прыжке",
-                    "Диагностика: [timing] aura cooldown/since_prev/since_click/dist/critWait на каждый удар ауры"
+                    "HUD-редактор: без левой колонки, HUD 1:1 с экраном, сворачиваемая панель чипов (H)",
+                    "HUD-визуалы убраны из списка модулей и поиска ClickGUI",
+                    "Новый профиль создаётся пустым; разовая миграция выключает все HUD-виджеты"
                 ],
-    "built":  "2026-12-06 14:48"
+    "built":  "2026-12-06 16:25"
 }

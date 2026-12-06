@@ -1,30 +1,32 @@
 [
     {
-        "version":  "1.0.84",
+        "version":  "1.0.85",
         "changes":  [
-                        "KillAura: ожидание крита ограничено (Crit Wait, по умолчанию 2 тика) — аура больше не стоит, пока игрок в прыжке",
-                        "Диагностика: [timing] aura cooldown/since_prev/since_click/dist/critWait на каждый удар ауры"
+                        "HUD-редактор: без левой колонки, HUD 1:1 с экраном, сворачиваемая панель чипов (H)",
+                        "HUD-визуалы убраны из списка модулей и поиска ClickGUI",
+                        "Новый профиль создаётся пустым; разовая миграция выключает все HUD-виджеты"
                     ]
     },
     {
         "value":  [
                       {
-                          "version":  "1.0.83",
+                          "version":  "1.0.84",
                           "changes":  [
-                                          "Диагностика KillAura: [atk] cooldown/gap на каждый удар, [timing] задержка клика для ауры"
+                                          "KillAura: ожидание крита ограничено (Crit Wait, по умолчанию 2 тика) — аура больше не стоит, пока игрок в прыжке",
+                                          "Диагностика: [timing] aura cooldown/since_prev/since_click/dist/critWait на каждый удар ауры"
                                       ]
                       },
                       {
                           "value":  [
                                         {
-                                            "version":  "1.0.82",
+                                            "version":  "1.0.83",
                                             "changes":  [
-                                                            "Убрана авто-смена конфигов при входе на сервер: настройки универсальны и меняются только вручную через вкладку Конфиги"
+                                                            "Диагностика KillAura: [atk] cooldown/gap на каждый удар, [timing] задержка клика для ауры"
                                                         ]
                                         },
                                         {
                                             "value":  [
-                                                          "@{version=1.0.81; changes=System.Object[]}",
+                                                          "@{version=1.0.82; changes=System.Object[]}",
                                                           "@{value=System.Object[]; Count=2}"
                                                       ],
                                             "Count":  2
