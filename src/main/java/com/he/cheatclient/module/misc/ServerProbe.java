@@ -6,12 +6,19 @@ import com.he.cheatclient.module.Category;
 import com.he.cheatclient.module.Module;
 import com.he.cheatclient.setting.BoolSetting;
 import com.mojang.brigadier.tree.CommandNode;
+import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.network.ClientCommandSource;
 import net.minecraft.network.packet.CustomPayload;
 import net.minecraft.network.packet.s2c.common.CustomPayloadS2CPacket;
+import net.minecraft.network.packet.s2c.common.DisconnectS2CPacket;
 import net.minecraft.text.Text;
 import net.minecraft.util.Identifier;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -21,19 +28,15 @@ import java.util.Set;
 import java.util.TreeMap;
 
 /**
- * Names the anti-cheat a server runs without needing /plugins.
+ * Identifies what a server runs without /plugins.
  *
- * <p>Two independent sources, because either can be empty on a given server:
- * <ul>
- *   <li>custom payload channels — every plug-in that talks to the client registers one,
- *       and the identifier carries the plug-in name ({@code vulcan:...}, {@code grim:...});</li>
- *   <li>the command tree — the server sends every command the player may use, so
- *       anti-cheat commands ({@code /ac}, {@code /vulcan}, {@code /matrix}) show up even
- *       when the channel list is empty.</li>
- * </ul>
+ * <p>Sources: custom payload channels (plug-in names appear in the identifier), the
+ * command tree the server sends to the client, the server brand, and the exact text of
+ * every disconnect, because custom cores name their checks in the kick reason
+ * ("AnticheatKick Reach"). Everything is also dumped to {@code config/cheatclient/probe.txt}
+ * so the chat is not flooded.
  */
 public class ServerProbe extends Module {
-    /** Prefixes seen in the wild, mapped to the name a user recognises. */
     private static final Map<String, String> KNOWN = Map.ofEntries(
             Map.entry("vulcan", "Vulcan"),
             Map.entry("grim", "GrimAC"),
@@ -52,17 +55,18 @@ public class ServerProbe extends Module {
             Map.entry("horizon", "Horizon"),
             Map.entry("watchdog", "Watchdog"),
             Map.entry("anticheat", "Generic anti-cheat"),
-            Map.entry("ac", "Generic anti-cheat"));
+            Map.entry("vv", "ViaVersion (protocol translation)"));
 
     private final BoolSetting printOnEnable = add(new BoolSetting("Print On Enable", true));
-    private final BoolSetting logNew = add(new BoolSetting("Log New Channels", true));
+    private final BoolSetting dumpToFile = add(new BoolSetting("Dump To File", true));
 
     private final Map<String, Integer> channels = new TreeMap<>();
-    private final Set<String> logged = new LinkedHashSet<>();
+    private final Set<String> kicks = new LinkedHashSet<>();
+    private final List<String> lastCommands = new ArrayList<>();
     private boolean printed;
 
     public ServerProbe() {
-        super("ServerProbe", "Показывает, какой античит стоит на сервере, по каналам и командам",
+        super("ServerProbe", "Определяет античит сервера: каналы, команды, причины киков",
                 Category.MISC);
     }
 
@@ -75,12 +79,23 @@ public class ServerProbe extends Module {
     public void onEnable() {
         printed = false;
         channels.clear();
-        logged.clear();
+        kicks.clear();
     }
 
     @Override
     public void onPacket(PacketEvent event) {
-        if (event.outgoing || !(event.packet instanceof CustomPayloadS2CPacket packet)) {
+        if (event.outgoing) {
+            return;
+        }
+        if (event.packet instanceof DisconnectS2CPacket disconnect) {
+            String reason = disconnect.reason() == null ? "?" : disconnect.reason().getString();
+            if (kicks.add(reason)) {
+                CheatClient.LOGGER.info("[probe] kick reason: {}", reason);
+            }
+            dump("kick");
+            return;
+        }
+        if (!(event.packet instanceof CustomPayloadS2CPacket packet)) {
             return;
         }
         CustomPayload payload = packet.payload();
@@ -88,13 +103,8 @@ public class ServerProbe extends Module {
             return;
         }
         Identifier id = payload.getId().id();
-        if (id == null) {
-            return;
-        }
-        String key = id.toString();
-        int count = channels.merge(key, 1, Integer::sum);
-        if (logNew.get() && count == 1 && logged.add(key)) {
-            CheatClient.LOGGER.info("[probe] channel {}", key);
+        if (id != null) {
+            channels.merge(id.toString(), 1, Integer::sum);
         }
     }
 
@@ -107,14 +117,23 @@ public class ServerProbe extends Module {
         print();
     }
 
-    /** Dumps channels, commands and the best guess to chat. Also used by {@code -probe}. */
+    /** Chat summary; the full dump goes to the file. */
     public void print() {
         if (mc.inGameHud == null) {
             return;
         }
-        List<String> commands = suspiciousCommands();
-        String guess = guess(commands);
-
+        lastCommands.clear();
+        if (mc.getNetworkHandler() != null) {
+            try {
+                for (CommandNode<ClientCommandSource> node
+                        : mc.getNetworkHandler().getCommandDispatcher().getRoot().getChildren()) {
+                    lastCommands.add(node.getName());
+                }
+            } catch (RuntimeException ignored) {
+                // No command tree available.
+            }
+        }
+        String guess = guess();
         StringBuilder head = new StringBuilder("[ServerProbe] ");
         if (mc.getCurrentServerEntry() != null) {
             head.append(mc.getCurrentServerEntry().address).append(" · ");
@@ -124,25 +143,63 @@ public class ServerProbe extends Module {
             head.append(brand).append(" · ");
         }
         head.append(channels.size()).append(" каналов · ")
-                .append(commands.size()).append(" команд");
+                .append(lastCommands.size()).append(" команд");
         if (guess != null) {
             head.append(" · похоже на ").append(guess);
         }
         mc.inGameHud.getChatHud().addMessage(Text.literal(head.toString()));
-
         for (String channel : channels.keySet()) {
             mc.inGameHud.getChatHud().addMessage(Text.literal("  ch " + channel));
         }
-        for (String command : commands) {
-            mc.inGameHud.getChatHud().addMessage(Text.literal("  cmd /" + command));
-        }
-        if (channels.isEmpty() && commands.isEmpty()) {
+        if (!kicks.isEmpty()) {
             mc.inGameHud.getChatHud().addMessage(Text.literal(
-                    "[ServerProbe] ничего не нашлось: сервер не шлёт каналов и не отдаёт команд"));
+                    "  киков записано: " + kicks.size()));
+        }
+        Path file = dump("print");
+        if (file != null) {
+            mc.inGameHud.getChatHud().addMessage(Text.literal(
+                    "[ServerProbe] полный дамп: " + file));
         }
     }
 
-    /** The server brand string, e.g. "Paper" or "vanilla". */
+    /** Writes brand, channels, commands and kick reasons; returns the path. */
+    public Path dump(String why) {
+        if (!dumpToFile.get()) {
+            return null;
+        }
+        Path dir = FabricLoader.getInstance().getGameDir().resolve("config/cheatclient");
+        Path file = dir.resolve("probe.txt");
+        StringBuilder body = new StringBuilder();
+        body.append("=== ").append(Instant.now()).append(" (").append(why).append(")\n");
+        if (mc.getCurrentServerEntry() != null) {
+            body.append("address: ").append(mc.getCurrentServerEntry().address).append('\n');
+        }
+        body.append("brand: ").append(brand()).append('\n');
+        body.append("guess: ").append(guess()).append('\n');
+        body.append("channels (").append(channels.size()).append("):\n");
+        for (Map.Entry<String, Integer> entry : channels.entrySet()) {
+            body.append("  ").append(entry.getKey()).append(" x").append(entry.getValue()).append('\n');
+        }
+        body.append("commands (").append(lastCommands.size()).append("):\n");
+        for (String command : lastCommands) {
+            body.append("  /").append(command).append('\n');
+        }
+        body.append("kick reasons:\n");
+        for (String kick : kicks) {
+            body.append("  ").append(kick).append('\n');
+        }
+        body.append('\n');
+        try {
+            Files.createDirectories(dir);
+            Files.writeString(file, body.toString(), StandardOpenOption.CREATE,
+                    StandardOpenOption.APPEND);
+            return file;
+        } catch (IOException exception) {
+            CheatClient.LOGGER.warn("ServerProbe dump failed", exception);
+            return null;
+        }
+    }
+
     private String brand() {
         if (mc.getNetworkHandler() == null) {
             return null;
@@ -154,59 +211,28 @@ public class ServerProbe extends Module {
         }
     }
 
-    /** Command names from the sent command tree that look like anti-cheat tooling. */
-    private List<String> suspiciousCommands() {
-        List<String> result = new ArrayList<>();
-        if (mc.getNetworkHandler() == null) {
-            return result;
-        }
-        try {
-            for (CommandNode<ClientCommandSource> node
-                    : mc.getNetworkHandler().getCommandDispatcher().getRoot().getChildren()) {
-                String name = node.getName().toLowerCase(Locale.ROOT);
-                if (isSuspicious(name)) {
-                    result.add(name);
-                }
-            }
-        } catch (RuntimeException ignored) {
-            // A server without a command tree (or a proxy) simply yields nothing.
-        }
-        return result;
-    }
-
-    private static boolean isSuspicious(String name) {
-        for (String key : KNOWN.keySet()) {
-            if (key.equals("ac") || key.length() < 3) {
-                continue;
-            }
-            if (name.contains(key)) {
-                return true;
-            }
-        }
-        return name.equals("ac") || name.equals("acp") || name.equals("alerts");
-    }
-
-    /** Best guess from channels first, then from the command names. */
+    /** Best guess from channels first, then from command names, then from kick text. */
     public String guess() {
-        return guess(suspiciousCommands());
-    }
-
-    private String guess(List<String> commands) {
         for (String channel : channels.keySet()) {
-            String namespace = channel.toLowerCase(Locale.ROOT);
-            int colon = namespace.indexOf(':');
-            if (colon > 0) {
-                namespace = namespace.substring(0, colon);
-            }
-            String hit = mapName(namespace);
+            String hit = mapName(channel.toLowerCase(Locale.ROOT));
             if (hit != null) {
                 return hit;
             }
         }
-        for (String command : commands) {
-            String hit = mapName(command);
+        for (String command : lastCommands) {
+            String hit = mapName(command.toLowerCase(Locale.ROOT));
             if (hit != null) {
                 return hit;
+            }
+        }
+        for (String kick : kicks) {
+            String lower = kick.toLowerCase(Locale.ROOT);
+            String hit = mapName(lower);
+            if (hit != null) {
+                return hit;
+            }
+            if (lower.contains("anticheatkick")) {
+                return "собственный античит ядра (AnticheatKick)";
             }
         }
         return null;
@@ -214,7 +240,11 @@ public class ServerProbe extends Module {
 
     private static String mapName(String text) {
         for (Map.Entry<String, String> known : KNOWN.entrySet()) {
-            if (text.contains(known.getKey())) {
+            String key = known.getKey();
+            if (key.length() < 3) {
+                continue;
+            }
+            if (text.contains(key)) {
                 return known.getValue();
             }
         }
