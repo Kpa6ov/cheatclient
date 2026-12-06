@@ -1,10 +1,10 @@
 {
-    "version":  "1.0.86",
-    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.86.jar",
-    "sha256":  "3c201bf08157335994d3548679591785481eaee78cb78be5fd00b0bd0b2977ca",
+    "version":  "1.0.87",
+    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.87.jar",
+    "sha256":  "60c90b43a35a671276f78500723546375573f47bd9dbf31377cd600259786082",
     "notes":  "",
     "changes":  [
-                    "InventoryMove больше не пробрасывает Shift: из-за него shift-click в контейнерах откатывался сервером"
+                    "ServerProbe: определяет античит сервера по каналам плагинов, команда -probe"
                 ],
-    "built":  "2026-12-06 20:44"
+    "built":  "2026-12-06 20:48"
 }
