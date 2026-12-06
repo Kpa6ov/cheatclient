@@ -1,10 +1,10 @@
 {
-    "version":  "1.0.87",
-    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.87.jar",
-    "sha256":  "60c90b43a35a671276f78500723546375573f47bd9dbf31377cd600259786082",
+    "version":  "1.0.88",
+    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.88.jar",
+    "sha256":  "a7be5876fa6f41a3999c5f01a56fe16cdabf251af4d744a0389529dd4207587c",
     "notes":  "",
     "changes":  [
-                    "ServerProbe: определяет античит сервера по каналам плагинов, команда -probe"
+                    "ServerProbe: теперь смотрит ещё и команды сервера и бренд, а не только каналы"
                 ],
-    "built":  "2026-12-06 20:48"
+    "built":  "2026-12-06 20:53"
 }
