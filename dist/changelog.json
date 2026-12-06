@@ -1,30 +1,29 @@
 [
     {
-        "version":  "1.0.82",
+        "version":  "1.0.83",
         "changes":  [
-                        "Убрана авто-смена конфигов при входе на сервер: настройки универсальны и меняются только вручную через вкладку Конфиги"
+                        "Диагностика KillAura: [atk] cooldown/gap на каждый удар, [timing] задержка клика для ауры"
                     ]
     },
     {
         "value":  [
                       {
-                          "version":  "1.0.81",
+                          "version":  "1.0.82",
                           "changes":  [
-                                          "MaceKiller: SpoofFall по умолчанию 10.8 блока — как у CatLean (замерено по violations.txt)"
+                                          "Убрана авто-смена конфигов при входе на сервер: настройки универсальны и меняются только вручную через вкладку Конфиги"
                                       ]
                       },
                       {
                           "value":  [
                                         {
-                                            "version":  "1.0.80",
+                                            "version":  "1.0.81",
                                             "changes":  [
-                                                            "MaceKiller: экспериментальный режим Stealth (ступенчатый спуф падения)",
-                                                            "Диагностика на стенде с Vulcan: Force ловится как Jump/Flight/VClip, но урон проходит при дефолтном Vulcan"
+                                                            "MaceKiller: SpoofFall по умолчанию 10.8 блока — как у CatLean (замерено по violations.txt)"
                                                         ]
                                         },
                                         {
                                             "value":  [
-                                                          "@{version=1.0.79; changes=System.Object[]}",
+                                                          "@{version=1.0.80; changes=System.Object[]}",
                                                           "@{value=System.Object[]; Count=2}"
                                                       ],
                                             "Count":  2

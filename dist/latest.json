@@ -1,10 +1,10 @@
 {
-    "version":  "1.0.82",
-    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.82.jar",
-    "sha256":  "6434722934a3cd2324c3854a202874a86bac4ff08b38f7d631752d3b977fc1c5",
+    "version":  "1.0.83",
+    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.83.jar",
+    "sha256":  "379376a471dc6729ab5fee44006ce8db25085194da1e8393bd16e2de86889e42",
     "notes":  "",
     "changes":  [
-                    "Убрана авто-смена конфигов при входе на сервер: настройки универсальны и меняются только вручную через вкладку Конфиги"
+                    "Диагностика KillAura: [atk] cooldown/gap на каждый удар, [timing] задержка клика для ауры"
                 ],
-    "built":  "2026-12-06 13:50"
+    "built":  "2026-12-06 14:25"
 }
