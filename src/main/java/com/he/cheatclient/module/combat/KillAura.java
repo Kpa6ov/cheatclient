@@ -90,6 +90,7 @@ public class KillAura extends Module {
 
     private LivingEntity target;
     private long clickPendingUntil;
+    private long clickClickedAt;
     private boolean clickHeld;
     /** Player has been holding the target in a narrow cone long enough to own the aim. */
     private boolean triggerMode;
@@ -248,6 +249,7 @@ public class KillAura extends Module {
         }
         clickHeld = true;
         clickPendingUntil = System.currentTimeMillis() + 220L;
+        clickClickedAt = System.nanoTime();
         return true;
     }
 

@@ -13,9 +13,19 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(ClientPlayerInteractionManager.class)
 public class ClientPlayerInteractionManagerMixin {
+    private static long cheatclient$lastAttack;
+
     /** Head of the attack: the fake fall packets must reach the server before the hit. */
     @Inject(method = "attackEntity", at = @At("HEAD"))
     private void cheatclient$maceSpoof(PlayerEntity player, Entity target, CallbackInfo info) {
+        long now = System.nanoTime();
+        if (player == MinecraftClient.getInstance().player) {
+            com.he.cheatclient.CheatClient.LOGGER.info("[atk] cooldown={} gap={}ms target={}",
+                    String.format(java.util.Locale.ROOT, "%.2f", player.getAttackCooldownProgress(0.5f)),
+                    cheatclient$lastAttack == 0L ? -1L : (now - cheatclient$lastAttack) / 1_000_000L,
+                    target.getType().toString());
+            cheatclient$lastAttack = now;
+        }
         MaceKiller.onAttack(player);
     }
 
