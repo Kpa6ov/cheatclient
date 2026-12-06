@@ -1,10 +1,11 @@
 {
-    "version":  "1.0.83",
-    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.83.jar",
-    "sha256":  "379376a471dc6729ab5fee44006ce8db25085194da1e8393bd16e2de86889e42",
+    "version":  "1.0.84",
+    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.84.jar",
+    "sha256":  "6cc98f273c6d014e9c5cebf619b1a2329e5b500906816089f47d9f98430af9bf",
     "notes":  "",
     "changes":  [
-                    "Диагностика KillAura: [atk] cooldown/gap на каждый удар, [timing] задержка клика для ауры"
+                    "KillAura: ожидание крита ограничено (Crit Wait, по умолчанию 2 тика) — аура больше не стоит, пока игрок в прыжке",
+                    "Диагностика: [timing] aura cooldown/since_prev/since_click/dist/critWait на каждый удар ауры"
                 ],
-    "built":  "2026-12-06 14:25"
+    "built":  "2026-12-06 14:48"
 }
