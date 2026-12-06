@@ -83,8 +83,8 @@ public class ClickGuiScreen extends Screen {
     private int profileViewScroll;
     private int profileViewMaxScroll;
     private Rect profileViewRect = new Rect(0, 0, 0, 0);
-    /** Dashed "+ Новый" card at the end of the grid; null while the grid is not drawn. */
-    private Rect profileCreateRect;
+    /** Dashed "+ Новый" cards of both sections while the page is drawn. */
+    private final List<ProfileCreateCard> profileCreateCards = new ArrayList<>();
 
     private String toast = "";
     private long toastAt;
@@ -649,6 +649,8 @@ public class ClickGuiScreen extends Screen {
     /** Fixed card height; the width is derived from the work area so exactly three fit. */
     private static final int PROFILE_CARD_H = 110;
     private static final int PROFILE_GAP = 10;
+    /** Breathing room between the "БОЕВЫЕ" and "HUD" sections. */
+    private static final int PROFILE_SECTION_GAP = 14;
     /** Square slot for a profile thumbnail/icon in the card's left column. */
     private static final int PROFILE_THUMB = 46;
     private static final int PROFILE_CARD_PAD = 12;
@@ -658,7 +660,11 @@ public class ClickGuiScreen extends Screen {
     private static final String PROFILE_ICON = "\uE7FD";
     private static final DateTimeFormatter PROFILE_DATE = DateTimeFormatter.ofPattern("dd.MM.yyyy");
 
-    private record ProfileCard(String name, Rect rect) {
+    private record ProfileCard(String name, ProfileService.Kind kind, Rect rect) {
+    }
+
+    /** Dashed "+ Новый" card of one section; the kind decides what the new profile holds. */
+    private record ProfileCreateCard(ProfileService.Kind kind, Rect rect) {
     }
 
     private Anim profileHover(int index) {
@@ -669,16 +675,14 @@ public class ClickGuiScreen extends Screen {
     }
 
     /**
-     * The whole content area of the Configs tab: a centred three-column grid of
-     * profile cards whose width is a third of the work area, so exactly three fit
-     * per row, followed by the dashed "+ Новый" card. Each card has a thumbnail
-     * slot on the left and a larger name, module count and date on the right.
-     * Left click applies a profile, right click opens its context menu; the
-     * shared list scroll moves the grid with the usual 60 ms smoothing.
+     * The whole content area of the Configs tab: two stacked sections, "БОЕВЫЕ" (PVP)
+     * and "HUD". Each section has its own three-column card grid, its own counter, its
+     * own dashed "+ Новый" card and an empty hint; both share the same scroll and one
+     * scrollbar. Cards carry a PVP/HUD corner badge so the kind is visible at a glance.
      */
     private void drawProfilesPage(DrawContext context, int mouseX, int mouseY) {
         profileCards.clear();
-        profileCreateRect = null;
+        profileCreateCards.clear();
         profileGridClipTop = listTop;
         profileGridClipBottom = listBottom;
         ProfileService profiles = ProfileService.INSTANCE;
@@ -691,6 +695,10 @@ public class ClickGuiScreen extends Screen {
             return;
         }
 
+        // Two independent card lists; the kind comes from the profile file root.
+        List<ProfileService.ProfileInfo> combat = profilesOf(infos, ProfileService.Kind.COMBAT);
+        List<ProfileService.ProfileInfo> hud = profilesOf(infos, ProfileService.Kind.HUD);
+
         int gap = m.dp(PROFILE_GAP);
         int cardH = m.dp(PROFILE_CARD_H);
         int innerW = Math.max(1, contentW - 2 * contentPad);
@@ -699,95 +707,22 @@ public class ClickGuiScreen extends Screen {
         int cardW = Math.max(1, (innerW - (PROFILE_COLUMNS - 1) * gap) / PROFILE_COLUMNS);
         int gridW = PROFILE_COLUMNS * cardW + (PROFILE_COLUMNS - 1) * gap;
         int gridX = contentX + contentPad + Math.max(0, (innerW - gridW) / 2);
-        int total = infos.size() + 1;
-        int rows = (total + PROFILE_COLUMNS - 1) / PROFILE_COLUMNS;
-        int gridH = rows * cardH + Math.max(0, rows - 1) * gap;
-        int footerH = m.dp(10) + Math.round(UiFont.SMALL.lineHeight());
         int viewH = listBottom - listTop;
-        maxScroll = Math.max(0, gridH + footerH - viewH);
+        int totalH = m.dp(2) + profileSectionHeight(combat, cardH, gap)
+                + profileSectionHeight(hud, cardH, gap) + 2 * m.dp(PROFILE_SECTION_GAP)
+                + m.dp(10) + Math.round(UiFont.SMALL.capHeight());
+        maxScroll = Math.max(0, totalH - viewH);
         scroll = GuiMetrics.clamp(scroll, 0, maxScroll);
         scrollPx = smoothScroll();
 
         boolean pageHovered = inside(mouseX, mouseY, contentX, listTop, contentW, viewH);
-        int gridY = listTop + m.dp(2) - scrollPx;
+        int cursorY = listTop + m.dp(2) - scrollPx;
         context.enableScissor(contentX + 1, listTop, wx + ww - 1, listBottom);
-        for (int index = 0; index < total; index++) {
-            int column = index % PROFILE_COLUMNS;
-            int row = index / PROFILE_COLUMNS;
-            int cardX = gridX + column * (cardW + gap);
-            int cardY = gridY + row * (cardH + gap);
-            boolean visible = cardY + cardH > listTop && cardY < listBottom;
-            boolean hovered = visible && pageHovered
-                    && inside(mouseX, mouseY, cardX, cardY, cardW, cardH);
-            Anim anim = profileHover(index);
-            anim.target(hovered ? 1f : 0f);
-            float hoverValue = anim.value();
-            if (index == infos.size()) {
-                drawProfileCreateCard(context, cardX, cardY, cardW, cardH, hovered, hoverValue);
-                continue;
-            }
-            ProfileService.ProfileInfo info = infos.get(index);
-            profileCards.add(new ProfileCard(info.name(), new Rect(cardX, cardY, cardW, cardH)));
-            boolean active = profiles.isActive(info.name());
-            boolean renaming = info.name().equals(profileRenaming);
-
-            int radius = m.radius(Theme.RADIUS - 3);
-            Theme.rounded(context, cardX, cardY, cardW, cardH, radius, PROFILE_CARD_FILL);
-            if (hoverValue > 0.01f && !active) {
-                Theme.rounded(context, cardX + 1, cardY + 1, cardW - 2, cardH - 2,
-                        Math.max(1, radius - 1), Theme.alpha(Theme.ACCENT, Math.round(20f * hoverValue)));
-            }
-            int border = active ? Theme.alpha(Theme.ACCENT, 170)
-                    : hovered || renaming ? Theme.ACCENT : PROFILE_CARD_BORDER;
-            Theme.border(context, cardX, cardY, cardW, cardH, radius, border);
-
-            int pad = m.dp(PROFILE_CARD_PAD);
-            if (active) {
-                Theme.rounded(context, cardX + m.dp(5), cardY + m.dp(14),
-                        m.dp(2), cardH - m.dp(28), m.radius(1), Theme.ACCENT);
-            }
-
-            // Thumbnail slot: a tinted square with the avatar glyph, centred vertically.
-            int thumb = m.dp(PROFILE_THUMB);
-            int thumbX = cardX + pad;
-            int thumbY = cardY + (cardH - thumb) / 2;
-            int thumbRadius = m.radius(8);
-            Theme.rounded(context, thumbX, thumbY, thumb, thumb, thumbRadius,
-                    active ? Theme.alpha(Theme.ACCENT, 26) : 0x14FFFFFF);
-            Theme.border(context, thumbX, thumbY, thumb, thumb, thumbRadius,
-                    active ? Theme.alpha(Theme.ACCENT, 120) : 0x22FFFFFF);
-            int iconX = thumbX + (thumb - UiFont.ICONS.width(textRenderer, PROFILE_ICON)) / 2;
-            float iconBaseline = thumbY + thumb / 2f
-                    + (UiFont.ICONS.ascent() - UiFont.ICONS.descent()) / 2f;
-            UiFont.ICONS.drawBaseline(context, textRenderer, PROFILE_ICON, iconX, iconBaseline,
-                    active ? Theme.ACCENT : Theme.alpha(Theme.TEXT_DIM, 210));
-
-            // Name / module count / date share the text column to the right of the
-            // thumbnail and are centred as one three-line block in the card.
-            int textX = thumbX + thumb + m.dp(10);
-            int textW = Math.max(m.dp(16), cardX + cardW - pad - textX);
-            float nameCap = UiFont.NAME_BOLD.capHeight();
-            float smallCap = UiFont.SMALL.capHeight();
-            float lineGap = m.dp(3);
-            float blockH = nameCap + lineGap + smallCap + m.dp(5) + smallCap;
-            float nameBaseline = cardY + (cardH - blockH) / 2f + nameCap;
-            float countBaseline = nameBaseline + lineGap + smallCap;
-            float dateBaseline = countBaseline + m.dp(5) + smallCap;
-            UiFont.NAME_BOLD.drawBaseline(context, textRenderer,
-                    UiFont.NAME_BOLD.trim(textRenderer, info.name(), textW), textX, nameBaseline,
-                    active ? Theme.ACCENT : Theme.TEXT);
-            UiFont.SMALL.drawBaseline(context, textRenderer,
-                    UiFont.SMALL.trim(textRenderer,
-                            ProfileService.modulesLabel(info.enabledModules()), textW),
-                    textX, countBaseline, active ? Theme.alpha(Theme.ACCENT, 190) : Theme.TEXT_DIM);
-            String date = profileDate(info.modifiedAt());
-            if (!date.isEmpty()) {
-                UiFont.SMALL.drawBaseline(context, textRenderer,
-                        UiFont.SMALL.trim(textRenderer, date, textW),
-                        textX, dateBaseline, Theme.TEXT_DIM);
-            }
-        }
-        int legendBaseline = gridY + gridH + m.dp(10) + Math.round(UiFont.SMALL.capHeight());
+        cursorY = drawProfileSection(context, ProfileService.Kind.COMBAT, "БОЕВЫЕ", combat,
+                cursorY, gridX, cardW, gap, cardH, 0, mouseX, mouseY, pageHovered);
+        cursorY = drawProfileSection(context, ProfileService.Kind.HUD, "HUD", hud,
+                cursorY, gridX, cardW, gap, cardH, combat.size() + 1, mouseX, mouseY, pageHovered);
+        int legendBaseline = cursorY + m.dp(10) + Math.round(UiFont.SMALL.capHeight());
         UiFont.SMALL.drawBaseline(context, textRenderer,
                 UiFont.SMALL.trim(textRenderer, "ЛКМ — применить · ПКМ — меню",
                         Math.max(m.dp(40), innerW)),
@@ -798,6 +733,166 @@ public class ClickGuiScreen extends Screen {
                 contentX + contentW - contentPad - m.dp(4), legendBaseline, Theme.TEXT_DIM);
         context.disableScissor();
         drawScrollbar(context);
+    }
+
+    private static List<ProfileService.ProfileInfo> profilesOf(List<ProfileService.ProfileInfo> infos,
+                                                               ProfileService.Kind kind) {
+        List<ProfileService.ProfileInfo> section = new ArrayList<>();
+        for (ProfileService.ProfileInfo info : infos) {
+            if (info.kind() == kind) {
+                section.add(info);
+            }
+        }
+        return section;
+    }
+
+    /** Height of one section: header + optional empty hint + its card grid (create card included). */
+    private int profileSectionHeight(List<ProfileService.ProfileInfo> section, int cardH, int gap) {
+        int rows = (section.size() + PROFILE_COLUMNS) / PROFILE_COLUMNS;
+        int gridH = rows * cardH + Math.max(0, rows - 1) * gap;
+        int hintH = section.isEmpty() ? Math.round(UiFont.SMALL.capHeight()) + m.dp(6) : 0;
+        return m.sectionH + hintH + m.dp(2) + gridH;
+    }
+
+    /**
+     * Draws one section from {@code top} down and returns the y where the next section
+     * starts. Order inside a section: header + counter, empty hint, profile cards,
+     * dashed "+ Новый" card. Everything is inside the shared scissor of the page.
+     */
+    private int drawProfileSection(DrawContext context, ProfileService.Kind kind, String title,
+                                   List<ProfileService.ProfileInfo> section,
+                                   int top, int gridX, int cardW, int gap, int cardH,
+                                   int hoverBase, int mouseX, int mouseY, boolean pageHovered) {
+        int x = contentX + contentPad + m.dp(4);
+        int headerBaseline = top + Math.round(UiFont.NAME_BOLD.capHeight());
+        int titleW = UiFont.NAME_BOLD.trackedWidth(textRenderer, title, 1);
+        UiFont.NAME_BOLD.drawBaselineTracked(context, textRenderer, title, x, headerBaseline, Theme.TEXT, 1);
+        UiFont.BODY.drawBaseline(context, textRenderer, profilesWord(section.size()),
+                x + titleW + m.dp(8), headerBaseline, Theme.TEXT_DIM);
+        int cursorY = top + m.sectionH;
+        if (section.isEmpty()) {
+            // The section keeps its own "+ Новый" card, so the hint can point at it.
+            int hintBaseline = cursorY + Math.round(UiFont.SMALL.capHeight());
+            UiFont.SMALL.drawBaseline(context, textRenderer,
+                    UiFont.SMALL.trim(textRenderer, "Профилей нет — нажми + Новый",
+                            Math.max(m.dp(40), contentW - 2 * contentPad)),
+                    x, hintBaseline, Theme.TEXT_DIM);
+            cursorY = hintBaseline + m.dp(6);
+        }
+
+        int gridY = cursorY + m.dp(2);
+        for (int index = 0; index < section.size(); index++) {
+            ProfileService.ProfileInfo info = section.get(index);
+            int column = index % PROFILE_COLUMNS;
+            int row = index / PROFILE_COLUMNS;
+            int cardX = gridX + column * (cardW + gap);
+            int cardY = gridY + row * (cardH + gap);
+            boolean visible = cardY + cardH > listTop && cardY < listBottom;
+            boolean hovered = visible && pageHovered
+                    && inside(mouseX, mouseY, cardX, cardY, cardW, cardH);
+            Anim anim = profileHover(hoverBase + index);
+            anim.target(hovered ? 1f : 0f);
+            float hoverValue = anim.value();
+            profileCards.add(new ProfileCard(info.name(), kind, new Rect(cardX, cardY, cardW, cardH)));
+            drawProfileCard(context, info, cardX, cardY, cardW, cardH, hovered, hoverValue);
+        }
+        // The dashed "+ Новый" card closes this section's grid; it creates a profile
+        // of this section's kind only.
+        int createIndex = section.size();
+        int createColumn = createIndex % PROFILE_COLUMNS;
+        int createRow = createIndex / PROFILE_COLUMNS;
+        int createX = gridX + createColumn * (cardW + gap);
+        int createY = gridY + createRow * (cardH + gap);
+        boolean createVisible = createY + cardH > listTop && createY < listBottom;
+        boolean createHovered = createVisible && pageHovered
+                && inside(mouseX, mouseY, createX, createY, cardW, cardH);
+        Anim createAnim = profileHover(hoverBase + createIndex);
+        createAnim.target(createHovered ? 1f : 0f);
+        Rect createRect = drawProfileCreateCard(context, createX, createY, cardW, cardH,
+                createHovered, createAnim.value());
+        profileCreateCards.add(new ProfileCreateCard(kind, createRect));
+        int rows = (section.size() + 1 + PROFILE_COLUMNS - 1) / PROFILE_COLUMNS;
+        return gridY + rows * cardH + Math.max(0, rows - 1) * gap + m.dp(PROFILE_SECTION_GAP);
+    }
+
+    /** One profile card: thumbnail, name/count/date block and the PVP/HUD corner badge. */
+    private void drawProfileCard(DrawContext context, ProfileService.ProfileInfo info,
+                                 int cardX, int cardY, int cardW, int cardH,
+                                 boolean hovered, float hoverValue) {
+        ProfileService profiles = ProfileService.INSTANCE;
+        boolean active = profiles != null && profiles.isActive(info.name());
+        boolean renaming = info.name().equals(profileRenaming);
+        int pad = m.dp(PROFILE_CARD_PAD);
+
+        int radius = m.radius(Theme.RADIUS - 3);
+        Theme.rounded(context, cardX, cardY, cardW, cardH, radius, PROFILE_CARD_FILL);
+        if (hoverValue > 0.01f && !active) {
+            Theme.rounded(context, cardX + 1, cardY + 1, cardW - 2, cardH - 2,
+                    Math.max(1, radius - 1), Theme.alpha(Theme.ACCENT, Math.round(20f * hoverValue)));
+        }
+        int border = active ? Theme.alpha(Theme.ACCENT, 170)
+                : hovered || renaming ? Theme.ACCENT : PROFILE_CARD_BORDER;
+        Theme.border(context, cardX, cardY, cardW, cardH, radius, border);
+
+        if (active) {
+            Theme.rounded(context, cardX + m.dp(5), cardY + m.dp(14),
+                    m.dp(2), cardH - m.dp(28), m.radius(1), Theme.ACCENT);
+        }
+
+        // Kind badge in the empty top-right corner, above the text block.
+        drawProfileBadge(context, info.kind(), cardX + cardW - pad, cardY + pad);
+
+        // Thumbnail slot: a tinted square with the avatar glyph, centred vertically.
+        int thumb = m.dp(PROFILE_THUMB);
+        int thumbX = cardX + pad;
+        int thumbY = cardY + (cardH - thumb) / 2;
+        int thumbRadius = m.radius(8);
+        Theme.rounded(context, thumbX, thumbY, thumb, thumb, thumbRadius,
+                active ? Theme.alpha(Theme.ACCENT, 26) : 0x14FFFFFF);
+        Theme.border(context, thumbX, thumbY, thumb, thumb, thumbRadius,
+                active ? Theme.alpha(Theme.ACCENT, 120) : 0x22FFFFFF);
+        int iconX = thumbX + (thumb - UiFont.ICONS.width(textRenderer, PROFILE_ICON)) / 2;
+        float iconBaseline = thumbY + thumb / 2f
+                + (UiFont.ICONS.ascent() - UiFont.ICONS.descent()) / 2f;
+        UiFont.ICONS.drawBaseline(context, textRenderer, PROFILE_ICON, iconX, iconBaseline,
+                active ? Theme.ACCENT : Theme.alpha(Theme.TEXT_DIM, 210));
+
+        // Name / module count / date share the text column to the right of the
+        // thumbnail and are centred as one three-line block in the card.
+        int textX = thumbX + thumb + m.dp(10);
+        int textW = Math.max(m.dp(16), cardX + cardW - pad - textX);
+        float nameCap = UiFont.NAME_BOLD.capHeight();
+        float smallCap = UiFont.SMALL.capHeight();
+        float lineGap = m.dp(3);
+        float blockH = nameCap + lineGap + smallCap + m.dp(5) + smallCap;
+        float nameBaseline = cardY + (cardH - blockH) / 2f + nameCap;
+        float countBaseline = nameBaseline + lineGap + smallCap;
+        float dateBaseline = countBaseline + m.dp(5) + smallCap;
+        UiFont.NAME_BOLD.drawBaseline(context, textRenderer,
+                UiFont.NAME_BOLD.trim(textRenderer, info.name(), textW), textX, nameBaseline,
+                active ? Theme.ACCENT : Theme.TEXT);
+        UiFont.SMALL.drawBaseline(context, textRenderer,
+                UiFont.SMALL.trim(textRenderer,
+                        ProfileService.modulesLabel(info.enabledModules()), textW),
+                textX, countBaseline, active ? Theme.alpha(Theme.ACCENT, 190) : Theme.TEXT_DIM);
+        String date = profileDate(info.modifiedAt());
+        if (!date.isEmpty()) {
+            UiFont.SMALL.drawBaseline(context, textRenderer,
+                    UiFont.SMALL.trim(textRenderer, date, textW),
+                    textX, dateBaseline, Theme.TEXT_DIM);
+        }
+    }
+
+    /** Border-only corner badge: accent {@code PVP} for combat, warning {@code HUD} for widgets. */
+    private void drawProfileBadge(DrawContext context, ProfileService.Kind kind, int right, int top) {
+        String label = kind.badge();
+        int color = kind == ProfileService.Kind.HUD ? Theme.WARNING : Theme.ACCENT;
+        int badgeH = Math.round(UiFont.SMALL.capHeight()) + m.dp(4);
+        int badgeW = UiFont.SMALL.width(textRenderer, label) + m.dp(8);
+        int badgeX = right - badgeW;
+        Theme.border(context, badgeX, top, badgeW, badgeH, m.radius(3), Theme.alpha(color, 170));
+        UiFont.SMALL.drawBaseline(context, textRenderer, label, badgeX + m.dp(4),
+                top + (badgeH + UiFont.SMALL.capHeight()) / 2f, color);
     }
 
     private static String profilesWord(int count) {
@@ -828,10 +923,10 @@ public class ClickGuiScreen extends Screen {
         };
     }
 
-    /** Dashed last card of the grid; the only element with a dashed border in the GUI. */
-    private void drawProfileCreateCard(DrawContext context, int cardX, int cardY, int cardW,
+    /** Dashed last card of a section; the only element with a dashed border in the GUI. */
+    private Rect drawProfileCreateCard(DrawContext context, int cardX, int cardY, int cardW,
                                        int cardH, boolean hovered, float hoverValue) {
-        profileCreateRect = new Rect(cardX, cardY, cardW, cardH);
+        Rect rect = new Rect(cardX, cardY, cardW, cardH);
         Theme.rounded(context, cardX, cardY, cardW, cardH, m.radius(4), PROFILE_CARD_FILL);
         if (hoverValue > 0.01f) {
             Theme.rounded(context, cardX + 1, cardY + 1, cardW - 2, cardH - 2,
@@ -843,6 +938,7 @@ public class ClickGuiScreen extends Screen {
         UiFont.TAB_BOLD.drawCenteredBaseline(context, textRenderer, label,
                 cardX + cardW / 2, cardY + cardH / 2f + UiFont.TAB_BOLD.capHeight() / 2f,
                 hovered ? Theme.ACCENT : Theme.TEXT);
+        return rect;
     }
 
     /** 1px dashed rectangle: equal dash/gap steps along all four edges. */
@@ -863,12 +959,12 @@ public class ClickGuiScreen extends Screen {
     }
 
     /**
-     * Left click on "+ Новый": create a profile holding the module defaults (everything
-     * off, settings at their defaults) instead of copying the live state, and apply it
-     * right away so the client really becomes empty.
+     * Left click on a section's "+ Новый": create a profile of that section's kind
+     * holding the module defaults (everything of the kind off, settings at their
+     * defaults) instead of copying the live state, and apply it right away.
      */
-    private void createProfileCard(ProfileService profiles) {
-        showToast(profiles.createEmptyProfile(profiles.nextProfileName()));
+    private void createProfileCard(ProfileService profiles, ProfileService.Kind kind) {
+        showToast(profiles.createEmptyProfile(profiles.nextProfileName(), kind));
         Theme.uiSound();
     }
 
@@ -1181,7 +1277,7 @@ public class ClickGuiScreen extends Screen {
         profileViewScroll = 0;
         profileViewMaxScroll = 0;
         profileCards.clear();
-        profileCreateRect = null;
+        profileCreateCards.clear();
     }
 
     /** Configs page hit test: left applies, right opens the menu; "+ Новый" only creates. */
@@ -1199,12 +1295,17 @@ public class ClickGuiScreen extends Screen {
                 profileGridClipBottom - profileGridClipTop)) {
             return false;
         }
-        Rect create = profileCreateRect;
-        if (create != null && inside(mouseX, mouseY, create.x(), create.y(), create.w(), create.h())) {
+        // Each section owns a dashed "+ Новый" card; it creates a profile of that
+        // section's kind (combat: every non-HUD module off, HUD: every widget off).
+        for (ProfileCreateCard create : profileCreateCards) {
+            Rect rect = create.rect();
+            if (!inside(mouseX, mouseY, rect.x(), rect.y(), rect.w(), rect.h())) {
+                continue;
+            }
             // "+ Новый" has no context menu: only a left click, and it creates an
-            // empty profile (all modules off, default settings) at once.
+            // empty profile of the section's kind at once.
             if (click.button() == 0) {
-                createProfileCard(profiles);
+                createProfileCard(profiles, create.kind());
             }
             return true;
         }

@@ -6,6 +6,7 @@ import com.google.gson.JsonParser;
 import com.he.cheatclient.CheatClient;
 import com.he.cheatclient.command.ChatCommands;
 import com.he.cheatclient.module.Module;
+import com.he.cheatclient.module.ModuleManager;
 import com.he.cheatclient.setting.KeybindSetting;
 import com.he.cheatclient.setting.Setting;
 import net.fabricmc.loader.api.FabricLoader;
@@ -46,8 +47,53 @@ public final class ProfileService {
         INSTANCE = this;
     }
 
-    /** One card: the profile name, how many modules its snapshot enables and when it changed. */
-    public record ProfileInfo(String name, int enabledModules, long modifiedAt) {
+    /**
+     * What a snapshot is allowed to touch. Old files without a {@code kind} field are
+     * combat profiles (existing profiles keep working as PvP configs), and combat
+     * snapshots never switch HUD widgets on/off or move them.
+     */
+    public enum Kind {
+        COMBAT("combat", "PVP"),
+        HUD("hud", "HUD");
+
+        private final String jsonName;
+        private final String badge;
+
+        Kind(String jsonName, String badge) {
+            this.jsonName = jsonName;
+            this.badge = badge;
+        }
+
+        /** Value of the profile file's {@code "kind"} field. */
+        public String jsonName() {
+            return jsonName;
+        }
+
+        /** Short corner badge on the Configs card: {@code PVP} or {@code HUD}. */
+        public String badge() {
+            return badge;
+        }
+
+        /** True when {@code module} belongs to this kind's half of the live state. */
+        public boolean includes(Module module) {
+            if (module == null) {
+                return false;
+            }
+            boolean hud = ModuleManager.isHudElement(module);
+            return this == HUD ? hud : !hud;
+        }
+
+        /** Missing or unknown {@code kind} means combat, for backward compatibility. */
+        public static Kind fromJson(String value) {
+            return "hud".equalsIgnoreCase(value) ? HUD : COMBAT;
+        }
+    }
+
+    /**
+     * One card: the profile name, its kind, how many modules of that kind the snapshot
+     * enables and when it changed.
+     */
+    public record ProfileInfo(String name, Kind kind, int enabledModules, long modifiedAt) {
     }
 
     /** One "label: value" line in the profile preview. */
@@ -159,15 +205,21 @@ public final class ProfileService {
 
     /**
      * Creates a profile that starts from the module defaults, not from the live state:
-     * every module is saved as disabled and every setting as its default value. The
-     * snapshot is applied straight away, so the client really ends up empty and the
-     * user can then enable what they want and use "Сохранить текущее".
+     * every module of the given kind is saved as disabled and every setting as its
+     * default value. The snapshot is applied straight away, so the client really ends
+     * up empty and the user can then enable what they want and use "Сохранить текущее".
      */
     public String createEmptyProfile(String name) {
+        return createEmptyProfile(name, Kind.COMBAT);
+    }
+
+    /** Same as {@link #createEmptyProfile(String)} but only for one snapshot kind. */
+    public String createEmptyProfile(String name, Kind kind) {
         if (CheatClient.CONFIG == null) {
             return "Configs unavailable";
         }
-        String result = CheatClient.CONFIG.createBlankProfile(name);
+        Kind safeKind = kind == null ? Kind.COMBAT : kind;
+        String result = CheatClient.CONFIG.createBlankProfile(name, safeKind);
         invalidate();
         if (result != null && result.startsWith("Created blank profile")) {
             return "Создан пустой профиль: " + name;
@@ -256,12 +308,23 @@ public final class ProfileService {
             return;
         }
         for (String name : CheatClient.CONFIG.profiles()) {
-            infos.add(new ProfileInfo(name, countEnabled(readProfile(name)), modifiedAt(name)));
+            JsonObject root = readProfile(name);
+            Kind kind = kindOf(root);
+            infos.add(new ProfileInfo(name, kind, countEnabled(root, kind), modifiedAt(name)));
         }
+    }
+
+    /** Profile kind from the file root; absent or unknown means {@link Kind#COMBAT}. */
+    public static Kind kindOf(JsonObject root) {
+        if (root != null && root.has("kind") && root.get("kind").isJsonPrimitive()) {
+            return Kind.fromJson(root.get("kind").getAsString());
+        }
+        return Kind.COMBAT;
     }
 
     private ProfileDetail buildDetail(String name) {
         JsonObject root = readProfile(name);
+        Kind kind = kindOf(root);
         List<ProfileModule> modules = new ArrayList<>();
         JsonObject snapshots = snapshotModules(root);
         if (snapshots == null) {
@@ -269,6 +332,10 @@ public final class ProfileService {
         }
         for (Map.Entry<String, JsonElement> entry : snapshots.entrySet()) {
             if (!entry.getValue().isJsonObject()) {
+                continue;
+            }
+            Module module = findModule(entry.getKey());
+            if (module != null && !kind.includes(module)) {
                 continue;
             }
             JsonObject moduleJson = entry.getValue().getAsJsonObject();
@@ -335,14 +402,21 @@ public final class ProfileService {
         return null;
     }
 
-    private static int countEnabled(JsonObject root) {
+    private static int countEnabled(JsonObject root, Kind kind) {
         JsonObject snapshots = snapshotModules(root);
         if (snapshots == null) {
             return 0;
         }
         int count = 0;
         for (Map.Entry<String, JsonElement> entry : snapshots.entrySet()) {
-            if (entry.getValue().isJsonObject() && enabled(entry.getValue().getAsJsonObject())) {
+            if (!entry.getValue().isJsonObject()) {
+                continue;
+            }
+            Module module = findModule(entry.getKey());
+            if (module != null && !kind.includes(module)) {
+                continue;
+            }
+            if (enabled(entry.getValue().getAsJsonObject())) {
                 count++;
             }
         }

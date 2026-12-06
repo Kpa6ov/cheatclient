@@ -45,6 +45,11 @@ import java.util.stream.Stream;
 public final class ConfigManager {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     private static final Pattern PROFILE_NAME = Pattern.compile("[\\p{L}\\p{N}_-]{1,32}");
+    /**
+     * Profile files carry their kind at the root. Missing in files written before the
+     * split, and such files are treated as combat profiles ({@link ProfileService.Kind#COMBAT}).
+     */
+    private static final String PROFILE_KIND = "kind";
     /** Set once after the one-time HUD migration, so later launches never touch HUD state. */
     private static final String HUD_DEFAULTS_OFF = "hudDefaultsOff";
 
@@ -239,17 +244,24 @@ public final class ConfigManager {
     }
 
     /**
-     * Writes a new profile from the captured constructor defaults: every module is
-     * {@code enabled: false} and every setting holds its default value. Nothing of the
-     * live state is copied. The file is applied immediately and becomes the active
-     * profile, so the modules really do switch off and the settings reset.
+     * Writes a new profile from the captured constructor defaults: every module of the
+     * given kind is {@code enabled: false} and every setting holds its default value.
+     * Nothing of the live state is copied. The file is applied immediately and becomes
+     * the active profile, so the modules of that kind really do switch off and the
+     * settings reset; the other kind's live state is not touched.
      */
     public String createBlankProfile(String rawName) {
+        return createBlankProfile(rawName, ProfileService.Kind.COMBAT);
+    }
+
+    /** Same as {@link #createBlankProfile(String)}, but the snapshot holds one kind only. */
+    public String createBlankProfile(String rawName, ProfileService.Kind kind) {
         String name = normalizeName(rawName);
         if (name == null) {
             return "Profile name: 1-32 letters, digits, _ -";
         }
-        JsonObject root = blankState();
+        ProfileService.Kind safeKind = kind == null ? ProfileService.Kind.COMBAT : kind;
+        JsonObject root = blankState(safeKind);
         try {
             Files.createDirectories(profilesDir);
             Files.writeString(profileFile(name), GSON.toJson(root));
@@ -257,23 +269,28 @@ public final class ConfigManager {
             CheatClient.LOGGER.warn("Failed to save blank profile {}", name, exception);
             return "Could not save profile " + name;
         }
-        // Apply at once: modules switch off and settings return to their defaults; the
-        // user then enables what they want and saves with "Сохранить текущее".
-        applyState(root);
+        // Apply at once: only this kind's modules switch off and reset; the user then
+        // enables what they want and saves with "Сохранить текущее".
+        int applied = applyState(root, safeKind);
         activeProfile = name;
         // Persist the applied state and the new active profile, otherwise a restart
         // would bring the old live state back from cheatclient.json.
         save();
         invalidateProfileCache();
-        CheatClient.LOGGER.info("Created blank profile {}", name);
+        CheatClient.LOGGER.info("Created blank {} profile {}: {} module state(s) reset, {} left untouched",
+                safeKind.jsonName(), name, applied, untouchedCount(safeKind));
         return "Created blank profile " + name;
     }
 
-    /** Snapshot with every module disabled and every setting at its constructor default. */
-    private JsonObject blankState() {
+    /** Snapshot with every module of {@code kind} disabled and every setting at its constructor default. */
+    private JsonObject blankState(ProfileService.Kind kind) {
         JsonObject root = new JsonObject();
+        root.addProperty(PROFILE_KIND, kind.jsonName());
         JsonObject modules = new JsonObject();
         for (Module module : CheatClient.MODULES.all()) {
+            if (!kind.includes(module)) {
+                continue;
+            }
             JsonObject entry = new JsonObject();
             entry.addProperty("enabled", false);
             JsonObject settings = new JsonObject();
@@ -307,14 +324,20 @@ public final class ConfigManager {
         pristineModules = root.getAsJsonObject("modules");
     }
 
-    /** Snapshot of every gameplay module. */
+    /**
+     * Overwrites the profile with the live state of its own kind only: a combat profile
+     * stores gameplay modules, a HUD profile stores the HUD widgets (enabled flags plus
+     * offsets/scale). A brand new name (chat {@code -cfg save}) is a combat profile.
+     */
     public String saveProfile(String rawName) {
         String name = normalizeName(rawName);
         if (name == null) {
             return "Profile name: 1-32 letters, digits, _ -";
         }
+        ProfileService.Kind kind = kindOfProfileFile(name);
         JsonObject root = new JsonObject();
-        writeState(root);
+        root.addProperty(PROFILE_KIND, kind.jsonName());
+        writeState(root, kind);
         try {
             Files.createDirectories(profilesDir);
             Files.writeString(profileFile(name), GSON.toJson(root));
@@ -324,6 +347,9 @@ public final class ConfigManager {
         }
         activeProfile = name;
         invalidateProfileCache();
+        CheatClient.LOGGER.info("Saved {} profile {}: {} module state(s), {} left untouched",
+                kind.jsonName(), name,
+                root.getAsJsonObject("modules").size(), untouchedCount(kind));
         return "Saved profile " + name;
     }
 
@@ -338,7 +364,14 @@ public final class ConfigManager {
         }
         try {
             JsonObject root = JsonParser.parseString(Files.readString(file)).getAsJsonObject();
-            applyState(root);
+            // Missing "kind" = legacy file = combat, so HUD widgets stay as they are.
+            ProfileService.Kind kind = ProfileService.kindOf(root);
+            int applied = applyState(root, kind);
+            // The skip is the point of the split: a HUD snapshot must never touch a
+            // combat module and vice versa. The log line is the runtime evidence.
+            String otherKind = kind == ProfileService.Kind.HUD ? "combat module" : "HUD widget";
+            CheatClient.LOGGER.info("Loaded {} profile {}: {} {} state(s) applied, {} {} left untouched",
+                    kind.jsonName(), name, applied, kind.jsonName(), untouchedCount(kind), otherKind);
         } catch (Exception exception) {
             CheatClient.LOGGER.warn("Failed to load profile {}", name, exception);
             return "Profile " + name + " is broken";
@@ -434,8 +467,20 @@ public final class ConfigManager {
     }
 
     private void writeState(JsonObject root) {
+        writeState(root, null);
+    }
+
+    /**
+     * Writes module entries into {@code root}. A {@code kind} limits the snapshot to
+     * that half of the modules; {@code null} writes every module (live config and the
+     * pristine defaults).
+     */
+    private void writeState(JsonObject root, ProfileService.Kind kind) {
         JsonObject modules = new JsonObject();
         for (Module module : CheatClient.MODULES.all()) {
+            if (kind != null && !kind.includes(module)) {
+                continue;
+            }
             JsonObject entry = new JsonObject();
             entry.addProperty("enabled", module.isEnabled());
 
@@ -450,11 +495,24 @@ public final class ConfigManager {
     }
 
     private void applyState(JsonObject root) {
+        applyState(root, null);
+    }
+
+    /**
+     * Applies the module entries of {@code root}. A {@code kind} skips every module of
+     * the other half completely: enabled flags and settings stay exactly as they were.
+     * Returns how many module states were applied.
+     */
+    private int applyState(JsonObject root, ProfileService.Kind kind) {
         if (!root.has("modules")) {
-            return;
+            return 0;
         }
         JsonObject modules = root.getAsJsonObject("modules");
+        int applied = 0;
         for (Module module : CheatClient.MODULES.all()) {
+            if (kind != null && !kind.includes(module)) {
+                continue;
+            }
             if (!modules.has(module.name)) {
                 continue;
             }
@@ -469,6 +527,39 @@ public final class ConfigManager {
             }
             // A snapshot must switch modules off as well, not only on.
             module.setEnabled(entry.has("enabled") && entry.get("enabled").getAsBoolean());
+            applied++;
+        }
+        return applied;
+    }
+
+    /** How many live modules of the other kind a {@code kind} snapshot must not touch. */
+    private static int untouchedCount(ProfileService.Kind kind) {
+        if (CheatClient.MODULES == null) {
+            return 0;
+        }
+        int count = 0;
+        for (Module module : CheatClient.MODULES.all()) {
+            if (!kind.includes(module)) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    /**
+     * Kind of an existing profile file; a missing file or field is a combat profile.
+     * Used by "Сохранить текущее" so overwriting keeps the card's section.
+     */
+    private ProfileService.Kind kindOfProfileFile(String name) {
+        Path file = profileFile(name);
+        if (!Files.exists(file)) {
+            return ProfileService.Kind.COMBAT;
+        }
+        try {
+            JsonObject root = JsonParser.parseString(Files.readString(file)).getAsJsonObject();
+            return ProfileService.kindOf(root);
+        } catch (Exception exception) {
+            return ProfileService.Kind.COMBAT;
         }
     }
 
