@@ -33,8 +33,7 @@ public final class CheatCommandCompletions {
             "add", "remove", "list", "server", "connect",
             "quick", "stop", "switch", "chat", "chatall");
     private static final List<String> CFG_ACTIONS = List.of(
-            "save", "load", "delete", "list", "next", "prev",
-            "bind", "unbind", "bindings", "auto", "status");
+            "save", "load", "delete", "list", "next", "prev", "status");
 
     private CheatCommandCompletions() {
     }
@@ -137,17 +136,10 @@ public final class CheatCommandCompletions {
         if (previous.size() == 2) {
             switch (action) {
                 case "save", "load", "delete" -> addMatching(builder, current.text(), profileNames());
-                case "bind" -> addMatching(builder, current.text(), bindTargets());
-                case "unbind" -> addMatching(builder, current.text(), bindingServers());
-                case "auto" -> addMatching(builder, current.text(), List.of("on", "off"));
                 default -> {
-                    // list, next, prev, bindings and status take no arguments
+                    // list, next, prev and status take no arguments
                 }
             }
-            return;
-        }
-        if (previous.size() == 3 && action.equals("bind")) {
-            addMatching(builder, current.text(), profileNames());
         }
     }
 
@@ -195,34 +187,9 @@ public final class CheatCommandCompletions {
         return CheatClient.CONFIG == null ? List.of() : CheatClient.CONFIG.profiles();
     }
 
-    private static List<String> bindingServers() {
-        if (CheatClient.CONFIG == null) {
-            return List.of();
-        }
-        List<String> servers = new ArrayList<>(CheatClient.CONFIG.serverBindings().keySet());
-        servers.sort(String.CASE_INSENSITIVE_ORDER);
-        return servers;
-    }
-
-    private static List<String> bindTargets() {
-        Set<String> targets = new LinkedHashSet<>(bindingServers());
-        String current = currentServer();
-        if (!current.isBlank()) {
-            targets.add(current);
-        }
-        return List.copyOf(targets);
-    }
-
     private static List<String> serverAddresses() {
-        Set<String> addresses = new LinkedHashSet<>();
         String current = currentServer();
-        if (!current.isBlank()) {
-            addresses.add(current);
-        }
-        if (CheatClient.CONFIG != null) {
-            addresses.addAll(CheatClient.CONFIG.serverBindings().keySet());
-        }
-        return List.copyOf(addresses);
+        return current.isBlank() ? List.of() : List.of(current);
     }
 
     private static List<String> withAll(List<String> names) {

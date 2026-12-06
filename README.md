@@ -47,12 +47,11 @@ gradlew runClient
 
 - `-cfg save <name>` snapshots every module and setting into `config/cheatclient/profiles/<name>.json`
 - `-cfg load <name>` restores that snapshot; `-cfg next` / `-cfg prev` cycle through profiles
-- `-cfg bind <server> <profile>` auto-loads a profile when joining that address (`-cfg unbind`, `-cfg bindings`)
-- `-cfg list`, `-cfg delete <name>`, `-cfg auto on|off`, `-cfg status`
+- `-cfg list`, `-cfg delete <name>`, `-cfg status`
 
-The same controls are in the Profiles module: the Profile mode row selects a profile,
-Next/Previous switch it by key, and AutoLoad uses the server bindings. Profile files
-contain only module state, so friends, theme and panel positions stay global.
+Profiles are applied only by hand: left-click a card in the Configs tab or use `-cfg load`.
+Joining a world or a server never loads or changes anything; settings are universal.
+Profile files contain only module state, so friends, theme and panel positions stay global.
 
 ## Features
 
@@ -98,7 +97,7 @@ contain only module state, so friends, theme and panel positions stay global.
 | ChatSpammer | Misc | Sends configured messages | Messages (config file), Delay, Random |
 | NameProtect | Misc | Replaces your name in entity labels | Name |
 | PacketLogger | Misc | Logs packets to config/cheatclient-packets.log | Direction, ToChat |
-| Profiles | Misc | Named module snapshots with per-server auto-load | Profile, Next, Previous, AutoLoad, Announce |
+| Profiles | Misc | Named module snapshots applied by hand | Next, Previous |
 
 ## Implementation notes
 
@@ -106,9 +105,8 @@ contain only module state, so friends, theme and panel positions stay global.
   registry. `EventBus` carries `PacketEvent`; Fabric callbacks carry tick, frame and
   world-render events.
 - Config lives at `config/cheatclient.json` and stores enable state, every setting,
-  ClickGUI panel positions, server bindings and the active profile label. Named
-  snapshots live in `config/cheatclient/profiles/<name>.json`. List settings are
-  edited in those files.
+  ClickGUI panel positions and the active profile label. Named snapshots live in
+  `config/cheatclient/profiles/<name>.json`. List settings are edited in those files.
 - Keybinds are per-module, stored as the `Bind` setting. RightShift is reserved
   for the GUI.
 - Rotations are real (the player yaw and pitch are driven), so aim follows the target.

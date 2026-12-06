@@ -10,7 +10,6 @@ import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.message.v1.ClientSendMessageEvents;
-import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.resource.ResourceManagerHelper;
 import net.fabricmc.fabric.api.resource.ResourcePackActivationType;
 import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
@@ -28,7 +27,7 @@ public class CheatClient implements ClientModInitializer {
 
     public static ModuleManager MODULES;
     public static ConfigManager CONFIG;
-    /** Owns profile cards, apply/save/rename/delete, hotkeys and per-server autoload. */
+    /** Owns profile cards, apply/save/rename/delete and the Next/Previous hotkeys. */
     public static ProfileService PROFILES;
 
     @Override
@@ -45,12 +44,12 @@ public class CheatClient implements ClientModInitializer {
         CONFIG = new ConfigManager();
         CONFIG.load();
 
-        // Created after the config so autoload/announce and the active profile are known.
+        // Created after the config so the active profile is known.
         PROFILES = new ProfileService();
 
         ClientSendMessageEvents.ALLOW_CHAT.register(ChatCommands::handle);
-        ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> CONFIG.onServerJoin(handler, client));
-        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> CONFIG.onServerLeave());
+        // No JOIN/DISCONNECT hooks: joining a world or a server never loads or
+        // swaps a profile; settings stay universal and are changed by hand only.
         ClientTickEvents.END_CLIENT_TICK.register(client -> MODULES.onTick());
         ClientTickEvents.START_CLIENT_TICK.register(client -> MODULES.onTickStart());
         WorldRenderEvents.AFTER_ENTITIES.register(MODULES::onRender);

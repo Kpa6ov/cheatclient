@@ -9,19 +9,15 @@ import com.google.gson.JsonParser;
 import com.he.cheatclient.CheatClient;
 import com.he.cheatclient.gui.Theme;
 import com.he.cheatclient.module.Module;
-import com.he.cheatclient.multi.MultiSessionManager;
 import com.he.cheatclient.setting.Setting;
 import com.he.cheatclient.util.Friends;
 import net.fabricmc.loader.api.FabricLoader;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.network.ClientPlayNetworkHandler;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -34,8 +30,12 @@ import java.util.stream.Stream;
  *     <li>{@code cheatclient.json} keeps the live state plus global things (theme, friends, panels);</li>
  *     <li>{@code cheatclient/profiles/<name>.json} keeps module snapshots that can be swapped
  *     mid-game. {@link ProfileService} exposes the cards and hotkeys; this class only stores,
- *     including the active profile name and the autoload/announce preferences.</li>
+ *     including the active profile name.</li>
  * </ul>
+ *
+ * <p>Settings are universal: nothing is loaded or swapped automatically when the player
+ * joins a world or a server. A snapshot is applied only by hand (Configs tab or
+ * {@code -cfg load}).</p>
  */
 public final class ConfigManager {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
@@ -45,37 +45,13 @@ public final class ConfigManager {
     private final Path profilesDir = FabricLoader.getInstance().getConfigDir()
             .resolve("cheatclient").resolve("profiles");
     public final Map<String, int[]> panelPositions = new HashMap<>();
-    private final Map<String, String> serverProfiles = new LinkedHashMap<>();
-    /** Per-server module snapshots: every server keeps its own tuned state. */
-    private final Map<String, JsonObject> serverStates = new LinkedHashMap<>();
-    private String currentServer = "";
-    private boolean restoringServer;
 
     private String activeProfile = "";
     private String guiTab = "MODULES";
     private String guiCategory = "COMBAT";
-    private boolean perServer = false;
-    private boolean profileAutoLoad = true;
-    private boolean profileAnnounce = true;
 
     public String activeProfile() {
         return activeProfile;
-    }
-
-    public boolean profileAutoLoad() {
-        return profileAutoLoad;
-    }
-
-    public void setProfileAutoLoad(boolean value) {
-        profileAutoLoad = value;
-    }
-
-    public boolean profileAnnounce() {
-        return profileAnnounce;
-    }
-
-    public void setProfileAnnounce(boolean value) {
-        profileAnnounce = value;
     }
 
     /** Last ClickGUI tab/category; restored on the next open and across restarts. */
@@ -122,21 +98,7 @@ public final class ConfigManager {
         gui.addProperty("category", guiCategory);
         root.add("gui", gui);
 
-        root.addProperty("perServer", perServer);
-
-        // Profiles state lives outside the module list now; the removed Profiles
-        // module used to persist the selection inside its hidden ModeSetting.
         root.addProperty("activeProfile", activeProfile);
-        root.addProperty("autoload", profileAutoLoad);
-        root.addProperty("announce", profileAnnounce);
-
-        JsonObject servers = new JsonObject();
-        serverProfiles.forEach(servers::addProperty);
-        root.add("servers", servers);
-
-        JsonObject states = new JsonObject();
-        serverStates.forEach(states::add);
-        root.add("serverStates", states);
 
         try {
             Files.createDirectories(path.getParent());
@@ -201,26 +163,6 @@ public final class ConfigManager {
                 for (String key : panels.keySet()) {
                     JsonArray array = panels.getAsJsonArray(key);
                     panelPositions.put(key, new int[]{array.get(0).getAsInt(), array.get(1).getAsInt()});
-                }
-            }
-
-            if (root.has("servers")) {
-                JsonObject servers = root.getAsJsonObject("servers");
-                for (String address : servers.keySet()) {
-                    serverProfiles.put(address, servers.get(address).getAsString());
-                }
-            }
-
-            if (root.has("perServer")) {
-                perServer = root.get("perServer").getAsBoolean();
-            }
-
-            if (root.has("serverStates")) {
-                JsonObject states = root.getAsJsonObject("serverStates");
-                for (String address : states.keySet()) {
-                    if (states.get(address).isJsonObject()) {
-                        serverStates.put(address, states.getAsJsonObject(address));
-                    }
                 }
             }
 
@@ -358,118 +300,6 @@ public final class ConfigManager {
         return name != null && Files.exists(profileFile(name));
     }
 
-    public String bindServer(String rawServer, String rawProfile) {
-        String server = normalizeServer(rawServer);
-        String name = normalizeName(rawProfile);
-        if (server.isEmpty()) {
-            return "Usage: -cfg bind <server> <profile>";
-        }
-        if (name == null || !profiles().contains(name)) {
-            return "No profile named " + rawProfile;
-        }
-        serverProfiles.put(server, name);
-        return "Server " + server + " will load " + name;
-    }
-
-    public String unbindServer(String rawServer) {
-        String server = normalizeServer(rawServer);
-        if (serverProfiles.remove(server) == null) {
-            return "No binding for " + server;
-        }
-        return "Removed binding for " + server;
-    }
-
-    public Map<String, String> serverBindings() {
-        return Map.copyOf(serverProfiles);
-    }
-
-    /**
-     * Called from the Fabric join event. A background Multiacc connection must not
-     * swap the profile of the session the player is actually looking at. The event
-     * can run off the render thread, so the actual switch is deferred.
-     */
-    public void onServerJoin(ClientPlayNetworkHandler handler, MinecraftClient client) {
-        if (MultiSessionManager.isBackground() || handler != client.getNetworkHandler()) {
-            return;
-        }
-        String address = client.isInSingleplayer()
-                ? "singleplayer"
-                : client.getCurrentServerEntry() == null ? "" : client.getCurrentServerEntry().address;
-
-        // Per-server state: each server keeps its own enabled modules and settings.
-        if (perServer && !address.isEmpty()) {
-            client.execute(() -> {
-                if (handler != client.getNetworkHandler()) {
-                    return;
-                }
-                String key = normalizeServer(address);
-                JsonObject snapshot = serverStates.get(key);
-                if (snapshot != null) {
-                    restoringServer = true;
-                    try {
-                        applyState(snapshot.deepCopy());
-                    } finally {
-                        restoringServer = false;
-                    }
-                } else {
-                    JsonObject fresh = new JsonObject();
-                    writeState(fresh);
-                    serverStates.put(key, fresh);
-                }
-                currentServer = key;
-            });
-        }
-
-        // Autoload/announce for the bound profile lives in the service now.
-        ProfileService service = ProfileService.INSTANCE;
-        if (service != null) {
-            service.onServerJoin(handler, client, address);
-        }
-    }
-
-    /** Leaves: freeze the live state into the slot of the server we just left. */
-    public void onServerLeave() {
-        if (!perServer || currentServer.isEmpty() || restoringServer) {
-            currentServer = "";
-            return;
-        }
-        JsonObject snapshot = new JsonObject();
-        writeState(snapshot);
-        serverStates.put(currentServer, snapshot);
-        currentServer = "";
-        save();
-    }
-
-    public boolean perServer() {
-        return perServer;
-    }
-
-    public void setPerServer(boolean value) {
-        perServer = value;
-        save();
-    }
-
-    public String loadForServer(String address) {
-        String key = normalizeServer(address);
-        if (key.isEmpty()) {
-            return null;
-        }
-        String name = serverProfiles.get(key);
-        if (name == null) {
-            int colon = key.indexOf(':');
-            if (colon > 0) {
-                name = serverProfiles.get(key.substring(0, colon));
-            }
-        }
-        if (name == null) {
-            return null;
-        }
-        if (!profiles().contains(name)) {
-            return "Profile " + name + " bound to " + key + " is missing";
-        }
-        return loadProfile(name);
-    }
-
     private void writeState(JsonObject root) {
         JsonObject modules = new JsonObject();
         for (Module module : CheatClient.MODULES.all()) {
@@ -510,36 +340,21 @@ public final class ConfigManager {
     }
 
     /**
-     * Restores the active profile name plus the autoload/announce preferences.
-     * Configs written before the Profiles module was removed kept them in that
-     * module's settings; those values are migrated once and then persisted at the
-     * top level under {@code activeProfile}, {@code autoload} and {@code announce}.
+     * Restores the active profile name. Configs written before the Profiles module
+     * was removed kept the selection in that module's settings; the value is
+     * migrated once and then persisted at the top level under {@code activeProfile}.
      */
     private void loadProfilePreferences(JsonObject root) {
         boolean hasActive = root.has("activeProfile") && root.get("activeProfile").isJsonPrimitive();
         if (hasActive) {
             activeProfile = root.get("activeProfile").getAsString();
         }
-        if (root.has("autoload")) {
-            profileAutoLoad = root.get("autoload").getAsBoolean();
-        }
-        if (root.has("announce")) {
-            profileAnnounce = root.get("announce").getAsBoolean();
-        }
 
         JsonObject legacy = legacyProfilesSettings(root);
-        if (legacy != null) {
-            if (!hasActive && legacy.has("Profile") && legacy.get("Profile").isJsonPrimitive()) {
-                String name = legacy.get("Profile").getAsString();
-                if (!"None".equalsIgnoreCase(name)) {
-                    activeProfile = name;
-                }
-            }
-            if (!root.has("autoload") && legacy.has("AutoLoad")) {
-                profileAutoLoad = legacy.get("AutoLoad").getAsBoolean();
-            }
-            if (!root.has("announce") && legacy.has("Announce")) {
-                profileAnnounce = legacy.get("Announce").getAsBoolean();
+        if (legacy != null && !hasActive && legacy.has("Profile") && legacy.get("Profile").isJsonPrimitive()) {
+            String name = legacy.get("Profile").getAsString();
+            if (!"None".equalsIgnoreCase(name)) {
+                activeProfile = name;
             }
         }
         // A profile file removed outside the game must not stay "active".
@@ -584,16 +399,5 @@ public final class ConfigManager {
             return null;
         }
         return PROFILE_NAME.matcher(name).matches() ? name : null;
-    }
-
-    private static String normalizeServer(String raw) {
-        if (raw == null) {
-            return "";
-        }
-        String server = raw.trim().toLowerCase(Locale.ROOT);
-        while (server.endsWith("/")) {
-            server = server.substring(0, server.length() - 1);
-        }
-        return server;
     }
 }

@@ -9,8 +9,6 @@ import com.he.cheatclient.module.Module;
 import com.he.cheatclient.setting.KeybindSetting;
 import com.he.cheatclient.setting.Setting;
 import net.fabricmc.loader.api.FabricLoader;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.network.ClientPlayNetworkHandler;
 import org.lwjgl.glfw.GLFW;
 
 import java.nio.file.Files;
@@ -28,8 +26,9 @@ import java.util.Map;
  * <p>This service replaces the former {@code Profiles} module: the ClickGUI's
  * Configs tab and the {@code -cfg} chat commands read the card data, apply,
  * save, rename and delete snapshots through it. It also owns the Next/Previous
- * hotkeys (default {@code ]} and {@code [}) and the per-server autoload with its
- * announce message, so those keep working with no module registered at all.</p>
+ * hotkeys (default {@code ]} and {@code [}), so those keep working with no module
+ * registered at all. Nothing here runs automatically on join: a snapshot is
+ * applied only when the player picks it.</p>
  */
 public final class ProfileService {
     public static ProfileService INSTANCE;
@@ -99,48 +98,6 @@ public final class ProfileService {
 
     public void setPreviousKey(int key) {
         previousKey = key;
-    }
-
-    // ------------------------------------------------------------------
-    // Per-server autoload. ConfigManager computes the address and calls this
-    // after the per-server state block; the announce message stays optional.
-    // ------------------------------------------------------------------
-
-    public void onServerJoin(ClientPlayNetworkHandler handler, MinecraftClient client, String address) {
-        if (CheatClient.CONFIG == null || !CheatClient.CONFIG.profileAutoLoad() || address.isEmpty()) {
-            return;
-        }
-        client.execute(() -> {
-            if (CheatClient.CONFIG == null || !CheatClient.CONFIG.profileAutoLoad()
-                    || handler != client.getNetworkHandler()) {
-                return;
-            }
-            String result = CheatClient.CONFIG.loadForServer(address);
-            if (result != null && CheatClient.CONFIG.profileAnnounce()) {
-                ChatCommands.reply(result);
-            }
-        });
-    }
-
-    /** AutoLoad/Announce themselves are persisted by ConfigManager. */
-    public boolean autoLoad() {
-        return CheatClient.CONFIG != null && CheatClient.CONFIG.profileAutoLoad();
-    }
-
-    public void setAutoLoad(boolean value) {
-        if (CheatClient.CONFIG != null) {
-            CheatClient.CONFIG.setProfileAutoLoad(value);
-        }
-    }
-
-    public boolean announce() {
-        return CheatClient.CONFIG != null && CheatClient.CONFIG.profileAnnounce();
-    }
-
-    public void setAnnounce(boolean value) {
-        if (CheatClient.CONFIG != null) {
-            CheatClient.CONFIG.setProfileAnnounce(value);
-        }
     }
 
     // ------------------------------------------------------------------

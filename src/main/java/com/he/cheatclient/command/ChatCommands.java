@@ -10,8 +10,6 @@ import net.minecraft.util.Formatting;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
-import java.util.TreeMap;
 
 /**
  * Messages starting with "-" are handled locally and never leave the client,
@@ -48,11 +46,6 @@ public final class ChatCommands {
             delete <name> — remove a profile
             list — show all profiles
             next / prev — cycle profiles
-            bind <server> <name> — auto-load on a server
-            unbind <server> — remove a binding
-            bindings — list server bindings
-            auto [on/off] — toggle auto-load
-            announce [on/off] — toggle autoload chat messages
             status — show the current profile state""";
 
     private ChatCommands() {
@@ -192,43 +185,9 @@ public final class ChatCommands {
             case "list", "profiles" -> listProfiles();
             case "next" -> reply(CheatClient.CONFIG.cycleProfile(1));
             case "prev", "previous" -> reply(CheatClient.CONFIG.cycleProfile(-1));
-            case "bind" -> {
-                if (parts.length < 4) {
-                    reply("Usage: -cfg bind <server> <profile>");
-                    return;
-                }
-                reply(CheatClient.CONFIG.bindServer(parts[2], join(parts, 3)));
-            }
-            case "unbind" -> {
-                if (parts.length < 3) {
-                    reply("Usage: -cfg unbind <server>");
-                    return;
-                }
-                reply(CheatClient.CONFIG.unbindServer(parts[2]));
-            }
-            case "bindings" -> listBindings();
-            case "auto" -> {
-                boolean value = parts.length < 3
-                        ? !CheatClient.CONFIG.profileAutoLoad()
-                        : parseOn(parts[2], CheatClient.CONFIG.profileAutoLoad());
-                CheatClient.CONFIG.setProfileAutoLoad(value);
-                reply("AutoLoad " + (value ? "on" : "off"));
-            }
-            case "announce" -> {
-                boolean value = parts.length < 3
-                        ? !CheatClient.CONFIG.profileAnnounce()
-                        : parseOn(parts[2], CheatClient.CONFIG.profileAnnounce());
-                CheatClient.CONFIG.setProfileAnnounce(value);
-                reply("Announce " + (value ? "on" : "off"));
-            }
             case "status" -> {
                 String active = CheatClient.CONFIG.activeProfile();
-                StringBuilder text = new StringBuilder("Profiles:");
-                text.append("\nActive: ").append(active.isEmpty() ? "none" : active);
-                text.append("\nAutoLoad: ").append(CheatClient.CONFIG.profileAutoLoad() ? "on" : "off");
-                text.append("\nAnnounce: ").append(CheatClient.CONFIG.profileAnnounce() ? "on" : "off");
-                text.append("\nBindings: ").append(CheatClient.CONFIG.serverBindings().size());
-                reply(text.toString());
+                reply("Profiles:\nActive: " + (active.isEmpty() ? "none" : active));
             }
             default -> reply(CFG_HELP);
         }
@@ -249,28 +208,6 @@ public final class ChatCommands {
             }
         }
         reply(text.toString());
-    }
-
-    private static void listBindings() {
-        Map<String, String> bindings = CheatClient.CONFIG.serverBindings();
-        if (bindings.isEmpty()) {
-            reply("No server bindings");
-            return;
-        }
-        StringBuilder text = new StringBuilder("Server bindings (").append(bindings.size()).append("):");
-        new TreeMap<>(bindings).forEach((server, profile) ->
-                text.append("\n• ").append(server).append(" -> ").append(profile));
-        reply(text.toString());
-    }
-
-    private static boolean parseOn(String raw, boolean fallback) {
-        if (raw.equalsIgnoreCase("on") || raw.equalsIgnoreCase("true") || raw.equals("1")) {
-            return true;
-        }
-        if (raw.equalsIgnoreCase("off") || raw.equalsIgnoreCase("false") || raw.equals("0")) {
-            return false;
-        }
-        return fallback;
     }
 
     private static String join(String[] parts, int from) {

@@ -574,8 +574,7 @@ public class ClickGuiScreen extends Screen {
             context.fill(innerX, top, innerX + innerW, top + 1, Theme.BORDER);
             top += m.dp(8);
             // Profile cards live in the Configs tab now; this panel keeps only the
-            // module's own rows (Bind / Next / Previous / AutoLoad / Announce used to
-            // live in the removed Profiles module and are config now).
+            // module's own rows.
             int rowsTop = top;
             int visible = py + ph - m.dp(6) - top;
             int height = (rowsTop - top)
@@ -690,7 +689,6 @@ public class ClickGuiScreen extends Screen {
                     listTop + m.dp(12) + Math.round(UiFont.BODY.capHeight()), Theme.TEXT_DIM);
             return;
         }
-        drawProfileToggles(context, mouseX, mouseY, profiles);
 
         int gap = m.dp(PROFILE_GAP);
         int cardH = m.dp(PROFILE_CARD_H);
@@ -799,47 +797,6 @@ public class ClickGuiScreen extends Screen {
                 contentX + contentW - contentPad - m.dp(4), legendBaseline, Theme.TEXT_DIM);
         context.disableScissor();
         drawScrollbar(context);
-    }
-
-    /** AutoLoad/Announce chips in the Configs header: the module that owned them is gone. */
-    private void drawProfileToggles(DrawContext context, int mouseX, int mouseY, ProfileService profiles) {
-        int chipH = m.dp(18);
-        int y = contentY + m.pad + m.dp(1);
-        int right = contentX + contentW - contentPad - m.dp(4);
-        String[] labels = {"Announce: " + onOff(profiles.announce()), "AutoLoad: " + onOff(profiles.autoLoad())};
-        boolean[] states = {profiles.announce(), profiles.autoLoad()};
-        Runnable[] actions = {() -> toggleProfileSetting(profiles, true), () -> toggleProfileSetting(profiles, false)};
-        for (int index = labels.length - 1; index >= 0; index--) {
-            int w = UiFont.SMALL.width(textRenderer, labels[index]) + m.dp(16);
-            int x = right - w;
-            boolean hovered = inside(mouseX, mouseY, x, y, w, chipH);
-            Theme.rounded(context, x, y, w, chipH, m.radius(3),
-                    hovered ? Theme.SURFACE_ALT : Theme.SURFACE);
-            Theme.border(context, x, y, w, chipH, m.radius(3),
-                    hovered ? Theme.ACCENT : states[index] ? Theme.alpha(Theme.ACCENT, 120) : Theme.BORDER);
-            UiFont.SMALL.drawCenteredBaseline(context, textRenderer, labels[index], x + w / 2,
-                    UiFont.SMALL.baselineInBox(y, chipH),
-                    states[index] ? Theme.ACCENT : Theme.TEXT_DIM);
-            int picked = index;
-            hits.add(new Hit(new Rect(x, y, w, chipH), () -> actions[picked].run()));
-            right = x - m.dp(6);
-        }
-    }
-
-    private void toggleProfileSetting(ProfileService profiles, boolean announce) {
-        boolean value = announce ? !profiles.announce() : !profiles.autoLoad();
-        if (announce) {
-            profiles.setAnnounce(value);
-            showToast("Announce " + onOff(value));
-        } else {
-            profiles.setAutoLoad(value);
-            showToast("AutoLoad " + onOff(value));
-        }
-        Theme.uiSound();
-    }
-
-    private static String onOff(boolean value) {
-        return value ? "вкл" : "выкл";
     }
 
     private static String profilesWord(int count) {
