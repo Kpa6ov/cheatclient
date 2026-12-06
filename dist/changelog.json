@@ -1,32 +1,31 @@
 [
     {
-        "version":  "1.0.80",
+        "version":  "1.0.81",
         "changes":  [
-                        "MaceKiller: экспериментальный режим Stealth (ступенчатый спуф падения)",
-                        "Диагностика на стенде с Vulcan: Force ловится как Jump/Flight/VClip, но урон проходит при дефолтном Vulcan"
+                        "MaceKiller: SpoofFall по умолчанию 10.8 блока — как у CatLean (замерено по violations.txt)"
                     ]
     },
     {
         "value":  [
                       {
-                          "version":  "1.0.79",
+                          "version":  "1.0.80",
                           "changes":  [
-                                          "KillAura Click больше не съедает клик, если бить нечего: обычная атака и анимация проходят",
-                                          "MaceKiller Force проверен на стенде: спуф падения даёт 44 урона по 200 HP цели"
+                                          "MaceKiller: экспериментальный режим Stealth (ступенчатый спуф падения)",
+                                          "Диагностика на стенде с Vulcan: Force ловится как Jump/Flight/VClip, но урон проходит при дефолтном Vulcan"
                                       ]
                       },
                       {
                           "value":  [
                                         {
-                                            "version":  "1.0.78",
+                                            "version":  "1.0.79",
                                             "changes":  [
-                                                            "Превью еды: исправлена прибавка насыщения (было умножение на nutrition)",
-                                                            "Превью скрывается, если еду нельзя съесть (полный голод + обычная еда)"
+                                                            "KillAura Click больше не съедает клик, если бить нечего: обычная атака и анимация проходят",
+                                                            "MaceKiller Force проверен на стенде: спуф падения даёт 44 урона по 200 HP цели"
                                                         ]
                                         },
                                         {
                                             "value":  [
-                                                          "@{version=1.0.77; changes=System.Object[]}",
+                                                          "@{version=1.0.78; changes=System.Object[]}",
                                                           "@{value=System.Object[]; Count=2}"
                                                       ],
                                             "Count":  2

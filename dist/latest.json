@@ -1,11 +1,10 @@
 {
-    "version":  "1.0.80",
-    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.80.jar",
-    "sha256":  "bf19f57207964521b395bf0b20aef51e6b61682cf63e1f90c74c95474cdce047",
+    "version":  "1.0.81",
+    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.81.jar",
+    "sha256":  "18713a0cd0c4fe164f779c4a7d4afadbc179826fb05108e29a7dd15ad8ddb547",
     "notes":  "",
     "changes":  [
-                    "MaceKiller: экспериментальный режим Stealth (ступенчатый спуф падения)",
-                    "Диагностика на стенде с Vulcan: Force ловится как Jump/Flight/VClip, но урон проходит при дефолтном Vulcan"
+                    "MaceKiller: SpoofFall по умолчанию 10.8 блока — как у CatLean (замерено по violations.txt)"
                 ],
-    "built":  "2026-12-06 13:26"
+    "built":  "2026-12-06 13:40"
 }
