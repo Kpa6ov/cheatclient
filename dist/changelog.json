@@ -1,29 +1,29 @@
 [
     {
-        "version":  "1.0.89",
+        "version":  "1.0.90",
         "changes":  [
-                        "ServerProbe: дамп всех команд, каналов и причин киков в config/cheatclient/probe.txt"
+                        "Конфиги разделены на боевые и HUD: загрузка одного вида не трогает другой"
                     ]
     },
     {
         "value":  [
                       {
-                          "version":  "1.0.88",
+                          "version":  "1.0.89",
                           "changes":  [
-                                          "ServerProbe: теперь смотрит ещё и команды сервера и бренд, а не только каналы"
+                                          "ServerProbe: дамп всех команд, каналов и причин киков в config/cheatclient/probe.txt"
                                       ]
                       },
                       {
                           "value":  [
                                         {
-                                            "version":  "1.0.87",
+                                            "version":  "1.0.88",
                                             "changes":  [
-                                                            "ServerProbe: определяет античит сервера по каналам плагинов, команда -probe"
+                                                            "ServerProbe: теперь смотрит ещё и команды сервера и бренд, а не только каналы"
                                                         ]
                                         },
                                         {
                                             "value":  [
-                                                          "@{version=1.0.86; changes=System.Object[]}",
+                                                          "@{version=1.0.87; changes=System.Object[]}",
                                                           "@{value=System.Object[]; Count=2}"
                                                       ],
                                             "Count":  2
