@@ -1,11 +1,11 @@
 {
-    "version":  "1.0.79",
-    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.79.jar",
-    "sha256":  "575ee67c4d5f8e8e8c8553df2aab4192e5ad1e58222647b72d87c8f84906c5d5",
+    "version":  "1.0.80",
+    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.80.jar",
+    "sha256":  "bf19f57207964521b395bf0b20aef51e6b61682cf63e1f90c74c95474cdce047",
     "notes":  "",
     "changes":  [
-                    "KillAura Click больше не съедает клик, если бить нечего: обычная атака и анимация проходят",
-                    "MaceKiller Force проверен на стенде: спуф падения даёт 44 урона по 200 HP цели"
+                    "MaceKiller: экспериментальный режим Stealth (ступенчатый спуф падения)",
+                    "Диагностика на стенде с Vulcan: Force ловится как Jump/Flight/VClip, но урон проходит при дефолтном Vulcan"
                 ],
-    "built":  "2026-12-06 13:10"
+    "built":  "2026-12-06 13:26"
 }
