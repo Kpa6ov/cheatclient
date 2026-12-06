@@ -1,11 +1,11 @@
 {
-    "version":  "1.0.78",
-    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.78.jar",
-    "sha256":  "b4e1a656d2ca9d547a00880908fe05296b6700b5bcaa842ea0045b74d2f52143",
+    "version":  "1.0.79",
+    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.79.jar",
+    "sha256":  "575ee67c4d5f8e8e8c8553df2aab4192e5ad1e58222647b72d87c8f84906c5d5",
     "notes":  "",
     "changes":  [
-                    "Превью еды: исправлена прибавка насыщения (было умножение на nutrition)",
-                    "Превью скрывается, если еду нельзя съесть (полный голод + обычная еда)"
+                    "KillAura Click больше не съедает клик, если бить нечего: обычная атака и анимация проходят",
+                    "MaceKiller Force проверен на стенде: спуф падения даёт 44 урона по 200 HP цели"
                 ],
-    "built":  "2026-12-03 18:54"
+    "built":  "2026-12-06 13:10"
 }
