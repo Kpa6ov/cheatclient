@@ -1,10 +1,10 @@
 {
-    "version":  "1.0.81",
-    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.81.jar",
-    "sha256":  "18713a0cd0c4fe164f779c4a7d4afadbc179826fb05108e29a7dd15ad8ddb547",
+    "version":  "1.0.82",
+    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.82.jar",
+    "sha256":  "6434722934a3cd2324c3854a202874a86bac4ff08b38f7d631752d3b977fc1c5",
     "notes":  "",
     "changes":  [
-                    "MaceKiller: SpoofFall по умолчанию 10.8 блока — как у CatLean (замерено по violations.txt)"
+                    "Убрана авто-смена конфигов при входе на сервер: настройки универсальны и меняются только вручную через вкладку Конфиги"
                 ],
-    "built":  "2026-12-06 13:40"
+    "built":  "2026-12-06 13:50"
 }
