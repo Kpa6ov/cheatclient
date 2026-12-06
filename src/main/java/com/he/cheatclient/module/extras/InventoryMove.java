@@ -8,7 +8,7 @@ import net.minecraft.client.input.KeyInput;
 import net.minecraft.client.option.KeyBinding;
 import org.lwjgl.glfw.GLFW;
 
-/** Movement keys keep working while an inventory or container screen is open. */
+/**`n * Movement keys keep working while an inventory or container screen is open.`n *`n * <p>Shift is deliberately NOT forwarded: vanilla reads it straight from the keyboard`n * for shift-click, and forwarding it here made the client send container clicks with a`n * stale shift state, so the server rolled the moved stack back.`n */
 public class InventoryMove extends Module {
     public InventoryMove() {
         super("InventoryMove", "Walk, jump and sneak with a container open", Category.MOVEMENT);
@@ -32,7 +32,6 @@ public class InventoryMove extends Module {
         setIfMatches(mc.options.leftKey, input, pressed);
         setIfMatches(mc.options.rightKey, input, pressed);
         setIfMatches(mc.options.jumpKey, input, pressed);
-        setIfMatches(mc.options.sneakKey, input, pressed);
         setIfMatches(mc.options.sprintKey, input, pressed);
     }
 
@@ -46,7 +45,6 @@ public class InventoryMove extends Module {
         release(mc.options.leftKey);
         release(mc.options.rightKey);
         release(mc.options.jumpKey);
-        release(mc.options.sneakKey);
         release(mc.options.sprintKey);
     }
 
