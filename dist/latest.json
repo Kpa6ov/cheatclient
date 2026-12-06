@@ -1,10 +1,10 @@
 {
-    "version":  "1.0.88",
-    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.88.jar",
-    "sha256":  "a7be5876fa6f41a3999c5f01a56fe16cdabf251af4d744a0389529dd4207587c",
+    "version":  "1.0.89",
+    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.89.jar",
+    "sha256":  "2756ab8f34e254ad28961b1980acf961d6a702a9b90a33baddab40407130bbe4",
     "notes":  "",
     "changes":  [
-                    "ServerProbe: теперь смотрит ещё и команды сервера и бренд, а не только каналы"
+                    "ServerProbe: дамп всех команд, каналов и причин киков в config/cheatclient/probe.txt"
                 ],
-    "built":  "2026-12-06 20:53"
+    "built":  "2026-12-06 21:18"
 }
