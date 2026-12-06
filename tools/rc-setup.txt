@@ -1,0 +1,6 @@
+gamemode survival Player816
+tp Player816 0 65 0 0 0
+give Player816 minecraft:mace
+kill @e[tag=mt]
+summon minecraft:zombie 0 65 2 {NoAI:1b,Tags:["mt"],Silent:1b,PersistenceRequired:1b,Attributes:[{id:"minecraft:max_health",base:200}],Health:200f}
+data get entity @e[tag=mt,limit=1] Health

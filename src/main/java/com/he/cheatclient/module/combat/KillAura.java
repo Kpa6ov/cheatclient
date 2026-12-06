@@ -225,19 +225,30 @@ public class KillAura extends Module {
         clear();
     }
 
-    /** Called by the attack mixin when Click mode takes the vanilla click. */
-    public void onClick() {
+    /**
+     * Called by the attack mixin when Click mode takes the vanilla click.
+     *
+     * @return true when the click was turned into an aura hit; false when there was
+     *         nothing to hit, so the caller must let the vanilla click through.
+     *         Swallowing a click that produces neither an attack nor a swing looked
+     *         like a dead left button in game.
+     */
+    public boolean onClick() {
         if (!trigger.is("Click") || clickHeld || !canRun()) {
-            return;
+            return false;
         }
         // A click is a fresh look: reselect here so the FOV test uses the
         // direction the player clicked with, not the one from tick start.
         target = findTarget();
         if (target == null) {
-            return;
+            return false;
+        }
+        if (!canAttack(target)) {
+            return false;
         }
         clickHeld = true;
         clickPendingUntil = System.currentTimeMillis() + 220L;
+        return true;
     }
 
     /**

@@ -48,9 +48,12 @@ public class MinecraftClientMixin {
         }
         KillAura killAura = CheatClient.MODULES.get(KillAura.class);
         if (killAura != null && killAura.isEnabled() && killAura.ownsClick()) {
-            killAura.onClick();
-            info.setReturnValue(false);
-            return;
+            // Only take the click when the aura really hits something. An accepted
+            // click with no target used to vanish: no attack packet, no swing.
+            if (killAura.onClick()) {
+                info.setReturnValue(false);
+                return;
+            }
         }
         AutoClicker autoClicker = CheatClient.MODULES.get(AutoClicker.class);
         if (autoClicker != null && autoClicker.isEnabled() && autoClicker.ownsClick()) {

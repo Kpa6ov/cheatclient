@@ -1,0 +1,7 @@
+time set midnight
+gamerule doDaylightCycle false
+kill @e[tag=mt]
+summon minecraft:zombie 0 65 2 {NoAI:1b,Tags:["mt"],Silent:1b,PersistenceRequired:1b,Invulnerable:0b}
+attribute @e[tag=mt,limit=1] minecraft:max_health base set 200
+data merge entity @e[tag=mt,limit=1] {Health:200f}
+data get entity @e[tag=mt,limit=1] Health
