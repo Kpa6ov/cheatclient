@@ -157,6 +157,24 @@ public final class ProfileService {
         return result;
     }
 
+    /**
+     * Creates a profile that starts from the module defaults, not from the live state:
+     * every module is saved as disabled and every setting as its default value. The
+     * snapshot is applied straight away, so the client really ends up empty and the
+     * user can then enable what they want and use "Сохранить текущее".
+     */
+    public String createEmptyProfile(String name) {
+        if (CheatClient.CONFIG == null) {
+            return "Configs unavailable";
+        }
+        String result = CheatClient.CONFIG.createBlankProfile(name);
+        invalidate();
+        if (result != null && result.startsWith("Created blank profile")) {
+            return "Создан пустой профиль: " + name;
+        }
+        return result;
+    }
+
     /** Renames the profile file; returns a message for the toast. */
     public String renameProfile(String from, String to) {
         if (CheatClient.CONFIG == null) {

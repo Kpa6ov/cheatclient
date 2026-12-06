@@ -9,6 +9,11 @@ import com.google.gson.JsonParser;
 import com.he.cheatclient.CheatClient;
 import com.he.cheatclient.gui.Theme;
 import com.he.cheatclient.module.Module;
+import com.he.cheatclient.module.extras.Nametags;
+import com.he.cheatclient.module.extras.TargetHUD;
+import com.he.cheatclient.module.render.HUD;
+import com.he.cheatclient.module.render.HudStats;
+import com.he.cheatclient.module.render.HudWidget;
 import com.he.cheatclient.setting.Setting;
 import com.he.cheatclient.util.Friends;
 import net.fabricmc.loader.api.FabricLoader;
@@ -40,11 +45,21 @@ import java.util.stream.Stream;
 public final class ConfigManager {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     private static final Pattern PROFILE_NAME = Pattern.compile("[\\p{L}\\p{N}_-]{1,32}");
+    /** Set once after the one-time HUD migration, so later launches never touch HUD state. */
+    private static final String HUD_DEFAULTS_OFF = "hudDefaultsOff";
 
     private final Path path = FabricLoader.getInstance().getConfigDir().resolve("cheatclient.json");
     private final Path profilesDir = FabricLoader.getInstance().getConfigDir()
             .resolve("cheatclient").resolve("profiles");
     public final Map<String, int[]> panelPositions = new HashMap<>();
+
+    /**
+     * Modules exactly as their constructors build them (everything off, every setting
+     * at its default), captured before the saved state is applied. The "+ Новый"
+     * profile is written from this snapshot, never from the live state.
+     */
+    private JsonObject pristineModules;
+    private boolean hudDefaultsOff;
 
     private String activeProfile = "";
     private String guiTab = "MODULES";
@@ -99,6 +114,7 @@ public final class ConfigManager {
         root.add("gui", gui);
 
         root.addProperty("activeProfile", activeProfile);
+        root.addProperty(HUD_DEFAULTS_OFF, hudDefaultsOff);
 
         try {
             Files.createDirectories(path.getParent());
@@ -109,11 +125,21 @@ public final class ConfigManager {
     }
 
     public void load() {
+        // The constructors are the only place that still knows the defaults: capture
+        // them before the saved state overwrites every setting.
+        capturePristineState();
         if (!Files.exists(path)) {
+            // Fresh install: there is nothing to migrate, but the flag must already be
+            // true so the first save never looks like an old config on the next launch.
+            hudDefaultsOff = true;
             return;
         }
         try {
             JsonObject root = JsonParser.parseString(Files.readString(path)).getAsJsonObject();
+
+            hudDefaultsOff = root.has(HUD_DEFAULTS_OFF)
+                    && root.get(HUD_DEFAULTS_OFF).isJsonPrimitive()
+                    && root.get(HUD_DEFAULTS_OFF).getAsBoolean();
 
             if (root.has("theme")) {
                 JsonObject theme = root.getAsJsonObject("theme");
@@ -169,9 +195,116 @@ public final class ConfigManager {
             // The saved state is already the active profile's state; do not reload it
             // on startup and throw away edits made after the last profile switch.
             loadProfilePreferences(root);
+
+            if (!hudDefaultsOff) {
+                migrateHudDefaults();
+            }
         } catch (Exception exception) {
             CheatClient.LOGGER.warn("Failed to load config", exception);
         }
+    }
+
+    /**
+     * One-time migration for configs written before visual HUD elements became opt-in:
+     * turn every HUD overlay off once, then remember it under {@code hudDefaultsOff}.
+     * From the next launch on the flag is present and the user's own HUD choices win.
+     */
+    private void migrateHudDefaults() {
+        int disabled = 0;
+        for (Module module : CheatClient.MODULES.all()) {
+            if (module.isEnabled() && isVisualHud(module)) {
+                module.setEnabled(false);
+                disabled++;
+            }
+        }
+        hudDefaultsOff = true;
+        CheatClient.LOGGER.info("HUD defaults migration: disabled {} widget(s)", disabled);
+        // Persist both the flag and the now-all-off state right away, so a crash before
+        // the next save cannot leave the old widget pile enabled.
+        save();
+    }
+
+    /**
+     * Everything the HUD editor lists as an element ({@link HudWidget} implementations,
+     * {@link HudStats}, {@link TargetHUD}, {@link Nametags}) plus the watermark/array-list
+     * overlay {@link HUD}. These are the visual readouts that must not switch on by
+     * themselves.
+     */
+    private static boolean isVisualHud(Module module) {
+        return module instanceof HudWidget
+                || module instanceof HudStats
+                || module instanceof TargetHUD
+                || module instanceof Nametags
+                || module instanceof HUD;
+    }
+
+    /**
+     * Writes a new profile from the captured constructor defaults: every module is
+     * {@code enabled: false} and every setting holds its default value. Nothing of the
+     * live state is copied. The file is applied immediately and becomes the active
+     * profile, so the modules really do switch off and the settings reset.
+     */
+    public String createBlankProfile(String rawName) {
+        String name = normalizeName(rawName);
+        if (name == null) {
+            return "Profile name: 1-32 letters, digits, _ -";
+        }
+        JsonObject root = blankState();
+        try {
+            Files.createDirectories(profilesDir);
+            Files.writeString(profileFile(name), GSON.toJson(root));
+        } catch (IOException exception) {
+            CheatClient.LOGGER.warn("Failed to save blank profile {}", name, exception);
+            return "Could not save profile " + name;
+        }
+        // Apply at once: modules switch off and settings return to their defaults; the
+        // user then enables what they want and saves with "Сохранить текущее".
+        applyState(root);
+        activeProfile = name;
+        // Persist the applied state and the new active profile, otherwise a restart
+        // would bring the old live state back from cheatclient.json.
+        save();
+        invalidateProfileCache();
+        CheatClient.LOGGER.info("Created blank profile {}", name);
+        return "Created blank profile " + name;
+    }
+
+    /** Snapshot with every module disabled and every setting at its constructor default. */
+    private JsonObject blankState() {
+        JsonObject root = new JsonObject();
+        JsonObject modules = new JsonObject();
+        for (Module module : CheatClient.MODULES.all()) {
+            JsonObject entry = new JsonObject();
+            entry.addProperty("enabled", false);
+            JsonObject settings = new JsonObject();
+            JsonObject pristine = pristineModules == null ? null
+                    : pristineModules.getAsJsonObject(module.name);
+            if (pristine != null && pristine.has("settings")
+                    && pristine.get("settings").isJsonObject()) {
+                JsonObject defaults = pristine.getAsJsonObject("settings");
+                for (String key : defaults.keySet()) {
+                    settings.add(key, defaults.get(key).deepCopy());
+                }
+            }
+            entry.add("settings", settings);
+            modules.add(module.name, entry);
+        }
+        root.add("modules", modules);
+        return root;
+    }
+
+    /**
+     * Keeps the module state as the constructors left it: nothing loaded yet, so every
+     * enabled flag is false and every setting still holds the value passed to its
+     * constructor.
+     */
+    private void capturePristineState() {
+        if (pristineModules != null || CheatClient.MODULES == null) {
+            return;
+        }
+        JsonObject root = new JsonObject();
+        writeState(root);
+        pristineModules = root.getAsJsonObject("modules");
     }
 
     /** Snapshot of every gameplay module. */

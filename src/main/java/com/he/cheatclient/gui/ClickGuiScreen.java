@@ -5,6 +5,7 @@ import com.he.cheatclient.config.ProfileService;
 import com.he.cheatclient.multi.GameSession;
 import com.he.cheatclient.module.Category;
 import com.he.cheatclient.module.Module;
+import com.he.cheatclient.module.ModuleManager;
 import com.he.cheatclient.module.misc.Multiacc;
 import com.he.cheatclient.module.render.HUD;
 import com.he.cheatclient.util.Lang;
@@ -861,9 +862,13 @@ public class ClickGuiScreen extends Screen {
         }
     }
 
-    /** Left click on "+ Новый": save the live state under the first free profile_N name. */
+    /**
+     * Left click on "+ Новый": create a profile holding the module defaults (everything
+     * off, settings at their defaults) instead of copying the live state, and apply it
+     * right away so the client really becomes empty.
+     */
     private void createProfileCard(ProfileService profiles) {
-        showToast(profiles.saveCurrent(profiles.nextProfileName()));
+        showToast(profiles.createEmptyProfile(profiles.nextProfileName()));
         Theme.uiSound();
     }
 
@@ -1196,7 +1201,8 @@ public class ClickGuiScreen extends Screen {
         }
         Rect create = profileCreateRect;
         if (create != null && inside(mouseX, mouseY, create.x(), create.y(), create.w(), create.h())) {
-            // "+ Новый" has no context menu: only a left click, and it saves at once.
+            // "+ Новый" has no context menu: only a left click, and it creates an
+            // empty profile (all modules off, default settings) at once.
             if (click.button() == 0) {
                 createProfileCard(profiles);
             }
@@ -1790,6 +1796,9 @@ public class ClickGuiScreen extends Screen {
         }
         List<Module> result = new ArrayList<>();
         for (Module module : CheatClient.MODULES.all()) {
+            if (ModuleManager.isHudElement(module)) {
+                continue;
+            }
             if (module.name.toLowerCase(Locale.ROOT).contains(query)
                     || module.description.toLowerCase(Locale.ROOT).contains(query)
                     || module.category.label.toLowerCase(Locale.ROOT).contains(query)

@@ -27,6 +27,7 @@ import com.he.cheatclient.module.extras.ChatTimestamp;
 import com.he.cheatclient.module.extras.ClientChat;
 import com.he.cheatclient.module.misc.AutoUpdate;
 import com.he.cheatclient.module.render.HudStats;
+import com.he.cheatclient.module.render.HudWidget;
 import com.he.cheatclient.module.render.CombatWidgets;
 import com.he.cheatclient.module.render.SimpleWidgets;
 import com.he.cheatclient.module.render.MediaPlayer;
@@ -172,12 +173,36 @@ public final class ModuleManager {
     }
 
     public List<Module> byCategory(Category category) {
-        return modules.stream().filter(module -> module.category == category).toList();
+        return modules.stream()
+                .filter(module -> module.category == category)
+                // Visual HUD elements are laid out in the HUD editor, not toggled from
+                // the ClickGUI module list; hiding them here also fixes the category
+                // counters, which are derived from this list.
+                .filter(module -> !isHudElement(module))
+                .toList();
     }
 
     public List<Module> search(String query) {
         String lowered = query.toLowerCase(Locale.ROOT);
-        return modules.stream().filter(module -> module.name.toLowerCase(Locale.ROOT).contains(lowered)).toList();
+        return modules.stream()
+                // The same filter as byCategory: search must not resurrect the readouts
+                // the ClickGUI list deliberately hides.
+                .filter(module -> !isHudElement(module))
+                .filter(module -> module.name.toLowerCase(Locale.ROOT).contains(lowered))
+                .toList();
+    }
+
+    /**
+     * True for the elements that draw themselves on the HUD and are positioned in the
+     * HUD editor: every {@link HudWidget} readout plus TargetHUD, HudStats and Nametags.
+     * They stay registered as modules (config, offsets, hotkeys, layouts and the live
+     * HUD renderer still use them), they are only hidden from the ClickGUI lists.
+     */
+    public static boolean isHudElement(Module module) {
+        return module instanceof HudWidget
+                || module instanceof TargetHUD
+                || module instanceof HudStats
+                || module instanceof Nametags;
     }
 
     public <T extends Module> T get(Class<T> type) {

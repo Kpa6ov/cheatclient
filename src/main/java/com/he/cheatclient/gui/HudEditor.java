@@ -17,6 +17,12 @@ import java.util.List;
  * HUD edit mode. Every element is drawn with a sample of its real content, so the
  * layout can be judged without guessing what a box will contain.
  * <p>
+ * All geometry here is in real scaled-screen GUI pixels - the same coordinates the live
+ * HUD renderer uses. The full-screen {@link HudEditScreen} draws this class at
+ * {@code sceneScale = 1} (no matrix, no scissor, no centring), so the hitboxes, the snap
+ * targets and the grid below need no coordinate mapping and a preview sits exactly where
+ * the game will draw the widget.
+ * <p>
  * The screen also carries the layout aids of the HTML drag constructor: an 8 px grid
  * (G toggles it), the centre axes, and snapping of the dragged box to the axes, to
  * the other previews and to the grid lines.
