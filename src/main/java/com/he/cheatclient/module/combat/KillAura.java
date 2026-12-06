@@ -62,6 +62,12 @@ public class KillAura extends Module {
     private final NumberSetting maxCps = add(new NumberSetting("Max CPS", 11, 1, 20, 1));
     private final ModeSetting randomizeDelay = add(new ModeSetting("Randomize Delay", "Off", "Off", "Default", "Vulcan"));
     private final NumberSetting attackChance = add(new NumberSetting("Attack Chance", 100, 50, 100, 1));
+    /**
+     * How many ticks a ready hit may be held back waiting for a critical fall.
+     * Unlimited waiting was the reason the aura looked slow: the player is rising
+     * for most of a fight, so the attack waited instead of trading hits.
+     */
+    private final NumberSetting critWait = add(new NumberSetting("Crit Wait", 2, 0, 20, 1));
     private final BoolSetting shieldBreaker = add(new BoolSetting("Shield Breaker", true));
     private final BoolSetting pauseWhileEating = add(new BoolSetting("Pause While Eating", false));
     private final BoolSetting pauseInInventory = add(new BoolSetting("Pause In Inventory", true));
@@ -91,6 +97,9 @@ public class KillAura extends Module {
     private LivingEntity target;
     private long clickPendingUntil;
     private long clickClickedAt;
+    private long lastAuraHit;
+    /** Ticks the aura has been holding a hit back only to wait for a critical fall. */
+    private int critWaitTicks;
     private boolean clickHeld;
     /** Player has been holding the target in a narrow cone long enough to own the aim. */
     private boolean triggerMode;
@@ -386,7 +395,11 @@ public class KillAura extends Module {
         }
         // Click is an explicit hit request; do not hold it back for a crit window.
         if (trigger.is("Auto") && Criticals.shouldWaitForFall(mc)) {
-            return false;
+            if (critWaitTicks < critWait.get()) {
+                critWaitTicks++;
+                return false;
+            }
+            // Held long enough: a hit without a crit beats a missed hit.
         }
         if (!ignoreWalls.get() && !hasLineOfSight(entity)) {
             return false;
@@ -472,6 +485,15 @@ public class KillAura extends Module {
     }
 
     private void attack(LivingEntity entity) {
+        long now = System.nanoTime();
+        CheatClient.LOGGER.info("[timing] aura cooldown={} since_prev={}ms since_click={}ms dist={} critWait={}",
+                String.format(Locale.ROOT, "%.2f", mc.player.getAttackCooldownProgress(0.5f)),
+                lastAuraHit == 0L ? -1L : (now - lastAuraHit) / 1_000_000L,
+                clickClickedAt == 0L ? -1L : (now - clickClickedAt) / 1_000_000L,
+                String.format(Locale.ROOT, "%.2f", reachTo(entity)),
+                critWaitTicks);
+        lastAuraHit = now;
+        critWaitTicks = 0;
         boolean unpress = mc.player.isBlocking() && whileShielding.is("Unpress");
         if (unpress) {
             mc.interactionManager.stopUsingItem(mc.player);
