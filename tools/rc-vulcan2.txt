@@ -1,0 +1,9 @@
+gamemode survival Player563
+tp Player563 0 65 0 0 0
+time set midnight
+give Player563 minecraft:mace
+kill @e[tag=mt]
+summon minecraft:zombie 0 65 2 {NoAI:1b,Tags:["mt"],Silent:1b,PersistenceRequired:1b}
+attribute @e[tag=mt,limit=1] minecraft:max_health base set 200
+data merge entity @e[tag=mt,limit=1] {Health:200f}
+data get entity @e[tag=mt,limit=1] Health

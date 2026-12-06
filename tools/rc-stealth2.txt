@@ -1,0 +1,10 @@
+gamemode survival Player419
+tp Player419 0 65 0 0 0
+time set midnight
+give Player419 minecraft:mace
+enchant Player419 minecraft:wind_burst 3
+kill @e[tag=mt]
+summon minecraft:zombie 0 65 2 {NoAI:1b,Tags:["mt"],Silent:1b,PersistenceRequired:1b}
+attribute @e[tag=mt,limit=1] minecraft:max_health base set 1000
+data merge entity @e[tag=mt,limit=1] {Health:1000f}
+data get entity @e[tag=mt,limit=1] Health

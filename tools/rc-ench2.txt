@@ -1,0 +1,2 @@
+enchant Player563 minecraft:wind_burst 3
+data get entity Player563 Inventory[{Slot:0b}]

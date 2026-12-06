@@ -1,0 +1,2 @@
+give Player563 minecraft:mace[minecraft:enchantments={"minecraft:wind_burst":3}]
+data get entity Player563 Inventory[{Slot:0b}]
