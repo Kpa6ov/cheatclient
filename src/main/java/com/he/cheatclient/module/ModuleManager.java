@@ -51,6 +51,7 @@ import com.he.cheatclient.module.misc.DebugShot;
 import com.he.cheatclient.module.misc.Multiacc;
 import com.he.cheatclient.module.misc.NameProtect;
 import com.he.cheatclient.module.misc.PacketLogger;
+import com.he.cheatclient.module.misc.ServerProbe;
 import com.he.cheatclient.module.movement.Fly;
 import com.he.cheatclient.module.movement.Jesus;
 import com.he.cheatclient.module.movement.NoFall;
@@ -122,6 +123,7 @@ public final class ModuleManager {
         register(new ChatSpammer(), ModuleTag.UTILITY);
         register(new NameProtect(), ModuleTag.VISION);
         register(new PacketLogger(), ModuleTag.UTILITY);
+        register(new ServerProbe(), ModuleTag.UTILITY);
         register(new Multiacc(), ModuleTag.UTILITY);
 
         register(new AutoTotem(), ModuleTag.UTILITY);

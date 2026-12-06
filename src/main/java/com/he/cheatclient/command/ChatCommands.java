@@ -2,6 +2,7 @@ package com.he.cheatclient.command;
 
 import com.he.cheatclient.CheatClient;
 import com.he.cheatclient.module.misc.Multiacc;
+import com.he.cheatclient.module.misc.ServerProbe;
 import com.he.cheatclient.util.Friends;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.text.Text;
@@ -63,12 +64,23 @@ public final class ChatCommands {
             case "-acc", "-multi", "-account" -> accounts(parts);
             case "-cfg", "-config", "-profile" -> configs(parts);
             case "-update", "-up" -> updates(parts);
+            case "-probe", "-server" -> probe();
             case "-help" -> reply(HELP);
             default -> reply("Unknown command. Try -help");
         }
         return false;
     }
 
+    /** Prints what the server is running: plug-in channels and the anti-cheat guess. */
+    private static void probe() {
+        ServerProbe probe = CheatClient.MODULES == null ? null
+                : CheatClient.MODULES.get(ServerProbe.class);
+        if (probe == null) {
+            reply("ServerProbe unavailable");
+            return;
+        }
+        probe.print();
+    }
     private static void updates(String[] parts) {
         String action = parts.length > 1 ? parts[1].toLowerCase(Locale.ROOT) : "";
         switch (action) {
