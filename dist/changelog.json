@@ -1,29 +1,33 @@
 [
     {
-        "version":  "1.0.90",
+        "version":  "1.0.91",
         "changes":  [
-                        "Конфиги разделены на боевые и HUD: загрузка одного вида не трогает другой"
+                        "Aim (Q): спуф pitch прищёлкивается к сетке цели — ушла разница в один GCD",
+                        "MaceKiller: режим Stealth удалён, остались Legit и Force",
+                        "Panic: клавиша выключает все модули, очищает спуф и сбрасывает цель ауры",
+                        "AuraWidget: интервал удара, медиана последних 20 и ошибка спуфа в HUD",
+                        "KillAura: манекен PvP-бота считается целью; запас reach для движущихся целей"
                     ]
     },
     {
         "value":  [
                       {
-                          "version":  "1.0.89",
+                          "version":  "1.0.90",
                           "changes":  [
-                                          "ServerProbe: дамп всех команд, каналов и причин киков в config/cheatclient/probe.txt"
+                                          "Конфиги разделены на боевые и HUD: загрузка одного вида не трогает другой"
                                       ]
                       },
                       {
                           "value":  [
                                         {
-                                            "version":  "1.0.88",
+                                            "version":  "1.0.89",
                                             "changes":  [
-                                                            "ServerProbe: теперь смотрит ещё и команды сервера и бренд, а не только каналы"
+                                                            "ServerProbe: дамп всех команд, каналов и причин киков в config/cheatclient/probe.txt"
                                                         ]
                                         },
                                         {
                                             "value":  [
-                                                          "@{version=1.0.87; changes=System.Object[]}",
+                                                          "@{version=1.0.88; changes=System.Object[]}",
                                                           "@{value=System.Object[]; Count=2}"
                                                       ],
                                             "Count":  2

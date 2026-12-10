@@ -1,10 +1,14 @@
 {
-    "version":  "1.0.90",
-    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.90.jar",
-    "sha256":  "a7622da6e2838de73966b5886ca09fec1d377ef9b5b3e6c15a7d0e3264364553",
+    "version":  "1.0.91",
+    "url":  "https://raw.githubusercontent.com/Kpa6ov/cheatclient/main/dist/cheatclient-1.0.91.jar",
+    "sha256":  "d770ef875e5c0de7a783b04662c5ff596bf5377714bd51d06a35447dbf04e9fd",
     "notes":  "",
     "changes":  [
-                    "Конфиги разделены на боевые и HUD: загрузка одного вида не трогает другой"
+                    "Aim (Q): спуф pitch прищёлкивается к сетке цели — ушла разница в один GCD",
+                    "MaceKiller: режим Stealth удалён, остались Legit и Force",
+                    "Panic: клавиша выключает все модули, очищает спуф и сбрасывает цель ауры",
+                    "AuraWidget: интервал удара, медиана последних 20 и ошибка спуфа в HUD",
+                    "KillAura: манекен PvP-бота считается целью; запас reach для движущихся целей"
                 ],
-    "built":  "2026-12-06 23:04"
+    "built":  "2026-12-11 02:42"
 }
