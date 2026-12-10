@@ -10,9 +10,11 @@ import com.he.cheatclient.util.Friends;
 import com.he.cheatclient.util.RotationUtil;
 import com.he.cheatclient.util.SilentAim;
 import net.minecraft.client.gui.screen.ingame.InventoryScreen;
+import net.minecraft.entity.Entity;
 import net.minecraft.entity.EquipmentSlot;
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.decoration.ArmorStandEntity;
+import net.minecraft.entity.decoration.MannequinEntity;
 import net.minecraft.entity.mob.Angerable;
 import net.minecraft.entity.mob.MobEntity;
 import net.minecraft.entity.mob.Monster;
@@ -98,6 +100,12 @@ public class KillAura extends Module {
     private long clickPendingUntil;
     private long clickClickedAt;
     private long lastAuraHit;
+    /** Ring of recent hit intervals for the Aura HUD widget. */
+    private static final long[] RECENT_GAPS = new long[20];
+    private static int recentCount;
+    private static int recentCursor;
+    private static volatile long lastGapMs = -1L;
+    private static volatile double lastSpoofError;
     /** Ticks the aura has been holding a hit back only to wait for a critical fall. */
     private int critWaitTicks;
     private boolean clickHeld;
@@ -127,6 +135,39 @@ public class KillAura extends Module {
 
     public static float sentPitch() {
         return sentPitch;
+    }
+
+    /** Last hit interval in milliseconds, or -1 before the first hit. */
+    public static long lastGapMs() {
+        return lastGapMs;
+    }
+
+    /** Median of the last twenty hit intervals, or -1 with no samples yet. */
+    public static long medianGapMs() {
+        int count = recentCount;
+        if (count == 0) {
+            return -1L;
+        }
+        long[] sorted = java.util.Arrays.copyOf(RECENT_GAPS, count);
+        java.util.Arrays.sort(sorted);
+        return sorted[count / 2];
+    }
+
+    /** Spoof error at the moment of the last hit, in degrees. */
+    public static double lastSpoofError() {
+        return lastSpoofError;
+    }
+
+    private static void recordGap(long gap) {
+        lastGapMs = gap;
+        if (gap < 0) {
+            return;
+        }
+        RECENT_GAPS[recentCursor] = gap;
+        recentCursor = (recentCursor + 1) % RECENT_GAPS.length;
+        if (recentCount < RECENT_GAPS.length) {
+            recentCount++;
+        }
     }
 
     public KillAura() {
@@ -215,14 +256,13 @@ public class KillAura extends Module {
             clickPendingUntil = 0L;
             return;
         }
-        // Attack at tick start: the server's last movement packet is one tick old,
-        // which is exactly the 50 ms gap a reference client leaves. Attacking at the
-        // end of the tick puts the hit a few milliseconds after the movement packet
-        // and Vulcan Kill Aura (A) reads that as delay=50.
+        // Attack at tick start, like a vanilla click: the hit packet leaves before
+        // this tick's movement packet, which is what both Vulcan Kill Aura (A) and
+        // Grim's packet-order checks expect. An extra look packet right before the
+        // hit makes Grim flag Post on every attack.
         attackIfReady();
     }
 
-    /** Kept for modules that expect an end-of-tick hook; the aura attacks earlier. */
     @Override
     public void onTick() {
     }
@@ -390,7 +430,7 @@ public class KillAura extends Module {
     }
 
     private boolean canAttack(LivingEntity entity) {
-        if (!isValid(entity) || reachTo(entity) > range.get()) {
+        if (!isValid(entity) || serverReach(entity) > range.get()) {
             return false;
         }
         // Click is an explicit hit request; do not hold it back for a crit window.
@@ -486,13 +526,17 @@ public class KillAura extends Module {
 
     private void attack(LivingEntity entity) {
         long now = System.nanoTime();
+        long gap = lastAuraHit == 0L ? -1L : (now - lastAuraHit) / 1_000_000L;
         CheatClient.LOGGER.info("[timing] aura cooldown={} since_prev={}ms since_click={}ms dist={} critWait={}",
                 String.format(Locale.ROOT, "%.2f", mc.player.getAttackCooldownProgress(0.5f)),
-                lastAuraHit == 0L ? -1L : (now - lastAuraHit) / 1_000_000L,
+                gap,
                 clickClickedAt == 0L ? -1L : (now - clickClickedAt) / 1_000_000L,
                 String.format(Locale.ROOT, "%.2f", reachTo(entity)),
                 critWaitTicks);
         lastAuraHit = now;
+        recordGap(gap);
+        float[] hitAngles = targetAngles(entity);
+        lastSpoofError = SilentAim.active ? SilentAim.error(hitAngles[0], hitAngles[1]) : 0.0;
         critWaitTicks = 0;
         boolean unpress = mc.player.isBlocking() && whileShielding.is("Unpress");
         if (unpress) {
@@ -613,6 +657,34 @@ public class KillAura extends Module {
         return Math.sqrt(dx * dx + dy * dy + dz * dz);
     }
 
+    /**
+     * The reach the server will measure when the hit is processed. The client sees a
+     * tracked entity about one tick behind the server and the hit is handled on the
+     * next tick, so two ticks of relative movement count. Velocity alone is useless
+     * here: tracked mobs keep a zero client-side velocity, so the step comes from the
+     * position delta of the last tick.
+     */
+    private double serverReach(LivingEntity entity) {
+        Vec3d delta = entity.getBoundingBox().getCenter().subtract(mc.player.getEyePos());
+        double length = delta.length();
+        if (length < 1.0E-6) {
+            return reachTo(entity);
+        }
+        Vec3d direction = delta.multiply(1.0 / length);
+        // Server positions are older than what the client renders: our own position
+        // is the last packet sent, and the target is interpolated a tick behind. So
+        // moving toward the target makes the server measure farther, and so does a
+        // target that runs away. Closing speed counts, opening speed does not.
+        double targetAway = Math.max(0.0, tickStep(entity).dotProduct(direction));
+        double selfAway = Math.max(0.0, tickStep(mc.player).dotProduct(direction));
+        return reachTo(entity) + targetAway * 2.0 + selfAway;
+    }
+
+    private static Vec3d tickStep(Entity entity) {
+        return new Vec3d(entity.getX() - entity.lastX, entity.getY() - entity.lastY,
+                entity.getZ() - entity.lastZ);
+    }
+
     /** Manual priority: a valid entity under the crosshair wins over sorting. */
     private LivingEntity findTarget() {
         double reach = range.get();
@@ -622,14 +694,14 @@ public class KillAura extends Module {
 
         if (priorityManual.get() && mc.crosshairTarget instanceof EntityHitResult hit
                 && hit.getEntity() instanceof LivingEntity manual
-                && isValid(manual) && reachTo(manual) <= reach && viewAngle(manual) <= view
+                && isValid(manual) && serverReach(manual) <= reach && viewAngle(manual) <= view
                 && (ignoreWalls.get() || hasLineOfSight(manual))) {
             return manual;
         }
 
         // Middle-click target beats sorting while it is alive and in reach.
         if (forcedTarget != null) {
-            if (!isValid(forcedTarget) || reachTo(forcedTarget) > reach) {
+            if (!isValid(forcedTarget) || serverReach(forcedTarget) > reach) {
                 forcedTarget = null;
             } else {
                 return forcedTarget;
@@ -650,7 +722,7 @@ public class KillAura extends Module {
         int inReach = 0;
         double bestAngle = 999.0;
         for (LivingEntity candidate : candidates) {
-            if (reachTo(candidate) > reach) {
+            if (serverReach(candidate) > reach) {
                 continue;
             }
             inReach++;
@@ -718,6 +790,10 @@ public class KillAura extends Module {
                 return false;
             }
             return !antibot.get() || !isBot(player);
+        }
+        if (entity instanceof MannequinEntity) {
+            // Player-shaped lab bots are Mannequins; treat them as players.
+            return players.get();
         }
         if (entity instanceof MerchantEntity) {
             return villagers.get();

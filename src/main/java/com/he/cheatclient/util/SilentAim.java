@@ -98,6 +98,12 @@ public final class SilentAim {
         float next = from + Math.copySign(applied, delta);
         if (!wrap) {
             next = MathHelper.clamp(next, -90.0f, 90.0f);
+            // Pitch is the axis Vulcan Aim (Q) measures: stopping one GCD short of
+            // the target left pitchDifference=0.15. Once inside one unit, snap onto
+            // the target's own grid so only the unavoidable half-unit remains.
+            if (Math.abs(target - next) < unit * 1.5f) {
+                next = MathHelper.clamp(quantize(target, unit), -90.0f, 90.0f);
+            }
         }
         return wrap ? MathHelper.wrapDegrees(next) : next;
     }

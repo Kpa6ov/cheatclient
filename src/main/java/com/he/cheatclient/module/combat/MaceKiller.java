@@ -29,7 +29,7 @@ public class MaceKiller extends Module {
     /** Vanilla smash threshold: above this fall the server already sees a real smash. */
     private static final double SMASH_FALL = 1.5;
 
-    private final ModeSetting mode = add(new ModeSetting("Mode", "Legit", "Legit", "Force", "Stealth"));
+    private final ModeSetting mode = add(new ModeSetting("Mode", "Legit", "Legit", "Force"));
     private final NumberSetting minFall = add(new NumberSetting("MinFall", 1.5, 1.5, 10.0, 0.5));
     private final NumberSetting spoofFall = add(new NumberSetting("SpoofFall", 10.0, 1.5, 40.0, 0.5));
     private final NumberSetting cone = add(new NumberSetting("Cone", 25, 5, 90, 5));
@@ -41,12 +41,6 @@ public class MaceKiller extends Module {
 
     /** One smash per fall; without it the swing repeats every tick of the drop. */
     private boolean swungThisFall;
-    /** Where the stealth spoof started, so the attack can put the player back. */
-    private double restoreFrom;
-    private double restoreX;
-    private double restoreZ;
-    private int restoreSteps;
-    private boolean restoreCollision;
 
     public MaceKiller() {
         super("MaceKiller", "Mace smash from real or faked fall distance", Category.COMBAT);
@@ -126,7 +120,7 @@ public class MaceKiller extends Module {
                 || !(player instanceof ClientPlayerEntity client)) {
             return;
         }
-        if (!module.mode.is("Force") && !module.mode.is("Stealth")) {
+        if (!module.mode.is("Force")) {
             return;
         }
         if (!(player.getMainHandStack().getItem() instanceof MaceItem)) {
@@ -135,11 +129,7 @@ public class MaceKiller extends Module {
         if (player.fallDistance > SMASH_FALL) {
             return;
         }
-        if (module.mode.is("Stealth")) {
-            module.spoofFallStepped(client);
-        } else {
-            module.spoofFall(client, module.spoofFall.get());
-        }
+        module.spoofFall(client, module.spoofFall.get());
     }
 
     /** Legit mode owns the mace hit while falling, so KillAura cannot spend it early. */
@@ -209,47 +199,6 @@ public class MaceKiller extends Module {
                 x, y + blocks, z, false, collision));
         player.networkHandler.sendPacket(new PlayerMoveC2SPacket.PositionAndOnGround(
                 x, y, z, false, collision));
-    }
-
-    /**
-     * Same idea as {@link #spoofFall}, but the whole trip is a staircase of moves no
-     * larger than one tick's legal delta instead of a single 10-block jump. Vulcan's
-     * Jump/Flight checks measure one move, so 0.4-step descent builds fall distance
-     * without ever looking like a teleport. The ascent back does not clear the fall,
-     * so the server still has the distance when the attack packet arrives.
-     */
-    private void spoofFallStepped(ClientPlayerEntity player) {
-        final double step = 0.4;
-        final int steps = 6; // 2.4 blocks total, enough for the 1.5 smash threshold
-        double x = player.getX();
-        double y = player.getY();
-        double z = player.getZ();
-        boolean collision = player.horizontalCollision;
-        // Descend only: an upward move clears the server's fall distance, so the climb
-        // back has to wait until the attack packet has already been handled.
-        for (int i = 1; i <= steps; i++) {
-            player.networkHandler.sendPacket(new PlayerMoveC2SPacket.PositionAndOnGround(
-                    x, y - i * step, z, false, collision));
-        }
-        restoreFrom = y;
-        restoreX = x;
-        restoreZ = z;
-        restoreSteps = steps;
-        restoreCollision = collision;
-    }
-
-    /** Puts the player back after the hit, in the same small steps. */
-    public static void onAttackReturn(PlayerEntity player) {
-        MaceKiller module = INSTANCE;
-        if (module == null || module.restoreFrom == 0.0 || !(player instanceof ClientPlayerEntity client)) {
-            return;
-        }
-        double y = module.restoreFrom;
-        for (int i = module.restoreSteps - 1; i >= 0; i--) {
-            client.networkHandler.sendPacket(new PlayerMoveC2SPacket.PositionAndOnGround(
-                    module.restoreX, y - i * 0.4, module.restoreZ, false, module.restoreCollision));
-        }
-        module.restoreFrom = 0.0;
     }
 
     private int maceSlot() {

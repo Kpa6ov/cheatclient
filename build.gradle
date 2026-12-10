@@ -47,6 +47,15 @@ tasks.register('attackTimingCheck', JavaExec) {
 
 check.dependsOn attackTimingCheck
 
+tasks.register('silentAimCheck', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.he.cheatclient.util.SilentAimCheck'
+    enableAssertions = true
+}
+
+check.dependsOn silentAimCheck
+
 tasks.register('themeColorCheck', JavaExec) {
     dependsOn testClasses
     classpath = sourceSets.test.runtimeClasspath

@@ -33,7 +33,6 @@ public class ClientPlayerInteractionManagerMixin {
     @Inject(method = "attackEntity", at = @At("RETURN"))
     private void cheatclient$hitMarker(PlayerEntity player, Entity target, CallbackInfo info) {
         if (player == MinecraftClient.getInstance().player) {
-            MaceKiller.onAttackReturn(player);
             HitMarker.onAttack(target);
         }
     }

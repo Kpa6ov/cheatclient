@@ -26,6 +26,8 @@ import com.he.cheatclient.module.extras.ChatPrefix;
 import com.he.cheatclient.module.extras.ChatTimestamp;
 import com.he.cheatclient.module.extras.ClientChat;
 import com.he.cheatclient.module.misc.AutoUpdate;
+import com.he.cheatclient.module.misc.Panic;
+import com.he.cheatclient.module.render.AuraWidget;
 import com.he.cheatclient.module.render.HudStats;
 import com.he.cheatclient.module.render.HudWidget;
 import com.he.cheatclient.module.render.CombatWidgets;
@@ -137,6 +139,7 @@ public final class ModuleManager {
         register(new HitMarker(), ModuleTag.VISION);
         register(new AutoReconnect(), ModuleTag.UTILITY);
         register(new AutoUpdate(), ModuleTag.UTILITY);
+        register(new Panic(), ModuleTag.UTILITY);
         register(new DebugShot(), ModuleTag.UTILITY);
         register(new InventoryMove(), ModuleTag.MOVEMENT);
         register(new ChatFilter(), ModuleTag.UTILITY);
@@ -150,6 +153,7 @@ public final class ModuleManager {
         register(new SimpleWidgets.Fps(), ModuleTag.VISION);
         register(new SimpleWidgets.Tps(), ModuleTag.VISION);
         register(new SimpleWidgets.Speed(), ModuleTag.VISION);
+        register(new AuraWidget(), ModuleTag.VISION);
         register(new CombatWidgets.Potions(), ModuleTag.VISION);
         register(new CombatWidgets.Cooldowns(), ModuleTag.VISION);
         register(new CombatWidgets.Keybinds(), ModuleTag.VISION);
