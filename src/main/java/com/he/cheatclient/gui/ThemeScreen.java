@@ -8,8 +8,8 @@ import net.minecraft.text.Text;
 
 /** Presets, custom accent, opacity and UI sounds. Changes apply live. */
 public class ThemeScreen extends Screen {
-    private static final int W = 400;
-    private static final int H = 252;
+    private int W = 400;
+    private int H = 252;
 
     private static final int[] SWATCHES = {
             0xFF6BD98A, 0xFF5AD1C8, 0xFF5AC8E0, 0xFF5A8CE0, 0xFF7C7CF0, 0xFFA78BFA,
@@ -37,6 +37,8 @@ public class ThemeScreen extends Screen {
 
     @Override
     protected void init() {
+        W = Math.min(400, width-6);
+        H = Math.min(252, height-4);
         x = (width - W) / 2;
         y = (height - H) / 2;
         syncHsb();
@@ -80,13 +82,13 @@ public class ThemeScreen extends Screen {
         boolean doneHover = inside(mouseX, mouseY, x + W - 104, y + H - 32, 90, 20);
         drawButton(context, x + W - 104, y + H - 32, 90, 20, "Готово", true, doneHover);
 
-        String hint = "Применяется сразу";
+        String hint = W >= 350 ? "Применяется сразу" : "";
         UiFont.SMALL.drawCentered(context, textRenderer, hint, x + W / 2, y + H - 24, Theme.TEXT_DIM);
     }
 
     private void renderPresets(DrawContext context, int mouseX, int mouseY) {
         Theme.Preset[] presets = Theme.Preset.values();
-        int cardWidth = (W - 28 - 12) / 3;
+        int cardWidth = (W - 28 - 24) / 5;
         for (int index = 0; index < presets.length; index++) {
             Theme.Preset value = presets[index];
             int cx = x + 14 + index * (cardWidth + 6);
@@ -97,9 +99,13 @@ public class ThemeScreen extends Screen {
             Theme.rounded(context, cx, cy, cardWidth, 32, Math.max(2, Theme.RADIUS - 2), border);
             Theme.rounded(context, cx + 1, cy + 1, cardWidth - 2, 30, Math.max(2, Theme.RADIUS - 3),
                     selected ? Theme.SURFACE_ALT : Theme.SURFACE);
-            Theme.circle(context, cx + 12, cy + 15, 3, value.accent);
-            UiFont.TAB.draw(context, textRenderer, value.label, cx + 19, cy + 11,
-                    selected ? Theme.TEXT : Theme.TEXT_DIM);
+            int accent = selected ? Theme.ACCENT : 0xFF000000 | value.accent;
+            Theme.rounded(context, cx + 2, cy + 2, cardWidth - 4, 28, 4, 0xFF000000 | value.background);
+            Theme.rounded(context, cx + 6, cy + 6, cardWidth - 12, 8, 2, 0xFF000000 | value.header);
+            Theme.rounded(context, cx + 8, cy + 8, 14, 4, 2, accent);
+            String label = value.label.split(" ")[0];
+            UiFont.SMALL.drawCenteredY(context, textRenderer, UiFont.SMALL.trim(textRenderer, label, cardWidth - 4), cx + cardWidth / 2, cy + 22,
+                    0xFF000000 | value.text);
         }
     }
 
@@ -205,10 +211,12 @@ public class ThemeScreen extends Screen {
         double mouseX = click.x();
         double mouseY = click.y();
 
-        int cardWidth = (W - 28 - 12) / 3;
+        int cardWidth = (W - 28 - 24) / 5;
         for (int index = 0; index < Theme.Preset.values().length; index++) {
             if (inside(mouseX, mouseY, x + 14 + index * (cardWidth + 6), y + 39, cardWidth, 32)) {
+                int custom = Theme.accentOverride;
                 Theme.setPreset(Theme.Preset.values()[index]);
+                if (custom != 0) Theme.setAccent(custom);
                 syncHsb();
                 Theme.uiSound();
                 return true;

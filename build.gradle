@@ -65,7 +65,77 @@ tasks.register('themeColorCheck', JavaExec) {
 
 check.dependsOn themeColorCheck
 
+tasks.register('mediaLayoutCheck', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.he.cheatclient.module.render.MediaLayoutCheck'
+    enableAssertions = true
+}
+
+tasks.register('hudAnchorCheck', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.he.cheatclient.gui.HudAnchorCheck'
+    enableAssertions = true
+}
+
+check.dependsOn mediaLayoutCheck, hudAnchorCheck
+
 test {
     // Tests use the assertion-based runner above, without a test framework dependency.
     failOnNoDiscoveredTests = false
+}
+
+def mediaReviewChecks = [
+        mediaBridgeCheck        : 'com.he.cheatclient.module.render.MediaBridgeCheck',
+        mediaContainerInputCheck: 'com.he.cheatclient.module.render.MediaContainerInputCheck',
+        mediaClockCheck         : 'com.he.cheatclient.module.render.MediaClockCheck',
+        mediaAdaptiveCheck      : 'com.he.cheatclient.module.render.MediaAdaptiveCheck',
+        panicCheck              : 'com.he.cheatclient.config.PanicCheck',
+]
+mediaReviewChecks.each { name, entryPoint ->
+    def mediaCheck = tasks.register(name, JavaExec) {
+        dependsOn testClasses
+        classpath = sourceSets.test.runtimeClasspath
+        mainClass = entryPoint
+        enableAssertions = true
+    }
+    tasks.named('check') { dependsOn(mediaCheck) }
+}
+
+def clientChatChecks = [
+        clientChatFormattingCheck   : 'com.he.cheatclient.gui.ClientChatFormattingCheck',
+        clientChatPresenceCheck     : 'com.he.cheatclient.relay.ClientChatPresenceCheck',
+        clientChatPeerCardCheck     : 'com.he.cheatclient.gui.ClientChatPeerCardCheck',
+        clientChatRetryCheck        : 'com.he.cheatclient.relay.ClientChatRetryCheck',
+        clientChatRoomsCheck        : 'com.he.cheatclient.relay.ClientChatRoomsCheck',
+        clientChatNotificationsCheck: 'com.he.cheatclient.gui.ClientChatNotificationsCheck',
+        clientChatSettingsCheck     : 'com.he.cheatclient.config.ClientChatSettingsCheck',
+]
+clientChatChecks.each { name, entryPoint ->
+    def clientChatCheck = tasks.register(name, JavaExec) {
+        dependsOn testClasses
+        classpath = sourceSets.test.runtimeClasspath
+        mainClass = entryPoint
+        enableAssertions = true
+    }
+    tasks.named('check') { dependsOn(clientChatCheck) }
+}
+
+
+def overheadChecks = [
+        itemPanelCheck        : 'com.he.cheatclient.gui.ItemPanelCheck',
+        nameplateCheck        : 'com.he.cheatclient.gui.NameplateCheck',
+        overheadEditorCheck   : 'com.he.cheatclient.gui.OverheadEditorCheck',
+        overheadGeometryCheck : 'com.he.cheatclient.gui.OverheadGeometryCheck',
+        overheadProfileCheck  : 'com.he.cheatclient.config.OverheadProfileCheck',
+]
+overheadChecks.each { name, entryPoint ->
+    def overheadCheck = tasks.register(name, JavaExec) {
+        dependsOn testClasses
+        classpath = sourceSets.test.runtimeClasspath
+        mainClass = entryPoint
+        enableAssertions = true
+    }
+    tasks.named('check') { dependsOn(overheadCheck) }
 }

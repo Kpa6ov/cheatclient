@@ -67,11 +67,11 @@ public final class CombatWidgets {
         return width;
     }
 
-    private static int row(DrawContext context, int x, int y, int width, HudStyle.Icon icon,
+    private static int row(com.he.cheatclient.gui.HudAppearance appearance, DrawContext context, int x, int y, int width, HudStyle.Icon icon,
                            String label, String value, int labelColor, int valueColor) {
         // The pill and the vertically centred icon glyph come from HudStyle. The label sits
         // at the dense-row x (13 px slot + 4 px gap), not at HudStyle.begin's default gap.
-        HudStyle.begin(context, x, y, width, icon, Theme.ACCENT);
+        HudStyle.begin(appearance, context, x, y, width, icon, Theme.ACCENT);
         int baseline = UiFont.HUD.baselineInBox(y, HudStyle.HEIGHT);
         UiFont.HUD.drawBaseline(context, MinecraftClient.getInstance().textRenderer, label,
                 labelX(x), baseline, labelColor);
@@ -92,8 +92,6 @@ public final class CombatWidgets {
         }
 
         public void renderWidget(DrawContext context, boolean preview) {
-            int x = screenX();
-            int y = screenY();
             List<EffectCell> entries = new ArrayList<>();
             if (preview) {
                 entries.add(new EffectCell(StatusEffects.SPEED, "Speed II", "1:24",
@@ -116,18 +114,17 @@ public final class CombatWidgets {
             for (EffectCell entry : entries) {
                 width = Math.max(width, rowWidth(entry.label(), entry.value()));
             }
-            int rowY = y;
+            setRows(entries.size());
+            int x = screenX(), rowY = screenY();
             for (EffectCell entry : entries) {
                 effectRow(context, x, rowY, width, entry);
                 rowY += HudStyle.HEIGHT + 2;
             }
-            setRows(entries.size());
         }
 
         /** Pill, the effect sprite in the 13 px icon slot, then name and timer on one baseline. */
-        private static void effectRow(DrawContext context, int x, int y, int width, EffectCell entry) {
-            Theme.rounded(context, x, y, width, HudStyle.HEIGHT, HudStyle.RADIUS, 0x8A0B0C10);
-            Theme.border(context, x, y, width, HudStyle.HEIGHT, HudStyle.RADIUS, 0x22FFFFFF);
+        private void effectRow(DrawContext context, int x, int y, int width, EffectCell entry) {
+            appearance.draw(context, x, y, width, HudStyle.HEIGHT);
             int iconX = x + HudStyle.PADDING;
             int iconY = y + (HudStyle.HEIGHT - ICON_SLOT) / 2;
             if (!drawEffectIcon(context, entry.type(), iconX, iconY)) {
@@ -184,8 +181,6 @@ public final class CombatWidgets {
         }
 
         public void renderWidget(DrawContext context, boolean preview) {
-            int x = screenX();
-            int y = screenY();
             List<Cell> rows = new ArrayList<>();
             if (preview) {
                 rows.add(new Cell("Ender Pearl", "3.2s"));
@@ -206,9 +201,10 @@ public final class CombatWidgets {
                 }
             }
             width = sharedWidth(rows);
-            int rowY = y;
+            setRows(rows.size());
+            int x = screenX(), rowY = screenY();
             for (Cell cell : rows) {
-                row(context, x, rowY, width, HudStyle.Icon.CHEST, cell.label(), cell.value(),
+                row(appearance, context, x, rowY, width, HudStyle.Icon.CHEST, cell.label(), cell.value(),
                         Theme.TEXT, 0xFFE0C05A);
                 rowY += HudStyle.HEIGHT + 2;
             }
@@ -232,8 +228,6 @@ public final class CombatWidgets {
         }
 
         public void renderWidget(DrawContext context, boolean preview) {
-            int x = screenX();
-            int y = screenY();
             List<Cell> rows = new ArrayList<>();
             if (preview) {
                 rows.add(new Cell("KillAura", "R"));
@@ -259,9 +253,10 @@ public final class CombatWidgets {
                 }
             }
             width = sharedWidth(rows);
-            int rowY = y;
+            setRows(rows.size());
+            int x = screenX(), rowY = screenY();
             for (Cell cell : rows) {
-                row(context, x, rowY, width, HudStyle.Icon.KEY, cell.label(), cell.value(),
+                row(appearance, context, x, rowY, width, HudStyle.Icon.KEY, cell.label(), cell.value(),
                         Theme.TEXT, Theme.ACCENT);
                 rowY += HudStyle.HEIGHT + 2;
             }

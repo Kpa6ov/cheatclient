@@ -48,13 +48,29 @@ public class CheatClient implements ClientModInitializer {
         PROFILES = new ProfileService();
 
         ClientSendMessageEvents.ALLOW_CHAT.register(ChatCommands::handle);
-        // No JOIN/DISCONNECT hooks: joining a world or a server never loads or
+        // Joining a world or a server never loads or
         // swaps a profile; settings stay universal and are changed by hand only.
-        ClientTickEvents.END_CLIENT_TICK.register(client -> MODULES.onTick());
+        net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> {
+            com.he.cheatclient.module.extras.AutoReconnect reconnect = com.he.cheatclient.module.extras.AutoReconnect.instance();
+            if (reconnect != null && client.isOnThread()
+                    && !com.he.cheatclient.multi.MultiSessionManager.isBackground()
+                    && handler == client.getNetworkHandler()) reconnect.joined();
+        });
+        ClientTickEvents.END_CLIENT_TICK.register(client -> {
+            var chat = MODULES.get(com.he.cheatclient.module.extras.ClientChat.class);
+            com.he.cheatclient.relay.ClientChatPresence.setVisible(
+                    chat != null && chat.isEnabled() && chat.showServer.get());
+            com.he.cheatclient.relay.ClientChatPresence.tick();
+            MODULES.onTick();
+            if (chat != null) com.he.cheatclient.gui.ClientChatNotifications.tick(chat);
+        });
         ClientTickEvents.START_CLIENT_TICK.register(client -> MODULES.onTickStart());
         WorldRenderEvents.AFTER_ENTITIES.register(MODULES::onRender);
         HudRenderCallback.EVENT.register((context, tickCounter) -> HudRenderer.render(context));
         ClientLifecycleEvents.CLIENT_STOPPING.register(client -> {
+            var chat = MODULES.get(com.he.cheatclient.module.extras.ClientChat.class);
+            if (chat != null && chat.isEnabled()) chat.onDisable();
+            else com.he.cheatclient.gui.ClientChatNotifications.stop();
             CONFIG.save();
             // A downloaded build replaces the jar only after this process is gone.
             com.he.cheatclient.util.Updater.applyOnExit();

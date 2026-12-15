@@ -38,6 +38,25 @@ public class ClickGuiScreen extends Screen {
     private static final int BASE_H = 600;
 
     private final Screen parent;
+    private static final String VERSION = net.fabricmc.loader.api.FabricLoader.getInstance()
+            .getModContainer("cheatclient").orElseThrow().getMetadata().getVersion().getFriendlyString();
+    private static final java.nio.file.Path STARS = net.fabricmc.loader.api.FabricLoader.getInstance()
+            .getConfigDir().resolve("cheatclient-favorites.txt");
+    private final java.util.Set<String> favorites = new java.util.LinkedHashSet<>();
+    private boolean favoritesOnly;
+    private final Anim marker = new Anim(0, 160);
+    private boolean markerReady;
+
+    private void star(Module module) {
+        if (!favorites.remove(module.name)) favorites.add(module.name);
+        try {
+            java.nio.file.Files.write(STARS, favorites);
+        } catch (java.io.IOException ex) {
+            showToast("Не удалось сохранить избранное");
+            CheatClient.LOGGER.warn("Saving favorites", ex);
+        }
+    }
+
     private final long openedAt = System.currentTimeMillis();
     private final Map<Module, ModuleCard> cards = new HashMap<>();
     private final List<Hit> hits = new ArrayList<>();
@@ -120,6 +139,11 @@ public class ClickGuiScreen extends Screen {
 
     public ClickGuiScreen(Screen parent) {
         super(Text.literal("cheatclient"));
+        try {
+            if (java.nio.file.Files.isRegularFile(STARS)) favorites.addAll(java.nio.file.Files.readAllLines(STARS));
+        } catch (java.io.IOException ex) {
+            CheatClient.LOGGER.warn("Loading favorites", ex);
+        }
         this.parent = parent;
         for (int i = 0; i < navHover.length; i++) {
             navHover[i] = new Anim(0f, 120f);
@@ -140,7 +164,7 @@ public class ClickGuiScreen extends Screen {
         resetTooltip();
         resetProfileOverlays();
         // Saved category may have lost all its modules after a re-sort.
-        if (CheatClient.MODULES != null && CheatClient.MODULES.byCategory(category).isEmpty()) {
+        if (CheatClient.MODULES != null && clickGuiCategory(category).isEmpty()) {
             category = Category.COMBAT;
         }
     }
@@ -270,8 +294,8 @@ public class ClickGuiScreen extends Screen {
         int subtitleBaseline = brandBaseline + brandGap + subtitleCap;
         int brandX = logoX + logo + m.dp(10);
         String subtitleText = m.u >= 0.9f
-                ? "v1.0 · Fabric 1.21.11 · " + Theme.preset.label
-                : "v1.0 · " + Theme.preset.label;
+                ? "v" + VERSION + " · Fabric 1.21.11 · " + Theme.preset.label
+                : "v" + VERSION + " · " + Theme.preset.label;
         int brandW = Math.max(UiFont.TITLE_BOLD.width(textRenderer, "cheatclient"),
                 UiFont.BODY.width(textRenderer, subtitleText));
         brandW = GuiMetrics.clamp(brandW, m.dp(58), m.dp(230));
@@ -371,17 +395,17 @@ public class ClickGuiScreen extends Screen {
 
         int rowX = wx + sidePad;
         int rowW = sideW - 2 * sidePad;
-        int dot = m.dp(6);
+        int dot = m.dp(13);
         int gap = m.dp(2);
         int textX = rowX + inset + dot + m.dp(9);
         int rowY = navTop;
         for (Category value : Category.values()) {
             // A category with nothing in it is noise; Extras emptied out when its
             // modules were sorted into real categories.
-            if (CheatClient.MODULES != null && CheatClient.MODULES.byCategory(value).isEmpty()) {
+            if (CheatClient.MODULES != null && clickGuiCategory(value).isEmpty()) {
                 continue;
             }
-            boolean active = tab == Tab.MODULES && value == category && searchText.isEmpty();
+            boolean active = tab == Tab.MODULES && !favoritesOnly && value == category && searchText.isEmpty();
             boolean hovered = inside(mouseX, mouseY, rowX, rowY, rowW, m.navH);
             int index = value.ordinal();
             navHover[index].target(hovered ? 1f : 0f);
@@ -392,8 +416,6 @@ public class ClickGuiScreen extends Screen {
             if (av > 0.001f) {
                 Theme.rounded(context, rowX, rowY, rowW, m.navH,
                         navRadius, Theme.alpha(Theme.ACCENT, Math.round(36f * av)));
-                Theme.rounded(context, rowX, rowY, m.dp(2), m.navH, m.radius(1),
-                        Theme.alpha(Theme.ACCENT, Math.round(255f * av)));
             }
             if (hv > 0.001f && av < 0.999f) {
                 int baseAlpha = (Theme.MODULE_HOVER >>> 24) & 0xFF;
@@ -402,15 +424,26 @@ public class ClickGuiScreen extends Screen {
                                 Math.round(baseAlpha * hv * (1f - av))));
             }
             int navBaseline = UiFont.NAV.baselineInBox(rowY, m.navH);
-            Theme.circle(context, rowX + inset + dot / 2f, rowY + m.navH / 2f, dot / 2f,
-                    Theme.categoryColor(value.color));
+            if (active) moveMarker(context, rowX, rowY, navTop);
+            String icon = switch (value) {
+                case COMBAT -> "\uE32A";
+                case MOVEMENT -> "\uE9E4";
+                case RENDER -> "\uE30C";
+                case WORLD -> "\uE80B";
+                case MISC -> "\uE8B8";
+                case MULTIACC -> "\uE7FD";
+                default -> "\uE8EF";
+            };
+            UiFont.ICONS.drawCenteredY(context, textRenderer, icon, rowX + inset + dot / 2,
+                    rowY + m.navH / 2, active ? Theme.ACCENT : hovered ? Theme.TEXT : Theme.TEXT_DIM);
             UiFont.NAV.drawBaseline(context, textRenderer, value.label, textX, navBaseline,
                     Theme.mix(Theme.TEXT_DIM, Theme.TEXT, Math.max(av, hv * 0.25f)));
-            String count = String.valueOf(CheatClient.MODULES.byCategory(value).size());
+            String count = String.valueOf(clickGuiCategory(value).size());
             UiFont.BODY.drawRightBaseline(context, textRenderer, count,
                     rowX + rowW - inset, navBaseline, Theme.mix(Theme.TEXT_DIM, Theme.ACCENT, av));
             Category picked = value;
             hits.add(new Hit(new Rect(rowX, rowY, rowW, m.navH), () -> {
+                favoritesOnly = false;
                 category = picked;
                 tab = Tab.MODULES;
                 rememberSelection();
@@ -421,6 +454,24 @@ public class ClickGuiScreen extends Screen {
             }));
             rowY += m.navH + gap;
         }
+
+        boolean starred = favoritesOnly && tab == Tab.MODULES && searchText.isEmpty();
+        if (starred) moveMarker(context, rowX, rowY, navTop);
+        boolean over = inside(mouseX, mouseY, rowX, rowY, rowW, m.navH);
+        if (starred || over) Theme.rounded(context, rowX, rowY, rowW, m.navH, m.radius(6),
+                Theme.alpha(Theme.ACCENT, starred ? 36 : 17));
+        UiFont.ICONS.drawCenteredY(context, textRenderer, "\uE838", rowX + inset + dot / 2,
+                rowY + m.navH / 2, starred ? Theme.ACCENT : Theme.TEXT_DIM);
+        UiFont.NAV.drawBaseline(context, textRenderer, "Избранное", textX,
+                UiFont.NAV.baselineInBox(rowY, m.navH), starred ? Theme.TEXT : Theme.TEXT_DIM);
+        hits.add(new Hit(new Rect(rowX, rowY, rowW, m.navH), () -> {
+            favoritesOnly = true;
+            tab = Tab.MODULES;
+            searchText = "";
+            searchFocused = false;
+            resetScroll();
+            Theme.uiSound();
+        }));
 
         int lineY = wy + wh - sidePad - m.dp(12);
         int chipH = m.dp(46);
@@ -464,13 +515,16 @@ public class ClickGuiScreen extends Screen {
             Theme.uiSound();
         }));
 
-        int[] counts = accountCounts();
-        String line = counts[0] + accountsWord(counts[0]) + " · " + counts[1] + " онлайн";
-        int lineX = wx + sidePad + m.dp(2);
-        int lineBaseline = lineY + Math.round(UiFont.SMALL.capHeight());
-        Theme.circle(context, lineX + 2 * m.u, lineBaseline - UiFont.SMALL.capHeight() / 2f,
-                2 * m.u, Theme.ACCENT);
-        UiFont.SMALL.drawBaseline(context, textRenderer, line, lineX + m.dp(8), lineBaseline, Theme.TEXT_DIM);
+    }
+
+    private void moveMarker(DrawContext context, int x, int y, int top) {
+        int span = Category.values().length * (m.navH + m.dp(2));
+        float position = (y - top) / (float) Math.max(1, span);
+        if (!markerReady) marker.snap(position);
+        markerReady = true;
+        marker.target(position);
+        Theme.rounded(context, x, top + Math.round(marker.value() * span), Math.max(1, m.dp(2)),
+                m.navH, m.radius(1), Theme.ACCENT);
     }
 
     private void drawTabs(DrawContext context, int mouseX, int mouseY) {
@@ -723,11 +777,7 @@ public class ClickGuiScreen extends Screen {
         cursorY = drawProfileSection(context, ProfileService.Kind.HUD, "HUD", hud,
                 cursorY, gridX, cardW, gap, cardH, combat.size() + 1, mouseX, mouseY, pageHovered);
         int legendBaseline = cursorY + m.dp(10) + Math.round(UiFont.SMALL.capHeight());
-        UiFont.SMALL.drawBaseline(context, textRenderer,
-                UiFont.SMALL.trim(textRenderer, "ЛКМ — применить · ПКМ — меню",
-                        Math.max(m.dp(40), innerW)),
-                contentX + contentPad + m.dp(4), legendBaseline, Theme.TEXT_DIM);
-        String keys = "Next " + keyLabel(profiles.nextKey()) + " · Previous " + keyLabel(profiles.previousKey());
+        String keys = "Следующий " + keyLabel(profiles.nextKey()) + " · Предыдущий " + keyLabel(profiles.previousKey());
         UiFont.SMALL.drawRightBaseline(context, textRenderer,
                 UiFont.SMALL.trim(textRenderer, keys, Math.max(m.dp(40), innerW)),
                 contentX + contentW - contentPad - m.dp(4), legendBaseline, Theme.TEXT_DIM);
@@ -851,10 +901,11 @@ public class ClickGuiScreen extends Screen {
                 active ? Theme.alpha(Theme.ACCENT, 26) : 0x14FFFFFF);
         Theme.border(context, thumbX, thumbY, thumb, thumb, thumbRadius,
                 active ? Theme.alpha(Theme.ACCENT, 120) : 0x22FFFFFF);
-        int iconX = thumbX + (thumb - UiFont.ICONS.width(textRenderer, PROFILE_ICON)) / 2;
+        String profileGlyph = info.kind() == ProfileService.Kind.HUD ? "\uE30C" : "\uE32A";
+        int iconX = thumbX + (thumb - UiFont.ICONS.width(textRenderer, profileGlyph)) / 2;
         float iconBaseline = thumbY + thumb / 2f
                 + (UiFont.ICONS.ascent() - UiFont.ICONS.descent()) / 2f;
-        UiFont.ICONS.drawBaseline(context, textRenderer, PROFILE_ICON, iconX, iconBaseline,
+        UiFont.ICONS.drawBaseline(context, textRenderer, profileGlyph, iconX, iconBaseline,
                 active ? Theme.ACCENT : Theme.alpha(Theme.TEXT_DIM, 210));
 
         // Name / module count / date share the text column to the right of the
@@ -1154,6 +1205,14 @@ public class ClickGuiScreen extends Screen {
     }
 
     /** Read-only popover: only the enabled modules of the snapshot, with key settings. */
+    private static Integer profileOffset(ProfileService.ProfileModule entry, String key) {
+        for (var setting : entry.settings()) if (setting.label().equals(key)) {
+            try { return Math.round(Float.parseFloat(setting.value())); }
+            catch (NumberFormatException ignored) { return null; }
+        }
+        return null;
+    }
+
     private void drawProfileView(DrawContext context, int mouseX, int mouseY) {
         if (profileViewName == null) {
             return;
@@ -1164,6 +1223,8 @@ public class ClickGuiScreen extends Screen {
             return;
         }
         ProfileService.ProfileDetail detail = profiles.detailOf(profileViewName);
+        boolean hud = profileCards.stream().anyMatch(card -> card.name().equals(profileViewName)
+                && card.kind() == ProfileService.Kind.HUD);
         int width = Math.min(m.dp(340), Math.max(m.dp(220), contentW - 2 * contentPad));
         int height = Math.min(m.dp(340), Math.max(m.dp(120), listBottom - contentY - 2 * m.pad));
         // The preview is a popover centred in the work area (between sidebar and
@@ -1193,12 +1254,40 @@ public class ClickGuiScreen extends Screen {
         }));
         int subtitleBaseline = headerBaseline + m.dp(3) + Math.round(UiFont.SMALL.capHeight());
         UiFont.SMALL.drawBaseline(context, textRenderer,
-                "включено: " + ProfileService.modulesLabel(detail.enabledModules()),
+                hud ? "HUD · активных элементов " + detail.enabledModules() : "Включено " + ProfileService.modulesLabel(detail.enabledModules()),
                 x + pad, subtitleBaseline, Theme.TEXT_DIM);
         int dividerY = subtitleBaseline + m.dp(4);
         context.fill(x + pad, dividerY, x + width - pad, dividerY + 1, Theme.BORDER);
 
         int contentTop = dividerY + m.dp(7);
+        if (hud && !detail.modules().isEmpty()) {
+            int mapW = width - 2*pad, mapH = m.dp(84);
+            Theme.rounded(context, x+pad, contentTop, mapW, mapH, m.radius(4), Theme.BACKGROUND);
+            context.fill(x+width/2, contentTop, x+width/2+1, contentTop+mapH, Theme.BORDER);
+            context.fill(x+pad, contentTop+mapH/2, x+pad+mapW, contentTop+mapH/2+1, Theme.BORDER);
+            for (var entry : detail.modules()) {
+                Integer dx = profileOffset(entry, "Offset X"), dy = profileOffset(entry, "Offset Y");
+                if (dx == null || dy == null) continue;
+                HudAnchor point = null;
+                for (var setting : entry.settings()) if (setting.label().equals(HudAnchor.SETTING))
+                    point = HudAnchor.fromLabel(setting.value());
+                if (point == null && entry.name().equals("MediaPlayer")) {
+                    Integer scale = profileOffset(entry, "Scale");
+                    dx = HudAnchor.legacyMediaX(dx);
+                    dy = HudAnchor.legacyMediaY(dy, scale == null ? 75 : scale);
+                }
+                if (point == null && entry.name().equals("TargetHUD"))
+                    dy += com.he.cheatclient.module.extras.TargetHUD.CENTER_OFFSET_Y;
+                if (point == null && entry.name().equals("HudStats")) dx -= 60;
+                // Plot the saved anchor, not an assumed center-relative top-left.
+                float ax = point == null ? 0.5f : point.column() / 2f;
+                float ay = point == null ? 0.5f : point.row() / 2f;
+                int px = Math.clamp(Math.round(mapW*(ax+dx/(float)this.width)), 3, mapW-4);
+                int py = Math.clamp(Math.round(mapH*(ay+dy/(float)this.height)), 3, mapH-4);
+                Theme.circle(context, x+pad+px, contentTop+py, Math.max(1,m.dp(2)), Theme.ACCENT);
+            }
+            contentTop += mapH + m.dp(7);
+        }
         int contentBottom = y + height - pad;
         int viewH = Math.max(0, contentBottom - contentTop);
         int lineH = Math.round(UiFont.SMALL.lineHeight()) + m.dp(2);
@@ -1226,13 +1315,13 @@ public class ClickGuiScreen extends Screen {
 
         context.enableScissor(x + 1, contentTop, x + width - 1, contentBottom);
         if (detail.modules().isEmpty()) {
-            UiFont.SMALL.drawBaseline(context, textRenderer, "нет включённых модулей",
+            UiFont.SMALL.drawBaseline(context, textRenderer, hud ? "Нет активных виджетов" : "Нет включённых модулей",
                     x + pad, contentTop + Math.round(UiFont.SMALL.capHeight()), Theme.TEXT_DIM);
         }
         int cursor = contentTop - profileViewScroll;
         for (ProfileService.ProfileModule module : detail.modules()) {
             UiFont.TAB_BOLD.drawBaseline(context, textRenderer,
-                    UiFont.TAB_BOLD.trim(textRenderer, module.name(), width - pad * 2 - m.dp(10)),
+                    UiFont.TAB_BOLD.trim(textRenderer, hud ? module.name().replace("Widget", "") : module.name(), width - pad * 2 - m.dp(10)),
                     x + pad, cursor + Math.round(UiFont.TAB_BOLD.capHeight()), Theme.TEXT);
             cursor += nameH;
             for (ProfileService.ProfileSetting setting : module.settings()) {
@@ -1241,7 +1330,15 @@ public class ClickGuiScreen extends Screen {
                 int labelX = x + pad + m.dp(10);
                 int labelMax = Math.max(m.dp(24),
                         (int) ((valueRight - labelX) * 0.44f));
-                String label = UiFont.SMALL.trim(textRenderer, setting.label(), labelMax);
+                String caption = hud ? switch (setting.label()) {
+                    case "Offset X" -> "Смещение X";
+                    case "Offset Y" -> "Смещение Y";
+                    case "HUD Anchor" -> "Привязка";
+                    case "Layout" -> "Оформление";
+                    case "Scale", "Panel Zoom", "Widget Scale" -> "Масштаб";
+                    default -> setting.label();
+                } : setting.label();
+                String label = UiFont.SMALL.trim(textRenderer, caption, labelMax);
                 UiFont.SMALL.drawBaseline(context, textRenderer, label, labelX, baseline,
                         Theme.TEXT_DIM);
                 int valueMax = Math.max(m.dp(16), valueRight
@@ -1261,6 +1358,8 @@ public class ClickGuiScreen extends Screen {
             resetProfileOverlays();
             return;
         }
+        if (profileMenuOpen || profileRenaming != null || profileViewName != null)
+            context.fill(wx + 1, wy + 1, wx + ww - 1, wy + wh - 1, 0x66000000);
         drawProfileView(context, mouseX, mouseY);
         drawProfileMenu(context, mouseX, mouseY);
         drawProfileRename(context, mouseX, mouseY);
@@ -1328,7 +1427,7 @@ public class ClickGuiScreen extends Screen {
 
     private void drawModules(DrawContext context, int mouseX, int mouseY) {
         List<Module> modules = filteredModules();
-        String section = searchText.isEmpty() ? category.label.toUpperCase(Locale.ROOT) : "ПОИСК";
+        String section = searchText.isEmpty() ? (favoritesOnly ? "ИЗБРАННОЕ" : category.label.toUpperCase(Locale.ROOT)) : "ПОИСК";
         String count = searchText.isEmpty() ? moduleCount(modules.size()) : modules.size() + " найдено";
         drawSection(context, section, count);
 
@@ -1351,10 +1450,15 @@ public class ClickGuiScreen extends Screen {
         scroll = GuiMetrics.clamp(scroll, 0, maxScroll);
         scrollPx = smoothScroll();
 
+        if (modules.isEmpty() && favoritesOnly && searchText.isEmpty()) {
+            UiFont.BODY.draw(context, textRenderer, "Нажми звезду рядом с модулем", cardX, listTop, Theme.TEXT_DIM);
+        }
         int y = listTop - scrollPx;
         context.enableScissor(contentX + 1, listTop, wx + ww - 1, listBottom);
         for (Module module : modules) {
             ModuleCard card = card(module);
+            card.favorite = favorites.contains(module.name);
+            card.query = searchText.strip().toLowerCase(Locale.ROOT);
             card.layoutCollapsed(m, cardX, y, cardW);
             card.render(context, mouseX, mouseY, textRenderer, false);
             y += card.height() + gap;
@@ -1705,6 +1809,7 @@ public class ClickGuiScreen extends Screen {
     private void drawStatusbar(DrawContext context) {
         context.fill(contentX, statusY, wx + ww - 1, statusY + 1, Theme.BORDER);
 
+        if (!toast.isEmpty() && System.currentTimeMillis() - toastAt <= 7000) return;
         int[] counts = accountCounts();
         int statusBaseline = UiFont.SMALL.baselineInBox(statusY, statusH);
         int cursor = contentX + m.pad;
@@ -1798,13 +1903,13 @@ public class ClickGuiScreen extends Screen {
         float in = Math.min(1f, age / 200f);
         float out = Math.min(1f, (7000f - age) / 200f);
         float alpha = Math.max(0f, Math.min(in, out));
-        int slide = Math.round((1f - in) * m.dp(6));
+        int slide = Math.round((1f - in) * m.dp(3));
         String text = UiFont.BODY.trim(textRenderer, toast, Math.max(m.dp(120), ww * 2 / 3));
         int textW = UiFont.BODY.width(textRenderer, text);
         int boxW = textW + m.dp(16);
         int boxH = m.dp(16);
-        int boxX = wx + (ww - boxW) / 2;
-        int boxY = statusY - boxH - m.dp(5) + slide;
+        int boxY = statusY + (wy + wh - statusY - boxH) / 2 + slide;
+        int boxX = contentX + (contentW - boxW) / 2;
         int surfaceAlpha = (Theme.SURFACE_ALT >>> 24) & 0xFF;
         Theme.rounded(context, boxX, boxY, boxW, boxH, m.radius(3),
                 Theme.alpha(Theme.SURFACE_ALT, Math.round(surfaceAlpha * alpha)));
@@ -1890,14 +1995,26 @@ public class ClickGuiScreen extends Screen {
         }
     }
 
+    private static boolean clickGuiListed(Module module) {
+        return module instanceof com.he.cheatclient.module.extras.Nametags || !ModuleManager.isHudElement(module);
+    }
+
+    private static List<Module> clickGuiCategory(Category category) {
+        return CheatClient.MODULES.all().stream()
+                .filter(module -> module.category == category && clickGuiListed(module)).toList();
+    }
+
     private List<Module> filteredModules() {
         String query = searchText.toLowerCase(Locale.ROOT).trim();
         if (query.isEmpty()) {
-            return CheatClient.MODULES.byCategory(category);
+            if (favoritesOnly) return CheatClient.MODULES.all().stream()
+                    .filter(module -> favorites.contains(module.name) && clickGuiListed(module)).toList();
+            // Nametags also has a module settings entry for the shared overhead inspector.
+            return clickGuiCategory(category);
         }
         List<Module> result = new ArrayList<>();
         for (Module module : CheatClient.MODULES.all()) {
-            if (ModuleManager.isHudElement(module)) {
+            if (!clickGuiListed(module)) {
                 continue;
             }
             if (module.name.toLowerCase(Locale.ROOT).contains(query)
@@ -2056,6 +2173,11 @@ public class ClickGuiScreen extends Screen {
                 return true;
             }
             for (int i = shown.size() - 1; i >= 0; i--) {
+                if (click.button() == 0 && mouseY >= listTop && mouseY < listBottom
+                        && card(shown.get(i)).starHit(mouseX, mouseY)) {
+                    star(shown.get(i));
+                    return true;
+                }
                 if (mouseY >= listTop && mouseY < listBottom
                         && card(shown.get(i)).mouseClicked(mouseX, mouseY, click.button())) {
                     // Settings live in one shared panel, so opening a second module has

@@ -97,7 +97,6 @@ public class KillAura extends Module {
     private final BoolSetting ignoreVanished = add(new BoolSetting("Ignore Vanished", true));
 
     private LivingEntity target;
-    private long clickPendingUntil;
     private long clickClickedAt;
     private long lastAuraHit;
     /** Ring of recent hit intervals for the Aura HUD widget. */
@@ -108,7 +107,6 @@ public class KillAura extends Module {
     private static volatile double lastSpoofError;
     /** Ticks the aura has been holding a hit back only to wait for a critical fall. */
     private int critWaitTicks;
-    private boolean clickHeld;
     /** Player has been holding the target in a narrow cone long enough to own the aim. */
     private boolean triggerMode;
     private String lastScan = "-";
@@ -207,8 +205,6 @@ public class KillAura extends Module {
         attackDelayTicks = 0;
         attemptDelayTicks = 0;
         cooldownExtraPending = true;
-        clickPendingUntil = 0L;
-        clickHeld = false;
     }
 
     /** Target selection and the click edge. The camera is never touched. */
@@ -223,9 +219,6 @@ public class KillAura extends Module {
         if (!canRun()) {
             clear();
             return;
-        }
-        if (!mc.options.attackKey.isPressed()) {
-            clickHeld = false;
         }
 
         target = findTarget();
@@ -253,14 +246,16 @@ public class KillAura extends Module {
                     cooldownExtraPending);
         }
         if (target == null) {
-            clickPendingUntil = 0L;
             return;
         }
-        // Attack at tick start, like a vanilla click: the hit packet leaves before
-        // this tick's movement packet, which is what both Vulcan Kill Aura (A) and
-        // Grim's packet-order checks expect. An extra look packet right before the
-        // hit makes Grim flag Post on every attack.
-        attackIfReady();
+        // Click mode attacks inside onClick(); only Auto schedules hits here.
+        if (!trigger.is("Click")) {
+            // Attack at tick start, like a vanilla click: the hit packet leaves before
+            // this tick's movement packet, which is what both Vulcan Kill Aura (A) and
+            // Grim's packet-order checks expect. An extra look packet right before the
+            // hit makes Grim flag Post on every attack.
+            attackIfReady();
+        }
     }
 
     @Override
@@ -278,27 +273,34 @@ public class KillAura extends Module {
     /**
      * Called by the attack mixin when Click mode takes the vanilla click.
      *
+     * <p>Click mode must land on the click itself: a click is the player's own
+     * attack input, and delaying it to the next tick lost trades (and dropped one
+     * click out of three at high CPS, because the tick-sampled {@code clickHeld}
+     * gate stayed closed between fast clicks).
+     *
      * @return true when the click was turned into an aura hit; false when there was
      *         nothing to hit, so the caller must let the vanilla click through.
-     *         Swallowing a click that produces neither an attack nor a swing looked
-     *         like a dead left button in game.
      */
     public boolean onClick() {
-        if (!trigger.is("Click") || clickHeld || !canRun()) {
+        if (!trigger.is("Click") || !canRun()) {
             return false;
         }
         // A click is a fresh look: reselect here so the FOV test uses the
         // direction the player clicked with, not the one from tick start.
         target = findTarget();
-        if (target == null) {
+        if (target == null || !canAttack(target)) {
             return false;
         }
-        if (!canAttack(target)) {
+        // Vanilla only requires the item's minimum charge for a click; waiting for
+        // a full charge would silently swallow clicks during the cooldown.
+        if (mc.player.isBelowMinimumAttackCharge(mc.player.getMainHandStack(), 0)) {
             return false;
         }
-        clickHeld = true;
-        clickPendingUntil = System.currentTimeMillis() + 220L;
+        if (ThreadLocalRandom.current().nextInt(100) >= attackChance.get()) {
+            return false;
+        }
         clickClickedAt = System.nanoTime();
+        attack(target);
         return true;
     }
 
@@ -325,8 +327,6 @@ public class KillAura extends Module {
         attackDelayTicks = 0;
         attemptDelayTicks = 0;
         cooldownExtraPending = true;
-        clickPendingUntil = 0L;
-        clickHeld = false;
     }
 
     private boolean canRun() {
@@ -358,27 +358,6 @@ public class KillAura extends Module {
         }
         // Legit mace timing needs the last tick of the fall; a normal aura swing spends it early.
         if (MaceKiller.holdingMaceHit()) {
-            return;
-        }
-
-        if (trigger.is("Click")) {
-            if (System.currentTimeMillis() > clickPendingUntil) {
-                return;
-            }
-            if (!canAttack(entity)) {
-                return;
-            }
-            // Vanilla only requires the item's minimum charge for a click; waiting
-            // for a full charge would silently swallow clicks during the cooldown.
-            if (mc.player.isBelowMinimumAttackCharge(mc.player.getMainHandStack(), 0)) {
-                return;
-            }
-            if (ThreadLocalRandom.current().nextInt(100) >= attackChance.get()) {
-                clickPendingUntil = 0L;
-                return;
-            }
-            attack(entity);
-            clickPendingUntil = 0L;
             return;
         }
 

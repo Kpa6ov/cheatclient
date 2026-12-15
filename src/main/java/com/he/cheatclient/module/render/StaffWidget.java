@@ -36,16 +36,16 @@ public final class StaffWidget extends HudWidget {
     }
 
     public int widgetHeight() {
-        return HudStyle.HEIGHT * 2 + 2;
+        return dynamicHeight;
     }
 
     public void renderWidget(DrawContext context, boolean preview) {
         int x = screenX();
-        int y = screenY();
         if (preview) {
+            setRows(2);
+            int y = screenY();
             row(context, x, y, "Admin_1", 0xFFE05A5A);
             row(context, x, y + HudStyle.HEIGHT + 2, "Helper_2", 0xFFE0C05A);
-            setRows(2);
             return;
         }
         List<String> found = new ArrayList<>();
@@ -72,7 +72,8 @@ public final class StaffWidget extends HudWidget {
                 }
             }
         }
-        int rowY = y;
+        setRows(Math.min(5, found.size()));
+        int rowY = screenY();
         int shown = 0;
         for (String name : found) {
             if (shown > 4) {
@@ -86,7 +87,7 @@ public final class StaffWidget extends HudWidget {
     }
 
     private void row(DrawContext context, int x, int y, String name, int color) {
-        int textX = HudStyle.begin(context, x, y, widgetWidth(), HudStyle.Icon.SHIELD, 0xFFE05A5A);
+        int textX = HudStyle.begin(appearance, context, x, y, widgetWidth(), HudStyle.Icon.SHIELD, 0xFFE05A5A);
         UiFont.HUD.drawBaseline(context, MinecraftClient.getInstance().textRenderer, name,
                 textX, UiFont.HUD.baselineInBox(y, HudStyle.HEIGHT), Theme.TEXT);
         HudStyle.end(context, x, y, widgetWidth(), "STAFF", color);

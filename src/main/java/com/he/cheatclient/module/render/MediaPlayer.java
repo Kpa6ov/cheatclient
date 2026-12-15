@@ -3,14 +3,20 @@ package com.he.cheatclient.module.render;
 import com.he.cheatclient.CheatClient;
 import com.he.cheatclient.gui.ClickGuiScreen;
 import com.he.cheatclient.gui.Theme;
+import com.he.cheatclient.gui.HudEditor;
 import com.he.cheatclient.gui.UiFont;
 import com.he.cheatclient.mixin.AbstractTextureAccessor;
+import com.he.cheatclient.setting.BoolSetting;
+import com.he.cheatclient.setting.ModeSetting;
+import com.he.cheatclient.setting.Setting;
 import com.he.cheatclient.setting.KeybindSetting;
 import com.he.cheatclient.setting.NumberSetting;
 import com.he.cheatclient.setting.TextSetting;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.textures.FilterMode;
 import net.fabricmc.loader.api.FabricLoader;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gl.RenderPipelines;
@@ -26,6 +32,7 @@ import java.awt.FontMetrics;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -33,67 +40,21 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.LinkedHashMap;
-import java.util.Locale;
+import java.util.List;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
 import javax.imageio.ImageIO;
 
 /**
- * Media panel laid out exactly like the player the user built in the HTML constructor:
- * the 64x64 album cover on the left, the 9.4 px semibold title and the 9.0 px artist
- * centred on the play/pause button, the 174x8 progress bar at y=41 with the 9.5 px
- * "1:23 / 3:45" timecode to its right on the same line, and the three 20 px transport
- * buttons along the bottom. Those are the 100% numbers; the "Scale" setting (50..200 %,
- * default 75) multiplies all geometry, while the text sizes follow the scale down only
- * to a readable floor, so the player can be resized live from the ClickGUI. The panel
- * width is content-based (rightmost element plus the 5 px inset) and its height scales
- * with the panel, so the layout never jumps with the track, the cover or the timeline.
+ * One native widget with three layouts. MediaLayout owns its design-space geometry
+ * and screen transform, including all controls. The renderer never measures content
+ * to determine the card dimensions. MediaMotion keeps the animations frame-rate
+ * independent; current artwork is cropped and masked on ticks, never per frame.
  *
- * <p>The transport buttons are Material Icons glyphs from the bundled
- * material_icons_outlined.otf: skip_previous U+E045, play_arrow U+E037, pause U+E034 and
- * skip_next U+E044. Each glyph was verified to exist in that font by rendering it, so the
- * Font Awesome fallback (U+F048/U+F04B/U+F04C/U+F051) is not used. The play mark follows
- * the playback state: "playing" shows pause (the click pauses), anything else shows play.
- * Every button is hit as its own scaled icon square, so the centres are exactly the glyph
- * centres; a click on the bar seeks proportionally, and a click on the cover toggles
- * playback. Every other click inside the panel is swallowed, so it can never reach a GUI
- * element drawn underneath.
- *
- * <p>The cover is downscaled once through ImageIO to a {@value #COVER_CACHE}px square
- * and drawn at {@value #COVER_DRAW}px at 100% Scale, i.e. one texture pixel per physical
- * pixel at GUI scale 2. A track change drops the old texture immediately and draws the
- * MEDIA glyph until the helper has written the new picture, so the previous track's art
- * never flashes on the next one; the helper writes the cover after the state file, which
- * is why a cover whose stamp equals the one from the previous track is ignored for
- * {@value #COVER_PENDING_TIMEOUT_MS} ms instead of being trusted.
- *
- * <p>Windows media sessions are read by a small PowerShell helper, because the mod
- * itself has no native bridge. The helper writes media.txt (title, artist, status,
- * position, duration), an optional album cover (media-cover.png) and its output goes to
- * media.log; the mod only reads the files from onTick, never from the render pass, and
- * restarts the helper if it dies. The state is also read synchronously from onEnable
- * (and forced once more on the first tick), so a world entered while media.txt already
- * holds a track shows it immediately instead of waiting for the first 250 ms poll.
- * The helper also stops stale copies of itself left by earlier client runs: such an
- * older build keeps rewriting media.txt in the old three-line format and used to make
- * the timecode fall back to "--:--" several times a second. Copies are only replaced when
- * they belong to the same client (same {@code -Token}) or when they are demonstrably dead
- * (older than 30 s and their heartbeat file is stale), so a second running client keeps
- * its own live helper instead of the two killing each other on every start.
- *
- * <p>The helper keeps one SMTC session manager and one media session while they work,
- * because a fresh {@code RequestAsync} manager request was measured at 2-7 s per call on
- * the target machine: re-creating it every poll made a track switch look 4-6 s late even
- * though the mod itself polled fast enough. They are not kept through a failure, however:
- * every WinRT call is bounded (2 s for the metadata fetch) and after a timeout the cached
- * manager and session are dropped and rebuilt, because the objects left behind by a timed
- * out call only produced empty metadata samples and a ~10 s loop. The helper writes
- * media.txt every {@link #READ_INTERVAL_MS} and logs its own loop time ("loop 12ms") to
- * media.log once every five seconds, so a regression shows up as a measured number.
- *
- * <p>An empty title/artist sample is never written over known values: the helper keeps the
- * last good track and logs the reason ("props-timeout" / "props-empty") to media.log, and
- * the mod itself also keeps the track on screen when an older helper wrote an empty title
- * next to a real timeline.
+ * <p>Each Windows helper owns a fresh mailbox. It atomically publishes a snapshot
+ * and, when available, the SHA-256 of that track's thumbnail. The client decodes
+ * only matching bytes. Playback requests carry the observed source generation.
+ * No disk or SMTC work takes place during rendering.
  *
  * <p>Yandex Music reports a frozen SMTC position, so while the reported position does
  * not move the timecode is driven by a local clock: the last reported position plus the
@@ -116,22 +77,10 @@ import javax.imageio.ImageIO;
  * for. On every other screen (inventory, chest, ...) it behaves exactly as before.
  */
 public class MediaPlayer extends HudWidget {
-    /**
-     * Poll period for media.txt. The helper writes the file on the same 250 ms cadence,
-     * so a track switch costs at most this interval on the mod side; the old 500 ms made
-     * the change visible roughly half a second later than the helper already had it.
-     */
     private static final long READ_INTERVAL_MS = 250L;
     private static final long RESTART_DELAY_MS = 3000L;
+    private static final long FILTER_DELAY_MS = 300L;
     private static final long LOG_LIMIT_BYTES = 512L * 1024L;
-    private static final long COVER_RETRY_MS = 1000L;
-    /**
-     * After a (re)start the helper needs a moment for PowerShell, WinRT and its first
-     * poll. During that window a leftover media.txt from the previous run may be shown,
-     * so entering a world starts with the real track instead of "--:--"; after the
-     * window a state file older than the helper start is treated as stale and dropped.
-     */
-    private static final long HELPER_GRACE_MS = 3000L;
     /** Two helper samples closer than this carry the same (frozen) SMTC timestamp. */
     private static final double POSITION_EPSILON = 0.05;
     /**
@@ -140,136 +89,54 @@ public class MediaPlayer extends HudWidget {
      * bigger one is approached at 1 s per tick so the timecode never jumps.
      */
     private static final double MAX_CLOCK_STEP_SECONDS = 1.0;
-    /**
-     * Base media player geometry from the user's player constructor (logical pixels at
-     * 100% Scale, origin at the panel's top-left corner). Everything except the font
-     * floor is multiplied by the in-game "Scale" setting / 100, so the player can be
-     * resized in the ClickGUI without a rebuild:
-     * <pre>
-     *   cover   x=5,   y=5,   64x64 (cached at 128x128)
-     *   title   y=5,   size 9.4 semibold, centred on the pause button
-     *   artist  y=22,  size 9.0,          centred on the pause button
-     *   bar     x=74,  y=41,  w=174, h=8
-     *   time    x=252, y=39,  size 9.5 (right of the bar, on its line)
-     *   buttons x=110, y=49,  size 20, gap 24 (prev / play-pause / next)
-     * </pre>
-     * The panel width is not fixed at the constructor's 320: it is derived from the
-     * rightmost element (bar, timecode or button group) plus the same {@value #PADDING}
-     * px inset the cover uses on the left, so there is no dead space on the right. The
-     * panel height is 75. The transport row is a 3*20 + 2*24 = 108 px group from x=110
-     * to x=218, so its centres are 120 / 164 / 208 and the title/artist lines are
-     * centred on the pause button (164).
-     */
-    private static final int PADDING = 5;
-    private static final int PANEL_HEIGHT = 75;
-    private static final int PANEL_RADIUS = 9;
-    private static final int COVER_X = 5;
-    private static final int COVER_Y = 5;
-    private static final int COVER_DRAW = 64;
-    /**
-     * The cover is cached downscaled to twice its 100% drawn size, so at 100% Scale and
-     * GUI scale 2 the drawn cover is still a 1:1 match of the 128 px texture.
-     */
-    private static final int COVER_CACHE = COVER_DRAW * 2;
-    /** Placeholder cover tile radius: the mockup's small 2 px radius scaled to 64 px. */
-    private static final int COVER_RADIUS = 6;
-    /** Progress bar ("bar"): 74 .. 248, the bar left of the timecode. */
-    private static final int BAR_X = 74;
-    private static final int BAR_Y = 41;
-    private static final int BAR_WIDTH = 174;
-    private static final int BAR_HEIGHT = 8;
-    /** Timecode ("time") right of the bar: x=252 starts 4 px after the bar ends at 248. */
-    private static final int TIME_X = 252;
-    private static final int TIME_TOP = 39;
-    /** First transport button ("buttons.x") and its row ("buttons.y"). */
-    private static final int BUTTON_X = 110;
-    private static final int BUTTON_TOP = 49;
-    private static final int BUTTON_SIZE = 20;
-    private static final int BUTTON_GAP = 24;
-    /** Top of the title and artist text boxes in the constructor (ascent top line). */
-    private static final int TITLE_TOP = 5;
-    private static final int ARTIST_TOP = 22;
-    /** Default of the in-game Scale setting, in percent. */
-    private static final int DEFAULT_SCALE_PERCENT = 75;
-    /** Font floor: the panel may shrink, the text stops shrinking below these sizes. */
-    private static final float MIN_TITLE_SIZE = 8.5f;
-    private static final float MIN_ARTIST_SIZE = 8.0f;
-    private static final float MIN_TIME_SIZE = 8.0f;
-    /** Text sizes at 100% Scale ("title.size", "artist.size", "time.size"). */
-    private static final float BASE_TITLE_SIZE = 9.4f;
-    private static final float BASE_ARTIST_SIZE = 9.0f;
-    private static final float BASE_TIME_SIZE = 9.5f;
-
-    // ---------------------------------------------------------------------------------
-    // Scalable text. UiFont only offers fixed enum sizes, but the player's Scale setting
-    // needs 8.0 .. 19.0 px text at runtime, so this widget rasterizes its three strings
-    // and its Material Icons glyphs the same way UiFont does: Java2D at the physical
-    // pixel size, uploaded as a white texture and tinted when drawn. The cache is keyed
-    // by weight, size, GUI scale and string, and evicted textures are destroyed after a
-    // short delay so a texture still referenced by the current frame is never freed.
-    // ---------------------------------------------------------------------------------
+    /** LRU of white glyphs; at most 4 source pixels per design pixel, independently
+     * of the changing widget scale. A hover, a marquee, or a zoom never rasterizes
+     * intermediate font sizes. */
     private static final String FONT_ROOT = "/assets/cheatclient/font/";
     private static final int TEXT_CACHE_LIMIT = 96;
     private static final long TEXT_GC_NANOS = 200_000_000L;
-    private static final int FONT_CACHE_LIMIT = 48;
     private static final ArrayDeque<TextGarbage> TEXT_GARBAGE = new ArrayDeque<>();
-    private static final Map<String, TextGlyph> TEXT_CACHE =
+    private static final Map<TextKey, TextGlyph> TEXT_CACHE =
             new LinkedHashMap<>(128, 0.75f, true) {
                 @Override
-                protected boolean removeEldestEntry(Map.Entry<String, TextGlyph> eldest) {
-                    if (size() > TEXT_CACHE_LIMIT) {
-                        TEXT_GARBAGE.add(new TextGarbage(eldest.getValue().id(), System.nanoTime()));
-                        return true;
-                    }
-                    return false;
+                protected boolean removeEldestEntry(Map.Entry<TextKey, TextGlyph> eldest) {
+                    if (size() <= TEXT_CACHE_LIMIT) return false;
+                    TEXT_GARBAGE.add(new TextGarbage(eldest.getValue().id(), System.nanoTime()));
+                    return true;
                 }
             };
-    private static final Map<String, ScaledFont> SCALED_FONTS = new LinkedHashMap<>(64, 0.75f, true);
+    private static final Map<FontKey, FontMetrics> SCALED_FONTS = new java.util.HashMap<>();
     private static final Font FONT_MEDIUM = loadTextFont("inter_medium.ttf");
     private static final Font FONT_SEMIBOLD = loadTextFont("inter_semibold.ttf");
     private static final Font FONT_ICONS = loadTextFont("material_icons_outlined.otf");
     private static int nextTextId;
 
-    /** The sample timecode the default panel width is measured with. */
-    private static final String DEFAULT_TIMECODE = "1:23 / 3:45";
-    /**
-     * The default panel width: measured at the default Scale with the sample timecode, so
-     * the module can default its Offset X to {@code -width / 2} and stand centred.
-     */
-    private static final int DEFAULT_WIDTH = defaultPanelWidth();
-    private static final int DEFAULT_OFFSET_X = -(DEFAULT_WIDTH / 2);
     /** How far one Seek Back / Seek Forward key press moves the position. */
     private static final double SEEK_STEP_SECONDS = 10.0;
 
 
-    /** How long a cover equal to the previous track's stamp is ignored on a track change. */
-    private static final long COVER_PENDING_TIMEOUT_MS = 1200L;
     /** Shown instead of the clock when the helper has no timeline for the track. */
     private static final String TIME_PLACEHOLDER = "--:--";
-    private static final String STATE_FILE = "media.txt";
     private static final String LOG_FILE = "media.log";
-    private static final String COVER_FILE = "media-cover.png";
-    /**
-     * Commands go to a per-session file (media-&lt;token&gt;.cmd) instead of one shared
-     * media.cmd, so a stale helper left by an earlier client run cannot eat a key press
-     * meant for the helper this session started.
-     */
-    private static final String CMD_FILE_PREFIX = "media-";
-    private static final Identifier COVER_ID = Identifier.of("cheatclient", "media_cover");
-    /**
-     * Material Icons outlined transport glyphs, verified present in the bundled
-     * material_icons_outlined.otf by rendering them; the play/pause mark follows the
-     * playback state (playing shows pause). MEDIA is the placeholder drawn on the
-     * 64x64 cover tile while the track has no picture yet.
-     */
-    private static final String GLYPH_PREVIOUS = "\uE045";
-    private static final String GLYPH_PLAY = "\uE037";
-    private static final String GLYPH_PAUSE = "\uE034";
-    private static final String GLYPH_NEXT = "\uE044";
-    private static final String GLYPH_MEDIA = "\uE405";
+    // The existing Scale key remains in percent, preserving saved player profiles.
+    public final ModeSetting layout = add(new ModeSetting("Layout", "Classic", "Classic", "Compact", "Cover"));
+    public final NumberSetting mediaScale = add(new NumberSetting("Scale", 100, 50, 200, 5));
+    public final BoolSetting equalizer = add(new BoolSetting("Equalizer", true));
+    public final BoolSetting showCover = add(new BoolSetting("Cover", true));
+    public final NumberSetting coverRadius = add(new NumberSetting("Cover Radius", 6, 0, 16, 1));
+    public final BoolSetting albumColors = add(new BoolSetting("Album Colors", false));
+    public final BoolSetting showProgress = add(new BoolSetting("Progress", true));
+    public final BoolSetting showTime = add(new BoolSetting("Time", true));
+    public final BoolSetting hideWithoutMusic = add(new BoolSetting("Hide Without Music", false));
+    public final BoolSetting smoothTrack = add(new BoolSetting("Smooth Track", true));
+    public final BoolSetting autoCollapse = add(new BoolSetting("Auto Collapse", true));
+    private final List<Setting<?>> visualSettings = List.of(layout, mediaScale, equalizer, showCover,
+            coverRadius, albumColors, showProgress, showTime, hideWithoutMusic, smoothTrack, autoCollapse);
 
-    /** In-game scale of the whole player in percent: geometry, not the readable floor. */
-    private final NumberSetting scale = add(new NumberSetting("Scale", DEFAULT_SCALE_PERCENT, 50, 200, 5));
+    public List<Setting<?>> mediaSettings() {
+        return visualSettings;
+    }
+
     private final TextSetting appFilter = add(new TextSetting("App Filter", "yandex"));
     private final KeybindSetting pause = add(new KeybindSetting("Pause Key", GLFW.GLFW_KEY_UNKNOWN));
     private final KeybindSetting next = add(new KeybindSetting("Next Key", GLFW.GLFW_KEY_UNKNOWN));
@@ -278,20 +145,16 @@ public class MediaPlayer extends HudWidget {
     private final KeybindSetting seekForward = add(new KeybindSetting("Seek Forward Key", GLFW.GLFW_KEY_UNKNOWN));
 
     private Process helper;
-    /** Unique suffix for this session's command file, also handed to the helper. */
-    private final String commandToken = Long.toHexString(System.nanoTime());
+    private MediaBridgeProtocol bridge;
+    private MediaBridgeProtocol.Sample current;
+    private final PlaybackClock clock = new PlaybackClock();
+    private String activeFilter = "";
     private long lastRead;
-    private long lastStart;
-    /** Wall-clock millis when the current helper process was launched. */
-    private long helperStartAt;
-    /** Set once the running helper has written a state file newer than its start. */
-    private boolean helperWroteState;
+    private long restartAt;
     /** Throttles helper failure warnings: one message per minute is enough to be useful. */
     private long lastHelperLogAt;
     /** The helper log path of the current run, for the restart/failure messages. */
     private String helperLogPath = "";
-    /** Set when a leftover state file was dropped because the helper never refreshed it. */
-    private boolean staleStateLogged;
     /** Forces the next onTick poll to read the files even inside the poll interval. */
     private boolean refreshOnNextTick;
     private boolean pauseWasDown;
@@ -301,64 +164,39 @@ public class MediaPlayer extends HudWidget {
     private boolean seekForwardWasDown;
     private String title = "";
     private String artist = "";
-    private String status = "";
-    /**
-     * Baseline playback position in seconds (the last value the helper reported, or the
-     * value the local clock was reset to) and the wall-clock millis of that baseline.
-     * While playing the shown timecode is this baseline plus the time elapsed since;
-     * while paused it is the baseline itself.
-     */
-    private double positionSeconds;
-    private long positionAt;
-    /**
-     * A real SMTC position the shown clock is gliding towards after a re-sync, in
-     * seconds. {@link Double#NaN} means "no re-sync running"; the value is chosen only
-     * when the difference to the shown clock exceeds {@link #MAX_CLOCK_STEP_SECONDS}, so
-     * the timecode moves by at most one second per tick until it agrees with SMTC.
-     */
-    private double resyncTarget = Double.NaN;
-    /** Track length in seconds; zero when SMTC has no timeline. */
-    private double durationSeconds;
-    /** Last value actually read from media.txt, used to notice a moving SMTC position. */
-    private double lastReportedPosition = -1.0;
-    private int lastWidth = DEFAULT_WIDTH;
-    private int lastHeight = Math.round(PANEL_HEIGHT * DEFAULT_SCALE_PERCENT / 100f);
-    /** Set while a cover texture is registered under {@link #COVER_ID}. */
-    private boolean coverReady;
-    private long coverModified = Long.MIN_VALUE;
-    private long coverSize = -1L;
-    private long lastCoverLoad;
-    /**
-     * Track key (title + artist) of the cover currently drawn. It changes on every track
-     * switch, which is what makes the old texture drop at once instead of staying on
-     * screen until the helper writes the new picture.
-     */
+    private MediaLayout geometry, rendered;
+    private int renderedX, renderedY;
+    private String renderedKey;
+    private float collapsed;
+    private final TransitionPanel transitionPanel = new TransitionPanel();
+    private final MediaMotion motion = new MediaMotion();
+    private final Artwork liveArt = new Artwork("media_cover");
+    private final Artwork demoArt = new Artwork("media_preview");
+    private final ClockText elapsedLabel = new ClockText(), durationLabel = new ClockText();
+    private String previousTitle = "", previousArtist = "", shownTitle = "", shownArtist = "";
+    private int previousTextWidth, previousTextScale;
     private String coverTrackKey = "";
-    /**
-     * Set after a track switch: a cover whose stamp equals the previous track's
-     * ({@link #staleCoverModified}/{@link #staleCoverSize}) is not the new one and is
-     * ignored until {@link #COVER_PENDING_TIMEOUT_MS} has passed, while the panel draws
-     * the MEDIA glyph. The timeout covers the legitimate "identical art" case, where the
-     * helper's byte-hash check does not rewrite the file at all.
-     */
-    private boolean coverPending;
-    private long coverPendingAt;
-    private long staleCoverModified = Long.MIN_VALUE;
-    private long staleCoverSize = -1L;
-    /** Set once an empty-title sample was reported for a known track, so it logs once. */
-    private boolean emptyTitleLogged;
-    /** Set once the screen overlay listener is registered, so it is registered only once. */
-    private boolean screenOverlayRegistered;
+    private String loadedSha = "";
 
     public MediaPlayer() {
-        // The player is content-sized at the default Scale, so its default offset is
-        // exactly -width/2: it stands centred on the screen (see panelLeft()).
-        super("MediaPlayer", "Плеер: обложка, трек, прогресс, таймкод и кнопки",
-                DEFAULT_OFFSET_X, -120);
-        // The helper runs as a separate process and the JVM does not kill it on exit.
-        // Without this hook every closed (or killed) client left a helper behind; those
-        // leftovers keep polling the same media session and older builds rewrite
-        // media.txt in the old three-line format, which made the clock show "--:--".
+        super("MediaPlayer", "Плеер: обложка, трек, прогресс, таймкод и кнопки", 0, -70);
+        equalizer.visibleWhen(() -> layout.is("Classic"));
+        coverRadius.visibleWhen(showCover::get);
+        // Register once, even if the widget is only enabled after a container opens.
+        registerScreenOverlay();
+        ClientTickEvents.END_CLIENT_TICK.register(client -> prepareArtwork());
+        ClientLifecycleEvents.CLIENT_STOPPING.register(client -> {
+            stopHelper();
+            clearCover();
+            demoArt.clear();
+            transitionPanel.clear();
+            for (TextGlyph glyph : TEXT_CACHE.values()) destroy(glyph.id());
+            for (TextGarbage glyph : TEXT_GARBAGE) destroy(glyph.id());
+            TEXT_CACHE.clear();
+            TEXT_GARBAGE.clear();
+            SCALED_FONTS.clear();
+        });
+        // Covers normal JVM exit even when the Fabric event did not fire.
         try {
             Runtime.getRuntime().addShutdownHook(new Thread(this::stopHelper,
                     "cheatclient-media-helper-stop"));
@@ -376,56 +214,17 @@ public class MediaPlayer extends HudWidget {
         return dir;
     }
 
-    private Path stateFile() {
-        return directory().resolve(STATE_FILE);
-    }
-
-    private Path logFile() {
-        return directory().resolve(LOG_FILE);
-    }
-
-    /** Per-session command file, so a leftover helper cannot steal this session's keys. */
-    private Path commandFile() {
-        return directory().resolve(CMD_FILE_PREFIX + commandToken + ".cmd");
-    }
-
     @Override
     public void onEnable() {
-        // The panel must be drawn above an open container screen and its darkening; the
-        // listener is registered once and skips every screen that is not a container.
-        registerScreenOverlay();
-        resetTrack();
-        // A cover left from the previous track must not stick to the next one.
-        resetCoverTracking();
-        clearCover();
-        lastCoverLoad = 0L;
         startHelper();
-        // Read the media.txt that is already on disk right now: entering a world must
-        // show the current track and its timecode immediately, not after the first
-        // 500 ms poll and not only once the freshly started helper writes again.
-        refresh(System.currentTimeMillis(), true);
-        // Read once more on the very first tick, because the new helper can write its
-        // first sample before the next regularly scheduled poll is due.
         refreshOnNextTick = true;
     }
 
     @Override
     public void onDisable() {
         stopHelper();
-        deleteCommand();
         resetTrack();
-        resetCoverTracking();
-        clearCover();
         refreshOnNextTick = false;
-    }
-
-    /** Forgets which cover belongs to which track, so the next enable starts clean. */
-    private void resetCoverTracking() {
-        coverTrackKey = "";
-        coverPending = false;
-        coverPendingAt = 0L;
-        staleCoverModified = Long.MIN_VALUE;
-        staleCoverSize = -1L;
     }
 
     @Override
@@ -435,39 +234,34 @@ public class MediaPlayer extends HudWidget {
         // polling in pollKeys() still catches the media keys over the ClickGUI.
         long now = System.currentTimeMillis();
         ensureHelper(now);
-        pollKeys(now);
+        pollKeys(now, !HudEditor.isOpen());
         boolean force = refreshOnNextTick;
         refreshOnNextTick = false;
         refresh(now, force);
         // The re-sync runs after the sample has been applied and on every tick, so a
         // correction larger than one second walks towards SMTC 1 s per tick instead of
         // snapping there.
-        stepResync(now);
+        clock.stepResync(now);
     }
 
-    /**
-     * Restarts the helper when it is gone and reports a dead or never starting helper in
-     * the log, so a broken media bridge is visible in latest.log instead of a silently
-     * empty widget.
-     */
+    /** Profiles can change the App Filter without toggling this module. Retire
+     * the previous session immediately, but debounce restarts while typing. */
     private void ensureHelper(long now) {
-        if (helper != null && helper.isAlive()) {
-            return;
+        String wanted = filter();
+        if (!wanted.equals(activeFilter)) {
+            stopHelper();
+            resetTrack();
+            activeFilter = wanted;
+            restartAt = now + FILTER_DELAY_MS;
         }
         if (helper != null) {
-            // The process is gone: report it once, then let the restart below take over.
-            logHelperProblem("Media helper exited (code {}); restarting in {} ms. Media log: {}",
-                    exitCode(helper), RESTART_DELAY_MS, helperLogPath);
-            if (!helperWroteState) {
-                // It started but never produced a sample: the widget must not keep the
-                // previous track (or a leftover media.txt) on screen.
-                resetTrack();
-                deleteState();
-            }
+            if (helper.isAlive()) return;
+            logHelperProblem("Media helper exited (code {}); media log: {}",
+                    exitCode(helper), helperLogPath);
+            stopHelper();
+            resetTrack();
         }
-        if (now - lastStart >= RESTART_DELAY_MS) {
-            startHelper();
-        }
+        if (now >= restartAt) startHelper();
     }
 
     /** One warning per minute at most: a dead helper is retried, not spammed into the log. */
@@ -488,58 +282,34 @@ public class MediaPlayer extends HudWidget {
         }
     }
 
-    private void startHelper() {
+    private synchronized void startHelper() {
         stopHelper();
-        lastStart = System.currentTimeMillis();
-        helperStartAt = lastStart;
-        helperWroteState = false;
-        staleStateLogged = false;
+        resetTrack();
+        activeFilter = filter();
+        restartAt = System.currentTimeMillis() + RESTART_DELAY_MS;
         Path dir = directory();
-        Path script = dir.resolve("media.ps1");
-        Path log = logFile();
+        Path log = dir.resolve(LOG_FILE);
         helperLogPath = log.toString();
         try {
-            Files.writeString(script, SCRIPT, StandardCharsets.UTF_8);
-            // A command left from a previous helper must not fire twice on restart.
-            deleteCommand();
-            if (Files.exists(log) && Files.size(log) > LOG_LIMIT_BYTES) {
-                Files.delete(log);
+            bridge = new MediaBridgeProtocol(Files.createTempDirectory(dir, "media-"));
+            Files.writeString(bridge.scriptFile(), SCRIPT, StandardCharsets.UTF_8);
+            try {
+                if (Files.exists(log) && Files.size(log) > LOG_LIMIT_BYTES) Files.delete(log);
+            } catch (IOException ignored) {
+                // A second client may still hold the shared diagnostic log open.
             }
-            // The token goes on the command line as well as into the environment: the
-            // helper scans the command line of other powershell processes to tell which
-            // copies belong to this client (same token) and which belong to a second
-            // client that must keep its own media bridge alive.
             ProcessBuilder builder = new ProcessBuilder("powershell", "-NoProfile",
-                    "-ExecutionPolicy", "Bypass", "-File", script.toString(),
-                    "-Token", commandToken)
+                    "-ExecutionPolicy", "Bypass", "-File", bridge.scriptFile().toString())
                     .redirectErrorStream(true)
                     .redirectOutput(ProcessBuilder.Redirect.appendTo(log.toFile()));
-            builder.environment().put("CHEATCLIENT_MEDIA_FILTER", filter());
-            builder.environment().put("CHEATCLIENT_MEDIA_TOKEN", commandToken);
+            builder.environment().put("CHEATCLIENT_MEDIA_FILTER", activeFilter);
+            builder.environment().put("CHEATCLIENT_MEDIA_OWNER", Long.toString(ProcessHandle.current().pid()));
+            builder.environment().put("CHEATCLIENT_MEDIA_TIMEOUT", Long.toString(MediaBridgeProtocol.COMMAND_TIMEOUT_MS));
             helper = builder.start();
         } catch (IOException exception) {
-            helper = null;
-            // A state file from an earlier run would keep an old track on screen even
-            // though no helper can update it; drop it so the pill shows "нет трека".
-            deleteState();
-            resetTrack();
-            logHelperProblem("Media helper failed to start ({}); the media widget now shows "
-                            + "'нет трека'. Check that powershell.exe is available and that {} "
-                            + "is writable: {}", script, dir, exception.toString());
-        }
-    }
-
-    private void deleteState() {
-        try {
-            Files.deleteIfExists(stateFile());
-        } catch (IOException ignored) {
-        }
-    }
-
-    private void deleteCommand() {
-        try {
-            Files.deleteIfExists(commandFile());
-        } catch (IOException ignored) {
+            stopHelper();
+            logHelperProblem("Media helper failed to start. Check powershell.exe and {}: {}",
+                    dir, exception.toString());
         }
     }
 
@@ -548,1005 +318,804 @@ public class MediaPlayer extends HudWidget {
         return value == null ? "" : value.trim();
     }
 
-    private void stopHelper() {
-        if (helper != null) {
-            helper.destroyForcibly();
-            helper = null;
+    /** Reap only the process we started, never scan or stop other PowerShell instances. */
+    private synchronized void stopHelper() {
+        Process process = helper;
+        MediaBridgeProtocol files = bridge;
+        helper = null;
+        bridge = null;
+        if (process != null && process.isAlive()) {
+            process.destroyForcibly();
+            try {
+                process.waitFor(150, TimeUnit.MILLISECONDS);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+            }
+            if (process.isAlive()) {
+                if (files != null) process.onExit().thenRun(files::close);
+                return;
+            }
         }
+        if (files != null) files.close();
     }
 
     private void resetTrack() {
+        current = null;
+        rendered = null;
+        collapsed = 0;
+        motion.reset();
+        clock.reset();
+        coverTrackKey = "";
+        clearCover();
         title = "";
         artist = "";
-        status = "";
-        positionSeconds = 0.0;
-        positionAt = 0L;
-        resyncTarget = Double.NaN;
-        durationSeconds = 0.0;
-        lastReportedPosition = -1.0;
     }
 
-    // ---------------------------------------------------------------------------------
-    // Layout
-    // ---------------------------------------------------------------------------------
-
-    /** Current player Scale as a factor: the "Scale" setting is stored in percent. */
-    private float layoutScale() {
-        return (float) Math.max(0.5, Math.min(2.0, scale.get() / 100.0));
+    /** Read current settings before drawing AND before the editor asks for the bounds. */
+    private MediaLayout geometry() {
+        return geometry(HudEditor.isOpen());
     }
 
-    /** The panel's left edge: centred on screen, shifted by a manual Offset X drag. */
-    private int panelLeft(int width) {
-        int center = mc.getWindow().getScaledWidth() / 2;
-        // The stored offset is -DEFAULT_WIDTH/2 at the default centred position; the
-        // half-width correction keeps the panel centred when Scale changes its width.
-        return Math.round(center + offsetX() + (DEFAULT_WIDTH - width) / 2f);
+    private MediaLayout geometry(boolean preview) {
+        float amount = preview ? 0f : collapsed;
+        boolean empty = !preview && title.isEmpty();
+        var window = mc == null ? null : mc.getWindow();
+        int w = window == null ? 8192 : window.getScaledWidth();
+        int h = window == null ? 8192 : window.getScaledHeight();
+        int percent = mediaScale.get().intValue();
+        if (geometry == null || !geometry.matches(layout.get(), percent, w, h,
+                showCover.get(), showTime.get(), clock.durationSeconds, amount, empty)) {
+            geometry = new MediaLayout(layout.get(), percent, w, h,
+                    showCover.get(), showTime.get(), clock.durationSeconds, amount, empty);
+        }
+        return geometry;
     }
 
-    /** "1:23 / 3:45" while a length is known, "--:--" otherwise. */
-    private static String timecodeText(double position, double duration) {
-        return duration > 0.0
-                ? formatTime(position) + " / " + formatTime(duration)
-                : TIME_PLACEHOLDER;
-    }
+    public int effectiveScalePercent() { return geometry().effectivePercent; }
+    @Override public int widgetWidth() { return geometry().width; }
+    @Override public int widgetHeight() { return geometry().height; }
 
-    /**
-     * One frame's geometry. Every constructor coordinate is multiplied by the Scale
-     * setting, the panel width is derived from the rightmost element so there is no dead
-     * space on the right, and the click zones use the very same numbers.
-     */
-    private MediaLayout layoutFor(String timecode) {
-        float s = layoutScale();
-        int padding = Math.max(1, Math.round(PADDING * s));
-        int panelRadius = Math.max(1, Math.round(PANEL_RADIUS * s));
-        int coverX = Math.round(COVER_X * s);
-        int coverY = Math.round(COVER_Y * s);
-        int coverSize = Math.max(1, Math.round(COVER_DRAW * s));
-        int coverRadius = Math.max(1, Math.round(COVER_RADIUS * s));
-        float coverIconSize = Math.max(6f, coverSize * 20f / COVER_DRAW);
-        int buttonX = Math.round(BUTTON_X * s);
-        int buttonTop = Math.round(BUTTON_TOP * s);
-        int buttonSize = Math.max(1, Math.round(BUTTON_SIZE * s));
-        int buttonGap = Math.max(0, Math.round(BUTTON_GAP * s));
-        int buttonStep = buttonSize + buttonGap;
-        int textCenterX = buttonX + buttonStep + buttonSize / 2;
-        int barX = Math.round(BAR_X * s);
-        int barY = Math.round(BAR_Y * s);
-        int barWidth = Math.max(1, Math.round(BAR_WIDTH * s));
-        int barHeight = Math.max(1, Math.round(BAR_HEIGHT * s));
-        int timeX = Math.round(TIME_X * s);
-        int timeTop = Math.round(TIME_TOP * s);
-        int titleTop = Math.round(TITLE_TOP * s);
-        int artistTop = Math.round(ARTIST_TOP * s);
-        // The font floor keeps the text readable when the geometry shrinks.
-        float titleSize = Math.max(MIN_TITLE_SIZE, BASE_TITLE_SIZE * s);
-        float artistSize = Math.max(MIN_ARTIST_SIZE, BASE_ARTIST_SIZE * s);
-        float timeSize = Math.max(MIN_TIME_SIZE, BASE_TIME_SIZE * s);
-        // Measure a fixed template instead of the live clock: otherwise the panel changes
-        // width whenever a digit grows, and the centred panel jitters every second.
-        int timeWidth = textWidth("00:00 / 00:00", Weight.MEDIUM, timeSize);
-        int buttonsRight = buttonX + 3 * buttonSize + 2 * buttonGap;
-        int right = Math.max(Math.max(barX + barWidth, timeX + timeWidth), buttonsRight);
-        int width = right + padding;
-        int height = Math.max(1, Math.round(PANEL_HEIGHT * s));
-        // A line centred on the pause button must stay inside the text column: it may
-        // not run under the cover on the left nor past the right inset.
-        int textMaxWidth = 2 * Math.max(0, Math.min(textCenterX - barX,
-                width - padding - textCenterX));
-        return new MediaLayout(width, height, padding, panelRadius,
-                coverX, coverY, coverSize, coverRadius, coverIconSize,
-                titleSize, artistSize, timeSize, titleTop, artistTop, textCenterX, textMaxWidth,
-                barX, barY, barWidth, barHeight, timeX, timeTop,
-                buttonX, buttonTop, buttonSize, buttonStep);
-    }
+    /** Format at most once per second; a frozen timeline allocates no new time strings. */
+    private static final class ClockText {
+        private long second = Long.MIN_VALUE;
+        private String text = "";
 
-    // ---------------------------------------------------------------------------------
-    // Scalable text drawing (the UiFont enum has no runtime-sizable entries)
-    // ---------------------------------------------------------------------------------
+        String get(double seconds) {
+            if (second != (long) seconds) {
+                second = (long) seconds;
+                text = MediaLayout.clock(seconds);
+            }
+            return text;
+        }
+    }
 
     private static Font loadTextFont(String file) {
         try (InputStream input = MediaPlayer.class.getResourceAsStream(FONT_ROOT + file)) {
-            if (input != null) {
-                return Font.createFont(Font.TRUETYPE_FONT, input);
-            }
+            if (input != null) return Font.createFont(Font.TRUETYPE_FONT, input);
         } catch (Exception ignored) {
-            // Fall through to a system font, exactly like UiFont does.
+            // Fall through to the same system font as UiFont.
         }
         return new Font(Font.SANS_SERIF, Font.PLAIN, 12);
     }
 
-    private static Font baseFont(Weight weight) {
-        return switch (weight) {
-            case MEDIUM -> FONT_MEDIUM;
-            case SEMIBOLD -> FONT_SEMIBOLD;
-            case ICONS -> FONT_ICONS;
-        };
+    private enum Type {
+        TITLE(FONT_SEMIBOLD, 11), ARTIST(FONT_MEDIUM, 9), CLOCK(FONT_MEDIUM, 8),
+        NOTE(FONT_ICONS, 23), TRANSPORT(null, 13);
+        final Font font;
+        final int size;
+        Type(Font font, int size) { this.font = font; this.size = size; }
     }
 
-    /** GUI scale, identical to UiFont.guiScale() so the two text systems agree. */
-    private static int textGuiScale() {
-        MinecraftClient client = MinecraftClient.getInstance();
-        if (client == null || client.getWindow() == null) {
-            return 1;
-        }
-        return Math.max(1, Math.min(4, client.getWindow().getScaleFactor()));
+    private record FontKey(Type type, int density) {}
+    private record TextKey(Type type, int density, String value) {}
+    private record TextGlyph(Identifier id, int width, int height, int padding, int density) {
+        float advance() { return (width - 2 * padding) / (float) density; }
+    }
+    private record TextGarbage(Identifier id, long at) {}
+
+    private static int density() {
+        var window = MinecraftClient.getInstance().getWindow();
+        return window == null ? 2 : Math.clamp(window.getScaleFactor() * 2, 2, 4);
     }
 
-    /** The font at one logical size and the current GUI scale (rasterization metrics). */
-    private static ScaledFont scaledFont(Weight weight, float logicalSize) {
-        int gui = textGuiScale();
-        int sizeKey = Math.round(logicalSize * 100f);
-        int uiKey = Math.round(UiFont.scale() * 1000f);
-        String key = weight + "|" + sizeKey + "|" + gui + "|" + uiKey;
-        ScaledFont cached = SCALED_FONTS.get(key);
-        if (cached != null) {
-            return cached;
-        }
-        float pixelSize = logicalSize * UiFont.scale() * gui;
-        Font font = baseFont(weight).deriveFont(Font.PLAIN, pixelSize);
-        BufferedImage probe = new BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB);
-        Graphics2D graphics = probe.createGraphics();
-        FontMetrics metrics;
-        float capHeight;
-        try {
-            graphics.setRenderingHint(RenderingHints.KEY_FRACTIONALMETRICS,
-                    RenderingHints.VALUE_FRACTIONALMETRICS_OFF);
-            graphics.setFont(font);
-            metrics = graphics.getFontMetrics();
-            capHeight = (float) -font.createGlyphVector(graphics.getFontRenderContext(), "H")
-                    .getVisualBounds().getY();
-        } finally {
-            graphics.dispose();
-        }
-        ScaledFont scaled = new ScaledFont(font, metrics, metrics.getAscent() / (float) gui,
-                metrics.getDescent() / (float) gui, capHeight / (float) gui);
-        while (SCALED_FONTS.size() >= FONT_CACHE_LIMIT) {
-            var iterator = SCALED_FONTS.entrySet().iterator();
-            if (!iterator.hasNext()) {
-                break;
-            }
-            iterator.next();
-            iterator.remove();
-        }
-        SCALED_FONTS.put(key, scaled);
-        return scaled;
-    }
-
-    /** Width of a string in logical GUI pixels, like UiFont.width(). */
-    private static int textWidth(String value, Weight weight, float logicalSize) {
-        if (value == null || value.isEmpty()) {
-            return 0;
-        }
-        return Math.round(scaledFont(weight, logicalSize).metrics().stringWidth(value)
-                / (float) textGuiScale());
-    }
-
-    /** Distance from baseline to the top of the font box in logical GUI pixels. */
-    private static float textAscent(Weight weight, float logicalSize) {
-        return scaledFont(weight, logicalSize).ascent();
-    }
-
-    /** Height of a capital letter in logical GUI pixels. */
-    private static float textCapHeight(Weight weight, float logicalSize) {
-        return scaledFont(weight, logicalSize).capHeight();
-    }
-
-    /** Ellipsis-trims a string to fit {@code maxWidth}, like UiFont.trim(). */
-    private static String trimText(String value, Weight weight, float logicalSize, int maxWidth) {
-        if (value == null || value.isEmpty() || textWidth(value, weight, logicalSize) <= maxWidth) {
-            return value;
-        }
-        String ellipsis = "\u2026";
-        int budget = maxWidth - textWidth(ellipsis, weight, logicalSize);
-        if (budget <= 0) {
-            return "";
-        }
-        String result = value;
-        while (!result.isEmpty() && textWidth(result, weight, logicalSize) > budget) {
-            result = result.substring(0, result.length() - 1);
-        }
-        return result + ellipsis;
-    }
-
-    /** One rasterized string: a white texture plus the baseline/scale used to place it. */
-    private static TextGlyph textGlyph(String value, Weight weight, float logicalSize) {
-        int gui = textGuiScale();
-        int sizeKey = Math.round(logicalSize * 100f);
-        int uiKey = Math.round(UiFont.scale() * 1000f);
-        String key = weight + "|" + sizeKey + "|" + gui + "|" + uiKey + "|" + value;
-        TextGlyph cached = TEXT_CACHE.get(key);
-        if (cached != null) {
-            return cached;
-        }
-        ScaledFont scaled = scaledFont(weight, logicalSize);
-        Font font = scaled.font();
-        FontMetrics metrics = scaled.metrics();
-        int advance = metrics.stringWidth(value);
-        int padding = Math.max(1, Math.round(font.getSize2D() * 0.06f));
-        int ascent = metrics.getAscent();
-        int descent = metrics.getDescent();
-        int width = Math.max(1, advance + padding * 2);
-        int height = Math.max(1, ascent + descent + padding * 2);
-        BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
-        Graphics2D graphics = image.createGraphics();
-        try {
-            graphics.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING,
-                    RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
-            graphics.setRenderingHint(RenderingHints.KEY_ANTIALIASING,
-                    RenderingHints.VALUE_ANTIALIAS_ON);
-            graphics.setRenderingHint(RenderingHints.KEY_FRACTIONALMETRICS,
-                    RenderingHints.VALUE_FRACTIONALMETRICS_OFF);
-            graphics.setFont(font);
-            graphics.setColor(java.awt.Color.WHITE);
-            graphics.drawString(value, padding, padding + ascent);
-        } finally {
-            graphics.dispose();
-        }
-        NativeImage nativeImage = new NativeImage(NativeImage.Format.RGBA, width, height, true);
-        int[] pixels = image.getRGB(0, 0, width, height, null, 0, width);
-        for (int py = 0; py < height; py++) {
-            int row = py * width;
-            for (int px = 0; px < width; px++) {
-                int alpha = (pixels[row + px] >>> 24) & 0xFF;
-                if (alpha != 0) {
-                    nativeImage.setColorArgb(px, py, (alpha << 24) | 0xFFFFFF);
-                }
-            }
-        }
-        Identifier id = Identifier.of("cheatclient", "media_text/" + (nextTextId++));
-        NativeImageBackedTexture texture = new NativeImageBackedTexture(
-                () -> "cheatclient media text", nativeImage);
-        ((AbstractTextureAccessor) texture).cheatclient$setSampler(
-                RenderSystem.getSamplerCache().getRepeated(FilterMode.LINEAR));
-        MinecraftClient.getInstance().getTextureManager().registerTexture(id, texture);
-        TextGlyph glyph = new TextGlyph(id, width, height, padding, padding + ascent, gui);
-        TEXT_CACHE.put(key, glyph);
-        return glyph;
-    }
-
-    /** Frees textures evicted from the cache, after a frame's delay like UiFont.purge(). */
-    private static void purgeText() {
-        long now = System.nanoTime();
-        while (!TEXT_GARBAGE.isEmpty()
-                && now - TEXT_GARBAGE.peekFirst().at() > TEXT_GC_NANOS) {
-            Identifier id = TEXT_GARBAGE.removeFirst().id();
+    // Only the four fixed font roles and the bounded GUI densities are keys.
+    private static FontMetrics metrics(Type type, int density) {
+        return SCALED_FONTS.computeIfAbsent(new FontKey(type, density), k -> {
+            Graphics2D g = new BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB).createGraphics();
             try {
-                MinecraftClient.getInstance().getTextureManager().destroyTexture(id);
-            } catch (RuntimeException ignored) {
-                // The texture may already be gone during shutdown.
-            }
-        }
-    }
-
-    /** Draws one line with its baseline at {@code baselineY.} */
-    private static void drawTextBaseline(DrawContext context, String value, Weight weight,
-                                         float logicalSize, int x, float baselineY, int color) {
-        if (value == null || value.isEmpty()) {
-            return;
-        }
-        purgeText();
-        TextGlyph glyph = textGlyph(value, weight, logicalSize);
-        int denom = glyph.pixelsPerUnit();
-        int destX = x - Math.round(glyph.padding() / (float) denom);
-        int destY = Math.round(baselineY) - Math.round(glyph.baseline() / (float) denom);
-        int destW = Math.max(1, Math.round(glyph.width() / (float) denom));
-        int destH = Math.max(1, Math.round(glyph.height() / (float) denom));
-        context.drawTexture(RenderPipelines.GUI_TEXTURED, glyph.id(), destX, destY, 0.0f, 0.0f,
-                destW, destH, glyph.width(), glyph.height(), glyph.width(), glyph.height(), color);
-    }
-
-    /** Draws one line horizontally centred on {@code centerX}. */
-    private static void drawTextCenteredBaseline(DrawContext context, String value, Weight weight,
-                                                 float logicalSize, int centerX, float baselineY,
-                                                 int color) {
-        drawTextBaseline(context, value, weight, logicalSize,
-                centerX - textWidth(value, weight, logicalSize) / 2, baselineY, color);
-    }
-
-    /** Centres a Material Icons glyph on a point (no latin caps, so its em box is used). */
-    private static void drawIconCentered(DrawContext context, String glyph, float iconSize,
-                                         int centerX, int centerY, int color) {
-        ScaledFont font = scaledFont(Weight.ICONS, iconSize);
-        float baseline = centerY + (font.ascent() - font.descent()) / 2f;
-        drawTextCenteredBaseline(context, glyph, Weight.ICONS, iconSize, centerX, baseline, color);
-    }
-
-    /** Width measured at 100% scale (GUI scale 1), used for the default panel width. */
-    private static int rawTextWidth(String value, Weight weight, float logicalSize) {
-        Font font = baseFont(weight).deriveFont(Font.PLAIN, logicalSize);
-        BufferedImage probe = new BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB);
-        Graphics2D graphics = probe.createGraphics();
-        try {
-            graphics.setRenderingHint(RenderingHints.KEY_FRACTIONALMETRICS,
-                    RenderingHints.VALUE_FRACTIONALMETRICS_OFF);
-            graphics.setFont(font);
-            return graphics.getFontMetrics().stringWidth(value);
-        } finally {
-            graphics.dispose();
-        }
-    }
-
-    /** Panel width at the default Scale, from the same content-based rule as layoutFor(). */
-    private static int defaultPanelWidth() {
-        float s = DEFAULT_SCALE_PERCENT / 100f;
-        int padding = Math.max(1, Math.round(PADDING * s));
-        int barRight = Math.round(BAR_X * s) + Math.max(1, Math.round(BAR_WIDTH * s));
-        int buttonX = Math.round(BUTTON_X * s);
-        int buttonSize = Math.max(1, Math.round(BUTTON_SIZE * s));
-        int buttonGap = Math.max(0, Math.round(BUTTON_GAP * s));
-        int buttonsRight = buttonX + 3 * buttonSize + 2 * buttonGap;
-        int timeRight = Math.round(TIME_X * s)
-                + rawTextWidth("00:00 / 00:00", Weight.MEDIUM,
-                Math.max(MIN_TIME_SIZE, BASE_TIME_SIZE * s));
-        int right = Math.max(Math.max(barRight, timeRight), buttonsRight);
-        return right + padding;
-    }
-
-    private enum Weight {
-        MEDIUM, SEMIBOLD, ICONS
-    }
-
-    private record ScaledFont(Font font, FontMetrics metrics, float ascent, float descent,
-                              float capHeight) {
-    }
-
-    private record TextGlyph(Identifier id, int width, int height, int padding, int baseline,
-                             int pixelsPerUnit) {
-    }
-
-    private record TextGarbage(Identifier id, long at) {
-    }
-
-    /**
-     * One frame's player geometry in logical pixels: the scaled constructor coordinates
-     * plus the content-derived panel width and the shared text sizes.
-     */
-    private record MediaLayout(int width, int height, int padding, int panelRadius,
-                               int coverX, int coverY, int coverSize, int coverRadius,
-                               float coverIconSize,
-                               float titleSize, float artistSize, float timeSize,
-                               int titleTop, int artistTop, int textCenterX, int textMaxWidth,
-                               int barX, int barY, int barWidth, int barHeight,
-                               int timeX, int timeTop,
-                               int buttonX, int buttonTop, int buttonSize, int buttonStep) {
-    }
-
-    public int widgetWidth() {
-        return lastWidth;
-    }
-
-    public int widgetHeight() {
-        return lastHeight;
-    }
-
-    public void renderWidget(DrawContext context, boolean preview) {
-        if (!preview && mc.currentScreen instanceof ClickGuiScreen) {
-            // The ClickGUI owns the whole screen and already draws a full-size window with
-            // its header, search field and tabs: a floating player on top of that covered
-            // exactly the controls the user needs. Hidden here for the HUD pass; the
-            // ClickGUI also no longer calls the widget itself.
-            return;
-        }
-        if (!preview && mc.currentScreen instanceof HandledScreen) {
-            // A container screen darkens everything the HUD pass draws, and the screen
-            // overlay pass draws this panel again after the complete screen render
-            // (renderOverScreen). Skipping the HUD pass here keeps the translucent panel
-            // from being composited twice.
-            return;
-        }
-        renderContent(context, preview);
-    }
-
-    /**
-     * Draws the panel on top of an open container screen. The HUD pass draws it behind
-     * the screen, where the inventory's darkening covers it; {@link #registerScreenOverlay()}
-     * draws it after the complete screen render instead, so the panel stays as bright as
-     * it is in the world and is not covered by the screen's own parts (tabs, tooltips).
-     * The HUD pass skips the widget while a container screen is open (see
-     * {@link #renderWidget(DrawContext, boolean)}), so the translucent panel is never
-     * composited twice. Clicks are untouched: they are claimed in
-     * {@code HandledScreen.mouseClicked} before vanilla sees them.
-     */
-    public void renderOverScreen(DrawContext context) {
-        if (mc.currentScreen instanceof ClickGuiScreen) {
-            // Same rule as the HUD pass: no player over the ClickGUI. The overlay is only
-            // registered for container screens, but the guard keeps the intent explicit.
-            return;
-        }
-        if (!isEnabled() || mc.player == null || mc.options.hudHidden) {
-            return;
-        }
-        // Same text scale the HUD pass sets before drawing any widget.
-        UiFont.setScale(1f);
-        renderContent(context, false);
-    }
-
-    /**
-     * Registers the overlay pass once. Fabric's global {@code ScreenEvents.AFTER_INIT}
-     * hands out the per-screen events; for every container screen an
-     * {@code afterRender} listener is attached. That event fires after the whole screen
-     * (including its darkening, slots and creative tabs) has been rendered, which is
-     * exactly the point where the panel must be drawn: above the darkening, but below the
-     * mouse cursor and without being covered by the screen's own parts. Called from
-     * {@link #onEnable()}, so a module that is switched on later still registers.
-     */
-    private void registerScreenOverlay() {
-        if (screenOverlayRegistered) {
-            return;
-        }
-        screenOverlayRegistered = true;
-        ScreenEvents.AFTER_INIT.register((client, screen, scaledWidth, scaledHeight) -> {
-            if (screen instanceof HandledScreen) {
-                ScreenEvents.afterRender(screen).register(
-                        (ignored, context, mouseX, mouseY, tickDelta) ->
-                                renderOverScreen(context));
+                g.setRenderingHint(RenderingHints.KEY_FRACTIONALMETRICS,
+                        RenderingHints.VALUE_FRACTIONALMETRICS_ON);
+                return g.getFontMetrics(type.font.deriveFont((float) type.size * density));
+            } finally {
+                g.dispose();
             }
         });
     }
 
-    /** Draws the player rows; {@code preview} swaps live data for sample data. */
-    private void renderContent(DrawContext context, boolean preview) {
-        String shownTitle;
-        String shownArtist;
-        boolean playing;
-        double shownPosition;
-        double shownDuration;
-        if (preview) {
-            shownTitle = "Midnight City";
-            shownArtist = "M83";
-            playing = true;
-            // The preview shows the timecode/bar in exactly the "1:23 / 3:45" shape.
-            shownPosition = 83.0;
-            shownDuration = 225.0;
-        } else {
-            shownTitle = title;
-            shownArtist = artist;
-            playing = "playing".equalsIgnoreCase(status);
-            // The shown clock may be the SMTC value or the local one when it freezes.
-            shownPosition = displayedPosition(System.currentTimeMillis());
-            shownDuration = durationSeconds;
+    /** Bound source textures even for untrusted, excessively long SMTC metadata. */
+    private static String trimText(String value, Type type, int density, int limit) {
+        FontMetrics font = metrics(type, density);
+        if (value.length() <= 512 && font.stringWidth(value) <= limit * density) return value;
+        int budget = limit * density - font.stringWidth("…");
+        int lo = 0, hi = value.codePointCount(0, Math.min(512, value.length()));
+        while (lo < hi) {
+            int mid = (lo + hi + 1) >>> 1;
+            String candidate = value.substring(0, value.offsetByCodePoints(0, mid));
+            if (font.stringWidth(candidate) <= budget) lo = mid;
+            else hi = mid - 1;
         }
-        renderPlayer(context, shownTitle, shownArtist, playing, shownPosition, shownDuration);
+        return value.substring(0, value.offsetByCodePoints(0, lo)) + "…";
     }
 
-    /**
-     * Draws the player at the current Scale: every constructor coordinate is multiplied
-     * by the Scale setting, the panel width comes from the rightmost element (no dead
-     * space on the right), and the title/artist lines are centred on the play/pause
-     * button. Without a track the same panel shows the MEDIA glyph and "нет трека"
-     * centred instead of the player rows.
-     */
-    private void renderPlayer(DrawContext context, String titleText, String artistText,
-                              boolean playing, double position, double duration) {
-        String timecode = timecodeText(position, duration);
-        MediaLayout l = layoutFor(timecode);
-        lastWidth = l.width();
-        lastHeight = l.height();
-        int x = panelLeft(l.width());
-        int y = screenY();
-        Theme.rounded(context, x, y, l.width(), l.height(), l.panelRadius(), 0x8A0B0C10);
-        Theme.border(context, x, y, l.width(), l.height(), l.panelRadius(), 0x22FFFFFF);
-        if (titleText.isEmpty()) {
-            drawEmptyState(context, x, y, l);
-            return;
-        }
-        // A track change drops the previous texture, so this branch draws the MEDIA
-        // placeholder until the helper has written the new cover to disk.
-        if (coverReady) {
-            context.drawTexture(RenderPipelines.GUI_TEXTURED, COVER_ID,
-                    x + l.coverX(), y + l.coverY(), 0.0f, 0.0f,
-                    l.coverSize(), l.coverSize(), COVER_CACHE, COVER_CACHE,
-                    COVER_CACHE, COVER_CACHE, 0xFFFFFFFF);
-        } else {
-            Theme.rounded(context, x + l.coverX(), y + l.coverY(), l.coverSize(),
-                    l.coverSize(), l.coverRadius(), 0x26FFFFFF);
-            drawIconCentered(context, GLYPH_MEDIA, l.coverIconSize(),
-                    x + l.coverX() + l.coverSize() / 2,
-                    y + l.coverY() + l.coverSize() / 2, Theme.TEXT_DIM);
-        }
-
-        // Title and artist share one vertical axis with the play/pause button: each line
-        // is trimmed to the column and centred on the same x, so the two line centres
-        // match even though the strings have different lengths.
-        String shownTitle = trimText(titleText, Weight.SEMIBOLD, l.titleSize(), l.textMaxWidth());
-        drawTextCenteredBaseline(context, shownTitle, Weight.SEMIBOLD, l.titleSize(),
-                x + l.textCenterX(),
-                y + l.titleTop() + textAscent(Weight.SEMIBOLD, l.titleSize()), Theme.TEXT);
-        String shownArtist = trimText(artistText, Weight.MEDIUM, l.artistSize(), l.textMaxWidth());
-        drawTextCenteredBaseline(context, shownArtist, Weight.MEDIUM, l.artistSize(),
-                x + l.textCenterX(),
-                y + l.artistTop() + textAscent(Weight.MEDIUM, l.artistSize()), Theme.TEXT_DIM);
-
-        drawProgressBar(context, x, y, l, position, duration);
-        drawTextBaseline(context, timecode, Weight.MEDIUM, l.timeSize(), x + l.timeX(),
-                y + l.timeTop() + textAscent(Weight.MEDIUM, l.timeSize()), Theme.TEXT_DIM);
-        drawTransport(context, x, y, l, playing);
-    }
-
-    /** Empty state: the same scaled panel with the MEDIA glyph and "нет трека" centred. */
-    private void drawEmptyState(DrawContext context, int x, int y, MediaLayout l) {
-        String label = "нет трека";
-        float iconSize = Math.max(8f, l.buttonSize());
-        float labelSize = l.artistSize();
-        int iconWidth = textWidth(GLYPH_MEDIA, Weight.ICONS, iconSize);
-        int labelWidth = textWidth(label, Weight.MEDIUM, labelSize);
-        int gap = Math.max(2, Math.round(4 * layoutScale()));
-        int groupWidth = iconWidth + gap + labelWidth;
-        int left = x + (l.width() - groupWidth) / 2;
-        int centerY = y + l.height() / 2;
-        drawIconCentered(context, GLYPH_MEDIA, iconSize,
-                left + iconWidth / 2, centerY, Theme.TEXT_DIM);
-        drawTextCenteredBaseline(context, label, Weight.MEDIUM, labelSize,
-                left + iconWidth + gap + labelWidth / 2,
-                centerY + textCapHeight(Weight.MEDIUM, labelSize) / 2f, Theme.TEXT_DIM);
-    }
-
-    /** The three transport buttons: glyph size == hit square size, step = size + gap. */
-    private static void drawTransport(DrawContext context, int x, int y, MediaLayout l,
-                                      boolean playing) {
-        String[] glyphs = {GLYPH_PREVIOUS, playing ? GLYPH_PAUSE : GLYPH_PLAY, GLYPH_NEXT};
-        for (int index = 0; index < glyphs.length; index++) {
-            int left = x + l.buttonX() + index * l.buttonStep();
-            drawIconCentered(context, glyphs[index], l.buttonSize(),
-                    left + l.buttonSize() / 2, y + l.buttonTop() + l.buttonSize() / 2,
-                    Theme.ACCENT);
-        }
-    }
-
-    /** The bar: accent fill while the length is known, the bare grey bar otherwise. */
-    private void drawProgressBar(DrawContext context, int x, int y, MediaLayout l,
-                                 double position, double duration) {
-        int barX = x + l.barX();
-        int barY = y + l.barY();
-        Theme.rounded(context, barX, barY, l.barWidth(), l.barHeight(),
-                l.barHeight() / 2, 0x22FFFFFF);
-        if (duration <= 0.0) {
-            return;
-        }
-        float fraction = (float) Math.max(0.0, Math.min(1.0, position / duration));
-        int filled = Math.round(l.barWidth() * fraction);
-        if (filled > 0) {
-            Theme.rounded(context, barX, barY, Math.max(l.barHeight(), filled),
-                    l.barHeight(), l.barHeight() / 2, Theme.ACCENT);
-        }
-    }
-
-    /** "1:23" style clock: minutes unpadded, seconds always two digits. */
-    private static String formatTime(double seconds) {
-        long total = Math.max(0L, Math.round(seconds));
-        return String.format(Locale.ROOT, "%d:%02d", total / 60L, total % 60L);
-    }
-
-    /**
-     * The media helper may drop an album thumbnail next to media.txt. It is downscaled
-     * once to {@link #COVER_CACHE}px and uploaded only when the file stamp changes, and
-     * any failure falls back to the MEDIA glyph, so a broken or half-written PNG can
-     * never break the HUD. A forced refresh (module enabled / first tick / track change)
-     * skips the retry delay, so the cover of a track that is already playing is uploaded
-     * at once instead of waiting for the next mtime change.
-     *
-     * <p>While {@link #coverPending} is set (a track switch happened), a file that still
-     * carries the previous track's stamp is not drawn: the helper writes media.txt first
-     * and the picture a moment later, so that file is the old cover. After
-     * {@link #COVER_PENDING_TIMEOUT_MS} it is accepted anyway, because a new track with
-     * byte-identical art ({@code Save-Cover} skips the rewrite) keeps that stamp forever.
-     */
-    private void refreshCover(long now, boolean force) {
-        Path file = directory().resolve(COVER_FILE);
-        long modified;
-        long size;
+    private static TextGlyph glyph(String value, Type type) {
+        int density = density();
+        TextKey key = new TextKey(type, density, value);
+        TextGlyph cached = TEXT_CACHE.get(key);
+        if (cached != null) return cached;
+        FontMetrics font = type == Type.TRANSPORT ? null : metrics(type, density);
+        int padding = font == null ? 0 : density;
+        int width = font == null ? type.size * density : font.stringWidth(value) + padding * 2;
+        int height = font == null ? width : font.getAscent() + font.getDescent() + padding * 2;
+        BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = image.createGraphics();
         try {
-            if (Files.notExists(file)) {
-                clearCover();
-                return;
+            g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+            g.setRenderingHint(RenderingHints.KEY_FRACTIONALMETRICS, RenderingHints.VALUE_FRACTIONALMETRICS_ON);
+            g.setColor(java.awt.Color.WHITE);
+            if (font == null) {
+                g.scale(width / 24.0, height / 24.0);
+                drawTransportMask(g, value);
+            } else {
+                g.setFont(font.getFont());
+                g.drawString(value, padding, padding + font.getAscent());
             }
-            modified = Files.getLastModifiedTime(file).toMillis();
-            size = Files.size(file);
-        } catch (IOException exception) {
-            clearCover();
-            return;
+        } finally {
+            g.dispose();
         }
-        if (modified == coverModified && size == coverSize) {
-            return;
-        }
-        if (RenderSystem.tryGetDevice() == null) {
-            // The module can be enabled from the config load inside the MinecraftClient
-            // constructor, before the GPU device exists; uploading a texture then throws
-            // "Can't getDevice() before it was initialized". Nothing is remembered here,
-            // so the cover is uploaded on the first tick after the renderer is ready.
-            return;
-        }
-        if (coverPending
-                && modified == staleCoverModified && size == staleCoverSize
-                && now - coverPendingAt < COVER_PENDING_TIMEOUT_MS) {
-            // The picture on disk is still the previous track's one.
-            return;
-        }
-        // A helper that rewrites the file every poll must not upload a texture every tick.
-        if (!force && now - lastCoverLoad < COVER_RETRY_MS) {
-            return;
-        }
-        lastCoverLoad = now;
-        loadCover(file, modified, size);
-        if (coverReady) {
-            coverPending = false;
+        Identifier id = Identifier.of("cheatclient", "media_text/" + nextTextId++);
+        upload(id, image);
+        TextGlyph result = new TextGlyph(id, width, height, padding, density);
+        TEXT_CACHE.put(key, result);
+        return result;
+    }
+
+    /** Native filled paths matching the reference's 24x24 SVG viewBox. */
+    private static void drawTransportMask(Graphics2D g, String value) {
+        switch (value) {
+            case "prev" -> {
+                g.fillRect(5, 5, 3, 14);
+                g.fillPolygon(new int[]{20, 20, 9}, new int[]{5, 19, 12}, 3);
+            }
+            case "next" -> {
+                g.fillRect(16, 5, 3, 14);
+                g.fillPolygon(new int[]{4, 15, 4}, new int[]{5, 12, 19}, 3);
+            }
+            case "play" -> g.fillPolygon(new int[]{6, 21, 6}, new int[]{3, 12, 21}, 3);
+            case "pause" -> {
+                g.fillRect(5, 4, 5, 16);
+                g.fillRect(14, 4, 5, 16);
+            }
+            default -> throw new IllegalArgumentException(value);
         }
     }
 
-    private void loadCover(Path file, long modified, long size) {
-        coverModified = modified;
-        coverSize = size;
+    private static void destroy(Identifier id) {
         try {
-            BufferedImage source = ImageIO.read(file.toFile());
-            if (source == null) {
-                throw new IOException("Unsupported cover image");
+            MinecraftClient.getInstance().getTextureManager().destroyTexture(id);
+        } catch (RuntimeException ignored) {
+            // The texture manager may be shutting down.
+        }
+    }
+
+    private static void purgeText() {
+        long now = System.nanoTime();
+        while (!TEXT_GARBAGE.isEmpty() && now - TEXT_GARBAGE.peekFirst().at() > TEXT_GC_NANOS)
+            destroy(TEXT_GARBAGE.removeFirst().id());
+    }
+
+    /** Texture upload is shared by the existing scalable glyph pipeline and album masks. */
+    private static void upload(Identifier id, BufferedImage source) {
+        int w = source.getWidth(), h = source.getHeight();
+        NativeImage image = new NativeImage(NativeImage.Format.RGBA, w, h, false);
+        NativeImageBackedTexture texture = null;
+        try {
+            int[] pixels = source.getRGB(0, 0, w, h, null, 0, w);
+            for (int row = 0; row < h; row++) {
+                for (int column = 0; column < w; column++)
+                    image.setColorArgb(column, row, pixels[row * w + column]);
             }
-            // Centre-crop to a square first, so a non-square thumbnail is not stretched,
-            // then downscale it to the cached COVER_CACHE square with bilinear smoothing
-            // instead of uploading the full 150x150 art every track change.
-            int side = Math.min(source.getWidth(), source.getHeight());
-            int sourceX = (source.getWidth() - side) / 2;
-            int sourceY = (source.getHeight() - side) / 2;
-            BufferedImage scaled = new BufferedImage(COVER_CACHE, COVER_CACHE,
-                    BufferedImage.TYPE_INT_ARGB);
-            Graphics2D graphics = scaled.createGraphics();
-            try {
-                graphics.setRenderingHint(RenderingHints.KEY_INTERPOLATION,
-                        RenderingHints.VALUE_INTERPOLATION_BILINEAR);
-                graphics.setRenderingHint(RenderingHints.KEY_RENDERING,
-                        RenderingHints.VALUE_RENDER_QUALITY);
-                graphics.drawImage(source, 0, 0, COVER_CACHE, COVER_CACHE,
-                        sourceX, sourceY, sourceX + side, sourceY + side, null);
-            } finally {
-                graphics.dispose();
-            }
-            NativeImage image = new NativeImage(NativeImage.Format.RGBA,
-                    COVER_CACHE, COVER_CACHE, false);
-            for (int py = 0; py < COVER_CACHE; py++) {
-                for (int px = 0; px < COVER_CACHE; px++) {
-                    image.setColorArgb(px, py, scaled.getRGB(px, py));
-                }
-            }
-            NativeImageBackedTexture texture;
-            try {
-                texture = new NativeImageBackedTexture(
-                        () -> "cheatclient media cover", image);
-            } catch (RuntimeException exception) {
-                image.close();
-                throw exception;
-            }
-            // The cached texture is drawn at COVER_DRAW (half its size): linear filtering
-            // keeps that downscale smooth on GUI scale 1 and is a 1:1 match at scale 2.
+            texture = new NativeImageBackedTexture(() -> "cheatclient media", image);
             ((AbstractTextureAccessor) texture).cheatclient$setSampler(
                     RenderSystem.getSamplerCache().get(FilterMode.LINEAR));
-            try {
-                mc.getTextureManager().registerTexture(COVER_ID, texture);
-            } catch (RuntimeException exception) {
-                texture.close();
-                throw exception;
+            MinecraftClient.getInstance().getTextureManager().registerTexture(id, texture);
+        } catch (RuntimeException e) {
+            if (texture != null) texture.close();
+            else image.close();
+            throw e;
+        }
+    }
+
+    /** Scroll a source rectangle within ONE cached glyph, not a series of substring
+     * textures. The same renderer scales a long clock horizontally to its reserved box. */
+    private void label(DrawContext c, MediaLayout.Rect box, String text, Type type, float align, int color) {
+        if (text.isEmpty() || box.w() <= 0 || (color >>> 24) == 0) return;
+        TextGlyph glyph = glyph(text, type);
+        float advance = glyph.advance();
+        float limit = type == Type.CLOCK ? box.w() - 3 : box.w();
+        boolean marquee = type == Type.TITLE && advance > limit;
+        float offset = type == Type.TITLE ? motion.scroll(advance - limit) : 0f;
+        float u = marquee ? glyph.padding + offset * glyph.density : 0f;
+        int width = marquee ? Math.round(limit * glyph.density) : glyph.width;
+        float fit = marquee || advance <= limit ? 1f : limit / advance;
+        float left = box.x() + (box.w() - Math.min(advance, limit)) * align;
+        var matrices = c.getMatrices();
+        matrices.pushMatrix();
+        try {
+            matrices.translate(left, box.centerY());
+            matrices.scale(fit / glyph.density, 1f / glyph.density);
+            c.drawTexture(RenderPipelines.GUI_TEXTURED, glyph.id, marquee ? 0 : -glyph.padding,
+                    -glyph.height / 2, u, 0f, width, glyph.height,
+                    width, glyph.height, glyph.width, glyph.height, color);
+        } finally {
+            matrices.popMatrix();
+        }
+    }
+
+    @Override
+    public void renderWidget(DrawContext context, boolean preview) {
+        if (!preview && (mc.currentScreen instanceof ClickGuiScreen
+                || mc.currentScreen instanceof HandledScreen<?> || HudEditor.isOpen())) return;
+        renderContent(context, preview, Double.NaN, Double.NaN);
+    }
+
+    /** Applies to containers only, after the screen has rendered (not also in the HUD pass). */
+    public void renderOverScreen(DrawContext context) {
+        renderOverScreen(context, Double.NaN, Double.NaN);
+    }
+
+    private void renderOverScreen(DrawContext context, double mouseX, double mouseY) {
+        if (!(mc.currentScreen instanceof HandledScreen<?>) || !isEnabled() || mc.player == null
+                || mc.options.hudHidden || HudEditor.isOpen()) return;
+        UiFont.setScale(1f);
+        renderContent(context, false, mouseX, mouseY);
+    }
+
+    private void registerScreenOverlay() {
+        ScreenEvents.AFTER_INIT.register((client, screen, scaledWidth, scaledHeight) -> {
+            if (screen instanceof HandledScreen<?>) {
+                rendered = null;
+                MediaContainerInput.register(screen, this);
+                ScreenEvents.afterRender(screen).register((ignored, context, x, y, tickDelta) ->
+                        renderOverScreen(context, x, y));
             }
-            coverReady = true;
+        });
+    }
+
+    private void renderContent(DrawContext c, boolean preview, double mouseX, double mouseY) {
+        renderContent(c, preview, mouseX, mouseY, System.nanoTime());
+    }
+
+    private MediaLayout.Hit hit(MediaLayout l, double dx, double dy) {
+        return l.hit(dx, dy, showProgress.get(), coverRadius.get().intValue());
+    }
+
+    private void renderContent(DrawContext c, boolean preview, double mouseX, double mouseY, long now) {
+        boolean sample = preview && title.isEmpty();
+        if (!MediaLayout.visible(preview, title.isEmpty(), hideWithoutMusic.get())) {
+            rendered = null;
+            return;
+        }
+        String name = sample ? "Midnight City" : title;
+        String by = sample ? "M83" : artist;
+        double position = sample ? 83 : clock.displayedPosition(System.currentTimeMillis());
+        double length = sample ? 225 : clock.durationSeconds;
+        boolean playing = sample || "playing".equalsIgnoreCase(clock.status);
+        // Decide expansion from the last visible bounds, never from a hypothetical
+        // full panel. Growing around the same anchor contains the initial hover.
+        MediaLayout.Hit pointer = rendered == null ? MediaLayout.Hit.OUTSIDE
+                : rendered.expansionHit(mouseX - renderedX, mouseY - renderedY,
+                        showProgress.get(), coverRadius.get().intValue());
+        collapsed = motion.collapse(now, playing, autoCollapse.get(), smoothTrack.get(),
+                preview || name.isEmpty(), pointer, MediaContainerInput.active(mc.currentScreen));
+        MediaLayout l = geometry(preview);
+        int x = appearance.screenX(mc.getWindow().getScaledWidth(), l.width, offsetX());
+        int y = appearance.screenY(mc.getWindow().getScaledHeight(), l.height, offsetY());
+        renderedX = x;
+        renderedY = y;
+        renderedKey = coverTrackKey;
+        rendered = preview ? null : l;
+        MediaLayout.Hit hover = hit(l, mouseX - x, mouseY - y);
+        Artwork art = sample ? demoArt : liveArt;
+        motion.update(now, sample ? "preview" : coverTrackKey, art.version,
+                playing, length > 0 ? position / length : 0, hover);
+
+        purgeText();
+        var matrices = c.getMatrices();
+        matrices.pushMatrix();
+        try {
+            matrices.translate(x, y);
+            matrices.scale(l.scaleX, l.scaleY);
+            int background = appearance.tint.get() == 0 ? Theme.BACKGROUND : appearance.tint.get();
+            if (l.collapsed > 0 && l.collapsed < 1) {
+                transitionPanel.draw(c, l.card, background, appearance.opacity.get().floatValue(),
+                        appearance.radius.get().intValue(), appearance.border.get().intValue());
+            } else {
+                appearance.draw(c, 0, 0, l.card.w(), l.card.h());
+            }
+            if (l.empty) {
+                label(c, new MediaLayout.Rect(8, 6, 24, 24), "\uE405", Type.NOTE, .5f, Theme.ACCENT);
+                label(c, l.title, "Нет трека", Type.TITLE, 0f, Theme.TEXT_DIM);
+                return;
+            }
+
+            int accent = albumColors.get() && art.ready()
+                    ? art.data.readableAccent(background, Theme.ACCENT) : Theme.ACCENT;
+            if (l.showCover) drawCover(c, l, art);
+            drawLabels(c, l, name, by);
+            if (l.equalizer != null && equalizer.get()) drawEqualizer(c, l, accent);
+            if (l.details > 0) drawTimeline(c, l, position, length, accent);
+            drawTransport(c, l, accent);
+        } finally {
+            matrices.popMatrix();
+        }
+    }
+
+    private static int detail(MediaLayout l, int color) {
+        return Theme.alpha(color, Math.round((color >>> 24) * l.details));
+    }
+
+    private void drawCover(DrawContext c, MediaLayout l, Artwork art) {
+        MediaLayout.Rect box = l.art;
+        if (art.ready()) {
+            int alpha = smoothTrack.get() ? Math.round(255 * motion.coverAlpha()) : 255;
+            c.drawTexture(RenderPipelines.GUI_TEXTURED, art.id, box.x(), box.y(), 0f, 0f,
+                    box.w(), box.h(), MediaArt.SIZE, MediaArt.SIZE, MediaArt.SIZE, MediaArt.SIZE,
+                    detail(l, Theme.alpha(0xFFFFFFFF, alpha)));
+        } else {
+            Theme.rounded(c, box.x(), box.y(), box.w(), box.h(), coverRadius.get().intValue(), detail(l, 0x22FFFFFF));
+            label(c, box, "\uE405", Type.NOTE, .5f, detail(l, Theme.TEXT_DIM));
+        }
+    }
+
+    private void drawLabels(DrawContext c, MediaLayout l, String name, String by) {
+        int density = density();
+        if (!name.equals(previousTitle) || !by.equals(previousArtist)
+                || previousTextWidth != l.artist.w() || previousTextScale != density) {
+            shownTitle = trimText(name, Type.TITLE, density, 960);
+            shownArtist = l.details > 0 ? trimText(by, Type.ARTIST, density, l.artist.w()) : "";
+            previousTitle = name;
+            previousArtist = by;
+            previousTextWidth = l.artist.w();
+            previousTextScale = density;
+        }
+        int alpha = smoothTrack.get() ? Math.round(255 * motion.titleAlpha()) : 255;
+        float align = l.compact ? 0f : .5f * (1f - l.collapsed);
+        label(c, l.title, shownTitle, Type.TITLE, align, Theme.alpha(Theme.TEXT, alpha));
+        label(c, l.artist, shownArtist, Type.ARTIST, align,
+                detail(l, Theme.alpha(Theme.mix(Theme.TEXT_DIM, Theme.TEXT, .35f), alpha)));
+    }
+
+    private void drawTransport(DrawContext c, MediaLayout l, int accent) {
+        if (l.details > 0) {
+            label(c, l.previous, "prev", Type.TRANSPORT, .5f,
+                    detail(l, Theme.mix(Theme.TEXT, accent, motion.previousHover)));
+            label(c, l.next, "next", Type.TRANSPORT, .5f,
+                    detail(l, Theme.mix(Theme.TEXT, accent, motion.nextHover)));
+        }
+        int button = Theme.mix(accent, 0xFFFFFFFF, .19f * motion.playHover);
+        Theme.circle(c, l.play.centerX(), l.play.centerY(), l.play.w() / 2f, button);
+        int ink = MediaArt.iconInk(button);
+        int paused = Math.round(255 * motion.playing);
+        label(c, l.play, "play", Type.TRANSPORT, .5f, Theme.alpha(ink, 255 - paused));
+        label(c, l.play, "pause", Type.TRANSPORT, .5f, Theme.alpha(ink, paused));
+    }
+
+    private void drawTimeline(DrawContext c, MediaLayout l, double position, double length, int accent) {
+        if (showTime.get()) {
+            int muted = detail(l, Theme.mix(Theme.TEXT_DIM, Theme.TEXT, .48f));
+            label(c, l.elapsed, length > 0 ? elapsedLabel.get(position) : TIME_PLACEHOLDER, Type.CLOCK, 0, muted);
+            label(c, l.duration, length > 0 ? durationLabel.get(length) : TIME_PLACEHOLDER, Type.CLOCK, 1, muted);
+        }
+        if (!showProgress.get()) return;
+        float y = l.seek.centerY();
+        int track = detail(l, Theme.mix(Theme.BORDER, Theme.TEXT_DIM, .30f));
+        capsule(c, l.seek.x(), y - 1.25f, l.seek.w(), 2.5f, track);
+        if (length <= 0) return;
+        accent = detail(l, accent);
+        float x = l.thumbX(motion.progress);
+        capsule(c, l.seek.x(), y - 1.25f, x - l.seek.x(), 2.5f, accent);
+        dot(c, x, y, MediaLayout.THUMB, accent);
+    }
+
+    private void drawEqualizer(DrawContext c, MediaLayout l, int accent) {
+        int color = detail(l, Theme.alpha(accent, 214));
+        MediaLayout.Rect bounds = l.equalizer;
+        // Without artwork, balance the centered transport with twin five-bar banks.
+        int count = l.showCover ? 11 : 5;
+        for (int i = 0; i < count; i++) {
+            float height = Math.min(bounds.h(), motion.barHeight(l.showCover ? i : 2 * i));
+            float center = bounds.centerX() + (i - count / 2) * 4;
+            float top = bounds.centerY() - height / 2;
+            capsule(c, center - 1, top, 2, height, color);
+            if (!l.showCover) capsule(c, l.card.w() - center - 1, top, 2, height, color);
+        }
+    }
+
+    // Dynamic dimensions never enter UiShape's cache. Transform two fixed caps and
+    // fill a unit rectangle instead of allocating a unique texture at every frame.
+    private static void capsule(DrawContext c, float x, float y, float w, float h, int color) {
+        float diameter = Math.min(w, h);
+        if (diameter <= 0) return;
+        float r = diameter / 2;
+        dot(c, x + r, y + r, diameter, color);
+        if (w == h) return;
+        dot(c, x + w - r, y + h - r, diameter, color);
+        var matrices = c.getMatrices();
+        matrices.pushMatrix();
+        try {
+            matrices.translate(x + (w > h ? r : 0), y + (h > w ? r : 0));
+            matrices.scale(w > h ? w - diameter : w, h > w ? h - diameter : h);
+            c.fill(0, 0, 1, 1, color);
+        } finally {
+            matrices.popMatrix();
+        }
+    }
+
+    private static void dot(DrawContext c, float x, float y, float diameter, int color) {
+        var matrices = c.getMatrices();
+        matrices.pushMatrix();
+        try {
+            matrices.translate(x, y);
+            matrices.scale(diameter / 16, diameter / 16);
+            Theme.circle(c, 0, 0, 8, color);
+        } finally {
+            matrices.popMatrix();
+        }
+    }
+
+    /** Two white masks in one bounded nine-slice atlas. Only the radius or
+     * border can invalidate it; animated dimensions never become texture keys. */
+    private static final class TransitionPanel {
+        private static final int SIDE = 36, EDGE = 17, DENSITY = 4;
+        private final Identifier id = Identifier.of("cheatclient", "media_transition");
+        private int key = -1;
+
+        void clear() {
+            if (key >= 0) destroy(id);
+            key = -1;
+        }
+
+        void draw(DrawContext c, MediaLayout.Rect card, int color, float opacity, int radius, int border) {
+            int wanted = radius * 4 + border;
+            if (wanted != key) {
+                clear();
+                BufferedImage masks = new BufferedImage(SIDE * DENSITY, 2 * SIDE * DENSITY,
+                        BufferedImage.TYPE_INT_ARGB);
+                Graphics2D g = masks.createGraphics();
+                try {
+                    g.scale(DENSITY, DENSITY);
+                    g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                    g.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE);
+                    g.setColor(java.awt.Color.WHITE);
+                    g.fillRoundRect(0, 0, SIDE, SIDE, radius * 2, radius * 2);
+                    for (int i = 0; i < border; i++) {
+                        int r = Math.max(0, radius - i), size = SIDE - 2 * i - 1;
+                        g.draw(new java.awt.geom.RoundRectangle2D.Float(i + .5f, SIDE + i + .5f,
+                                size, size, 2 * r, 2 * r));
+                    }
+                } finally {
+                    g.dispose();
+                }
+                upload(id, masks);
+                key = wanted;
+            }
+            slices(c, card, 0, Theme.alpha(color, Math.round(255 * opacity / 100)));
+            if (border > 0) slices(c, card, SIDE, Theme.alpha(Theme.TEXT, 34));
+        }
+
+        private void slices(DrawContext c, MediaLayout.Rect card, int offset, int color) {
+            for (int row = 0; row < 3; row++) {
+                int y = row == 0 ? 0 : row == 1 ? EDGE : card.h() - EDGE;
+                int v = row == 0 ? 0 : row == 1 ? EDGE : SIDE - EDGE;
+                for (int col = 0; col < 3; col++) {
+                    if (offset > 0 && row == 1 && col == 1) continue;
+                    int x = col == 0 ? 0 : col == 1 ? EDGE : card.w() - EDGE;
+                    int u = col == 0 ? 0 : col == 1 ? EDGE : SIDE - EDGE;
+                    c.drawTexture(RenderPipelines.GUI_TEXTURED, id, x, y,
+                            u * DENSITY, (offset + v) * DENSITY,
+                            col == 1 ? card.w() - EDGE * 2 : EDGE,
+                            row == 1 ? card.h() - EDGE * 2 : EDGE,
+                            (col == 1 ? SIDE - EDGE * 2 : EDGE) * DENSITY,
+                            (row == 1 ? SIDE - EDGE * 2 : EDGE) * DENSITY,
+                            SIDE * DENSITY, 2 * SIDE * DENSITY, color);
+                }
+            }
+        }
+    }
+
+    /** One cropped image and one GPU texture per source (live or editor demo).
+     * Remasking only happens on a tick after a radius/cover-size change. */
+    private static final class Artwork {
+        final Identifier id;
+        MediaArt data;
+        int version;
+        private final MediaArt.UploadRetry uploadRetry = new MediaArt.UploadRetry();
+        private boolean uploaded;
+
+        Artwork(String path) {
+            id = Identifier.of("cheatclient", path);
+        }
+
+        boolean ready() { return data != null && uploaded; }
+
+        void set(MediaArt next) {
+            clear();
+            data = next;
+            version++;
+        }
+
+        void prepare(int radius, int side) {
+            if (data == null) return;
+            int key = radius * 512 + side;
+            if (!uploadRetry.shouldTry(key, System.nanoTime())) return;
+            if (uploaded) destroy(id);
+            uploaded = false;
+            try {
+                upload(id, data.masked(radius, side));
+                uploaded = true;
+                uploadRetry.succeeded(key);
+            } catch (RuntimeException e) {
+                uploadRetry.failed(key, System.nanoTime());
+                CheatClient.LOGGER.warn("Could not upload media artwork {}", id, e);
+            }
+        }
+
+        void clear() {
+            if (uploaded) destroy(id);
+            uploaded = false;
+            uploadRetry.reset();
+            data = null;
+        }
+    }
+
+    /** Also runs for disabled widgets while arranging a sample in the editor. */
+    private void prepareArtwork() {
+        if (RenderSystem.tryGetDevice() == null) return;
+        boolean sample = HudEditor.isOpen() && showCover.get() && title.isEmpty();
+        if (sample && demoArt.data == null) demoArt.set(MediaArt.demo());
+        if (!sample && demoArt.data != null) demoArt.clear();
+        Artwork art = sample ? demoArt : liveArt;
+        if (art.data != null && (showCover.get() || albumColors.get()))
+            art.prepare(coverRadius.get().intValue(), geometry().artSize);
+    }
+
+    /** The cover may arrive later than the metadata, or be replaced while we read it.
+     * A pending/failed sample must never borrow the last track's texture. */
+    private void refreshCover(String sha) {
+        if (sha.equals(loadedSha)) return;
+        clearCover();
+        if (sha.isEmpty()) return;
+        try {
+            byte[] bytes = bridge.confirmedCover(sha);
+            if (bytes == null) return;
+            loadedSha = sha;
+            BufferedImage image = ImageIO.read(new ByteArrayInputStream(bytes));
+            if (image == null) throw new IOException("Unsupported cover image");
+            liveArt.set(MediaArt.from(image));
         } catch (IOException | RuntimeException exception) {
-            clearCover();
-            // Remember the failed stamp so a corrupt file is retried only after it changes.
-            coverModified = modified;
-            coverSize = size;
-            CheatClient.LOGGER.warn("Media cover failed to load from {}", file, exception);
+            logHelperProblem("Media cover failed to load from {}", bridge.coverFile(), exception);
         }
     }
 
     private void clearCover() {
-        coverModified = Long.MIN_VALUE;
-        coverSize = -1L;
-        if (!coverReady) {
-            return;
-        }
-        coverReady = false;
-        try {
-            mc.getTextureManager().destroyTexture(COVER_ID);
-        } catch (RuntimeException ignored) {
-            // The texture manager may already be shutting down.
-        }
+        loadedSha = "";
+        liveArt.clear();
     }
 
-    /**
-     * Reads the helper files and updates the widget. {@code force} skips the poll interval
-     * (onEnable and the first tick), so a state file that is already on disk is applied
-     * at once instead of waiting up to {@link #READ_INTERVAL_MS}.
-     *
-     * <p>The cover belongs to the track, so a change of the title/artist key drops the
-     * old texture on this very refresh and only accepts a picture whose stamp differs
-     * from the previous track's (or, after {@link #COVER_PENDING_TIMEOUT_MS}, the
-     * identical-art case). Until then the panel renders the MEDIA glyph, never the
-     * previous track's picture.
-     */
     private void refresh(long now, boolean force) {
-        if (!force && now - lastRead < READ_INTERVAL_MS) {
+        if (!force && now - lastRead < READ_INTERVAL_MS) return;
+        lastRead = now;
+        if (bridge == null || helper == null || !helper.isAlive()) {
+            resetTrack();
             return;
         }
-        lastRead = now;
-        String previousCoverKey = coverTrackKey;
-        readState(now);
-        String key = coverTrackKey();
-        boolean coverTrackChanged = !key.equals(previousCoverKey);
-        if (coverTrackChanged) {
-            boolean hadTrack = !previousCoverKey.isEmpty();
-            if (hadTrack && !key.isEmpty()) {
-                // The helper writes the new cover after the state file, so the stamp of
-                // the picture on disk still belongs to the previous track for a moment.
-                coverPending = true;
-                coverPendingAt = now;
-                staleCoverModified = coverModified;
-                staleCoverSize = coverSize;
-            } else {
-                coverPending = false;
-            }
-            coverTrackKey = key;
-            // Drop the old texture right away: the panel draws the MEDIA placeholder
-            // instead of the previous track's art while the new one is being written.
+        MediaBridgeProtocol.Sample next;
+        try {
+            next = bridge.read();
+        } catch (IOException ignored) {
+            // Missing, incomplete or in the middle of an atomic publication.
+            next = null;
+        }
+        if (!motion.keepTrack(now, next != null)) {
+            resetTrack();
+            return;
+        }
+        if (next == null) return;
+        boolean changed = !next.sameTrack(current);
+        if (changed) {
+            coverTrackKey = next.source() + ":" + next.track();
             clearCover();
         }
-        // A new track must pick its own cover up on this very refresh, even inside the
-        // cover retry window; the stamp check still avoids re-uploading the same art.
-        refreshCover(now, force || coverTrackChanged);
+        updateClock(next, changed, now);
+        current = next;
+        artist = next.artist();
+        refreshCover(next.sha());
     }
 
-    /** Title + artist identity of the current track; empty when nothing is playing. */
-    private String coverTrackKey() {
-        if (title.isEmpty()) {
-            return "";
-        }
-        return title + '\u0000' + artist;
+    private void updateClock(MediaBridgeProtocol.Sample next, boolean trackChanged, long now) {
+        clock.update(next, trackChanged, now);
+        title = next.title();
     }
 
-    /**
-     * Reads media.txt and feeds it into the widget. Returns true when the track itself
-     * changed, so the caller can reload the cover immediately.
-     */
-    private boolean readState(long now) {
-        if (helper == null || (!helper.isAlive() && !helperWroteState)) {
-            // No usable helper process: never show a track read from a file that nothing
-            // updates (a failed start, or a helper that died before its first sample).
-            resetTrack();
-            return false;
-        }
-        Path state = stateFile();
-        long modified;
-        try {
-            if (Files.notExists(state)) {
-                // No file at all means the helper has no track: the pill shows "нет
-                // трека" instead of keeping the previous title on screen.
-                resetTrack();
-                return false;
-            }
-            modified = Files.getLastModifiedTime(state).toMillis();
-        } catch (IOException exception) {
-            resetTrack();
-            return false;
-        }
-        if (modified < helperStartAt && now - helperStartAt > HELPER_GRACE_MS) {
-            // The file predates the running helper and was not rewritten within the grace
-            // window: the helper is stuck, so the leftover track from an earlier run is
-            // not current and must not stay on screen.
-            if (!staleStateLogged) {
-                staleStateLogged = true;
-                CheatClient.LOGGER.warn("Media helper has not written {} yet; the media widget "
-                        + "shows 'нет трека'. Media log: {}", STATE_FILE, logFile());
-            }
-            resetTrack();
-            return false;
-        }
-        if (modified >= helperStartAt) {
-            helperWroteState = true;
-        }
-        byte[] raw;
-        try {
-            raw = Files.readAllBytes(state);
-        } catch (IOException exception) {
-            resetTrack();
-            return false;
-        }
-        if (raw.length == 0) {
-            // The helper writes the whole file in one go; an empty read is a torn read
-            // while it replaces the file. Keep the sample already on screen.
-            return false;
-        }
-        String text = new String(raw, StandardCharsets.UTF_8);
-        // The helper writes UTF-8 without a BOM; old or foreign files may carry one.
-        if (text.charAt(0) == '\uFEFF') {
-            text = text.substring(1);
-        }
-        String[] lines = text.split("\\R", -1);
-        String first = lines.length > 0 ? lines[0].trim() : "";
-        if (first.isEmpty() && !title.isEmpty() && lines.length > 4
-                && parseSeconds(lines, 4) > 0.0) {
-            // A sample with an empty title but a real timeline is not "no track": the old
-            // helper wrote exactly that when the WinRT metadata call timed out (media.txt
-            // showed ""/""/"playing"/0.4/171.1) and the panel dropped to "нет трека"
-            // while the music was still playing. Keep the title/artist already on screen
-            // and only advance the clock; the helper itself now falls back to the last
-            // known values, so this only has to cover files written by an older build.
-            if (!emptyTitleLogged) {
-                emptyTitleLogged = true;
-                CheatClient.LOGGER.warn("Media helper wrote an empty title for a playing track; "
-                        + "keeping '{}'. Media log: {}", title, logFile());
-            }
-            String nextStatus = lines.length > 2 ? lines[2].trim() : "";
-            double nextDuration = parseSeconds(lines, 4);
-            double nextPosition = parseSeconds(lines, 3);
-            if (nextPosition <= 0.0) {
-                // A missing position must not rewind the timecode: keep the local clock.
-                nextPosition = displayedPosition(now);
-            }
-            updateClock(title, nextStatus, nextPosition, nextDuration, now);
-            return false;
-        }
-        if (first.isEmpty() || first.equalsIgnoreCase("none")) {
-            resetTrack();
-            return false;
-        }
-        String nextTitle = first;
-        String nextArtist = lines.length > 1 ? lines[1].trim() : "";
-        String nextStatus = lines.length > 2 ? lines[2].trim() : "";
-        // Lines 4 and 5 are the position and the track length in seconds. A file written
-        // by an older helper has only three lines; such a sample must not blank a
-        // timeline the same track already has, otherwise a leftover helper process that
-        // still rewrites media.txt makes the timecode flash back to "--:--".
-        boolean hasTimeline = lines.length > 4 && !lines[4].trim().isEmpty();
-        if (!hasTimeline && durationSeconds > 0.0
-                && nextTitle.equals(title) && nextArtist.equals(artist)) {
-            return false;
-        }
-        double nextDuration = hasTimeline ? parseSeconds(lines, 4) : 0.0;
-        double nextPosition = hasTimeline ? parseSeconds(lines, 3) : 0.0;
-        if (nextDuration <= 0.0) {
-            nextPosition = 0.0;
-        } else {
-            nextPosition = Math.max(0.0, Math.min(nextPosition, nextDuration));
-        }
-        boolean trackChanged = !nextTitle.equals(title);
-        updateClock(nextTitle, nextStatus, nextPosition, nextDuration, now);
-        artist = nextArtist;
-        return trackChanged;
-    }
+    /** The same clock drives rendering, playback nudges and the isolated regression checks. */
+    static final class PlaybackClock {
+        // SMTC can accept a command before its position changes. A repeated ACK must
+        // never renew this window; the command timeout also bounds a late first ACK.
+        private static final long SEEK_SETTLE_MS = 1_250L;
+        long pendingSeek;
+        private long pendingSeekAt;
+        private long acceptedAt = -1;
+        private double seekTarget;
+        private String status = "";
+        /**
+         * Baseline playback position in seconds (the last value the helper reported, or the
+         * value the local clock was reset to) and the wall-clock millis of that baseline.
+         * While playing the shown timecode is this baseline plus the time elapsed since;
+         * while paused it is the baseline itself.
+         */
+        private double positionSeconds;
+        private long positionAt;
+        /**
+         * A real SMTC position the shown clock is gliding towards after a re-sync, in
+         * seconds. {@link Double#NaN} means "no re-sync running"; the value is chosen only
+         * when the difference to the shown clock exceeds {@link #MAX_CLOCK_STEP_SECONDS}, so
+         * the timecode moves by at most one second per tick until it agrees with SMTC.
+         */
+        private double resyncTarget = Double.NaN;
+        /** Track length in seconds; zero when SMTC has no timeline. */
+        private double durationSeconds;
+        /** Last value actually read from media.txt, used to notice a moving SMTC position. */
+        private double lastReportedPosition = -1.0;
 
-    /**
-     * Feeds one helper sample into the local playback clock.
-     *
-     * <p>The shown clock is the anchor ({@link #positionSeconds} at {@link #positionAt})
-     * plus the wall-clock time since the anchor while playing, and exactly the anchor
-     * while paused. A play/pause change therefore rebases the anchor on the value that is
-     * on screen <em>before</em> the new status is applied: a pause freezes the timecode at
-     * the value it had, and a resume continues from that value, so nothing is ever added
-     * for the paused interval. The status is handled before the reported position, so a
-     * position the media app syncs together with the status change (Yandex Music reports
-     * the real position when it pauses, not while it plays) can never yank the clock
-     * across the pause.
-     *
-     * <p>A reported position that moved is either steady playback or a re-synced
-     * timeline. A difference of at most {@link #MAX_CLOCK_STEP_SECONDS} seconds is adopted
-     * at once; a larger one only becomes {@link #resyncTarget} and
-     * {@link #stepResync(long)} approaches it by at most one second per tick. A track
-     * change (title or length differs) starts the clock at the reported value.
-     */
-    private void updateClock(String nextTitle, String nextStatus, double nextPosition,
-                             double nextDuration, long now) {
-        boolean trackChanged = !title.equals(nextTitle)
-                || Math.abs(nextDuration - durationSeconds) > 0.5;
-        boolean statusChanged = !status.equalsIgnoreCase(nextStatus);
-        boolean playing = "playing".equalsIgnoreCase(nextStatus);
-        // What is on screen right now, before this sample is applied.
-        double shown = displayedPosition(now);
-        if (trackChanged) {
-            // New track (or the length appeared/disappeared): the old anchor is useless.
-            positionSeconds = nextPosition;
-            positionAt = now;
-            lastReportedPosition = nextPosition;
+        void reset() {
+            pendingSeek = 0;
+            acceptedAt = -1;
+            status = "";
+            positionSeconds = 0.0;
+            positionAt = 0L;
             resyncTarget = Double.NaN;
-        } else {
-            if (statusChanged) {
-                // Freeze on the shown value first: pause keeps the timecode where it was
-                // and resume continues from it, so the paused interval is never counted.
-                positionSeconds = shown;
-                positionAt = now;
-                resyncTarget = Double.NaN;
+            durationSeconds = 0.0;
+            lastReportedPosition = -1.0;
+        }
+
+        void seek(long request, double target, long now) {
+            pendingSeek = request;
+            pendingSeekAt = now;
+            acceptedAt = -1;
+            // The wire command has integer seconds; preserve fractional feedback until confirmed.
+            seekTarget = Math.min(durationSeconds, Math.round(target));
+            anchor(target, now);
+        }
+
+        private void anchor(double seconds, long now) {
+            positionSeconds = seconds;
+            positionAt = now;
+            resyncTarget = Double.NaN;
+        }
+
+        private boolean seekSettled(MediaBridgeProtocol.Sample sample, long now) {
+            long age = now - pendingSeekAt;
+            if (sample.seekAck() == -pendingSeek || age >= MediaBridgeProtocol.COMMAND_TIMEOUT_MS) {
+                return true; // explicit refusal, no response, or no usable position after acceptance
             }
-            if (Math.abs(nextPosition - lastReportedPosition) > POSITION_EPSILON) {
+            if (sample.seekAck() == pendingSeek) {
+                if (acceptedAt < 0) acceptedAt = now;
+                double offset = sample.position() - seekTarget;
+                // Do not mistake a previous command's delayed position for this command.
+                if (Math.abs(offset) <= POSITION_EPSILON
+                        || ("playing".equals(sample.status()) && offset >= 0 && offset <= age / 1000.0 + 0.25)) {
+                    return true;
+                }
+            }
+            return acceptedAt >= 0 && now - acceptedAt >= SEEK_SETTLE_MS;
+        }
+
+        void update(MediaBridgeProtocol.Sample next, boolean trackChanged, long now) {
+            double nextDuration = next.duration(), nextPosition = next.position();
+            boolean statusChanged = !status.equalsIgnoreCase(next.status());
+            boolean playing = "playing".equalsIgnoreCase(next.status());
+            trackChanged |= Math.abs(nextDuration - durationSeconds) > 0.5;
+            if (trackChanged || nextDuration <= 0 || (pendingSeek != 0 && seekSettled(next, now))) {
+                // A failed/stale seek must also restore an unchanged (paused) source position.
+                pendingSeek = 0;
+                acceptedAt = -1;
                 lastReportedPosition = nextPosition;
-                if (playing) {
-                    double difference = nextPosition - displayedPosition(now);
-                    if (Math.abs(difference) <= MAX_CLOCK_STEP_SECONDS) {
-                        // Steady playback or a seek: agree with SMTC at once.
-                        positionSeconds = nextPosition;
-                        positionAt = now;
-                        resyncTarget = Double.NaN;
-                    } else {
-                        // A re-synced timeline: approach it 1 s per tick, never jump.
-                        resyncTarget = nextPosition;
+                anchor(nextDuration > 0 ? nextPosition : 0, now);
+            } else {
+                // Rebase before applying the new status. Never accumulate the paused interval.
+                if (statusChanged) anchor(displayedPosition(now), now);
+                if (pendingSeek != 0) {
+                    // Keep the latest fallback even if the helper misses subsequent publications.
+                    lastReportedPosition = nextPosition;
+                } else if (Math.abs(nextPosition - lastReportedPosition) > POSITION_EPSILON) {
+                    lastReportedPosition = nextPosition;
+                    if (!playing && !statusChanged) {
+                        anchor(nextPosition, now); // external seek while already paused
+                    } else if (playing) {
+                        if (Math.abs(nextPosition - displayedPosition(now)) <= MAX_CLOCK_STEP_SECONDS) {
+                            anchor(nextPosition, now);
+                        } else {
+                            resyncTarget = nextPosition;
+                        }
                     }
                 }
             }
-        }
-        title = nextTitle;
-        status = nextStatus;
-        durationSeconds = nextDuration;
-        if (nextDuration <= 0.0) {
-            positionSeconds = 0.0;
-            positionAt = now;
-            resyncTarget = Double.NaN;
-        } else {
-            positionSeconds = Math.max(0.0, Math.min(positionSeconds, nextDuration));
+            status = next.status();
+            durationSeconds = nextDuration;
+            positionSeconds = Math.clamp(positionSeconds, 0.0, durationSeconds);
             if (!Double.isNaN(resyncTarget)) {
-                resyncTarget = Math.max(0.0, Math.min(resyncTarget, nextDuration));
+                resyncTarget = Math.clamp(resyncTarget, 0.0, durationSeconds);
             }
         }
-    }
 
-    /**
-     * Glides the shown clock towards {@link #resyncTarget} by at most
-     * {@link #MAX_CLOCK_STEP_SECONDS} per tick, so a real SMTC position that appears after
-     * a frozen timeline never makes the timecode jump by the whole difference. Runs from
-     * the client tick, i.e. 20 times a second; when the target is within one step the
-     * clock is simply anchored on it. Pausing, seeking and a track change cancel the
-     * glide.
-     */
-    private void stepResync(long now) {
-        if (Double.isNaN(resyncTarget)) {
-            return;
-        }
-        if (durationSeconds <= 0.0 || !"playing".equalsIgnoreCase(status)) {
-            resyncTarget = Double.NaN;
-            return;
-        }
-        double shown = displayedPosition(now);
-        double difference = resyncTarget - shown;
-        if (Math.abs(difference) <= MAX_CLOCK_STEP_SECONDS) {
-            positionSeconds = Math.max(0.0, Math.min(resyncTarget, durationSeconds));
+        /**
+         * Glides the shown clock towards {@link #resyncTarget} by at most
+         * {@link #MAX_CLOCK_STEP_SECONDS} per tick, so a real SMTC position that appears after
+         * a frozen timeline never makes the timecode jump by the whole difference. Runs from
+         * the client tick, i.e. 20 times a second; when the target is within one step the
+         * clock is simply anchored on it. Pausing, seeking and a track change cancel the
+         * glide.
+         */
+        void stepResync(long now) {
+            // Polling can fail for an entire command window. Never leave an optimistic
+            // seek stuck on screen just because no further usable file was published.
+            if (pendingSeek != 0 && now - pendingSeekAt >= MediaBridgeProtocol.COMMAND_TIMEOUT_MS) {
+                pendingSeek = 0;
+                acceptedAt = -1;
+                anchor(Math.clamp(lastReportedPosition, 0.0, durationSeconds), now);
+            }
+            if (Double.isNaN(resyncTarget)) {
+                return;
+            }
+            if (durationSeconds <= 0.0 || !"playing".equalsIgnoreCase(status)) {
+                resyncTarget = Double.NaN;
+                return;
+            }
+            double shown = displayedPosition(now);
+            double difference = resyncTarget - shown;
+            if (Math.abs(difference) <= MAX_CLOCK_STEP_SECONDS) {
+                positionSeconds = Math.max(0.0, Math.min(resyncTarget, durationSeconds));
+                positionAt = now;
+                resyncTarget = Double.NaN;
+                return;
+            }
+            double step = Math.copySign(MAX_CLOCK_STEP_SECONDS, difference);
+            positionSeconds = Math.max(0.0, Math.min(shown + step, durationSeconds));
             positionAt = now;
-            resyncTarget = Double.NaN;
-            return;
         }
-        double step = Math.copySign(MAX_CLOCK_STEP_SECONDS, difference);
-        positionSeconds = Math.max(0.0, Math.min(shown + step, durationSeconds));
-        positionAt = now;
-    }
 
-    /**
-     * Playback position to show. While playing it is the anchor plus the wall-clock time
-     * since it, clamped to the track length; while paused (or without a timeline) it is
-     * the anchor itself, so a paused clock never advances.
-     */
-    private double displayedPosition(long now) {
-        double base = Math.max(0.0, Math.min(positionSeconds, durationSeconds));
-        if (durationSeconds <= 0.0 || !"playing".equalsIgnoreCase(status)) {
-            return base;
-        }
-        return Math.min(durationSeconds, base + Math.max(0L, now - positionAt) / 1000.0);
-    }
-
-    /** Reads one non-negative finite seconds value from a media.txt line, or zero. */
-    private static double parseSeconds(String[] lines, int index) {
-        if (index >= lines.length) {
-            return 0.0;
-        }
-        String value = lines[index].trim();
-        if (value.isEmpty()) {
-            return 0.0;
-        }
-        try {
-            double seconds = Double.parseDouble(value);
-            return Double.isFinite(seconds) && seconds > 0.0 ? seconds : 0.0;
-        } catch (NumberFormatException ignored) {
-            return 0.0;
+        /**
+         * Playback position to show. While playing it is the anchor plus the wall-clock time
+         * since it, clamped to the track length; while paused (or without a timeline) it is
+         * the anchor itself, so a paused clock never advances.
+         */
+        double displayedPosition(long now) {
+            double base = Math.max(0.0, Math.min(positionSeconds, durationSeconds));
+            if (durationSeconds <= 0.0 || !"playing".equalsIgnoreCase(status)) {
+                return base;
+            }
+            return Math.min(durationSeconds, base + Math.max(0L, now - positionAt) / 1000.0);
         }
     }
 
     /**
      * Raw GLFW key read instead of a key callback: this runs from the client tick, which
      * keeps ticking while a screen (the ClickGUI) is open, while vanilla drops key state
-     * for the game in that case. That is what makes the media keys work with the GUI open.
+     * for the game in that case. The HUD editor suppresses commands but still updates
+     * the key edges, so a held nudge key cannot control playback when the editor closes.
      */
-    private void pollKeys(long now) {
+    private void pollKeys(long now, boolean allowCommands) {
         if (mc.getWindow() == null) {
             return;
         }
@@ -1554,7 +1123,7 @@ public class MediaPlayer extends HudWidget {
         int pauseKey = pause.get();
         if (pauseKey != GLFW.GLFW_KEY_UNKNOWN) {
             boolean down = GLFW.glfwGetKey(handle, pauseKey) == GLFW.GLFW_PRESS;
-            if (down && !pauseWasDown) {
+            if (allowCommands && down && !pauseWasDown) {
                 command("playpause");
             }
             pauseWasDown = down;
@@ -1562,7 +1131,7 @@ public class MediaPlayer extends HudWidget {
         int nextKey = next.get();
         if (nextKey != GLFW.GLFW_KEY_UNKNOWN) {
             boolean down = GLFW.glfwGetKey(handle, nextKey) == GLFW.GLFW_PRESS;
-            if (down && !nextWasDown) {
+            if (allowCommands && down && !nextWasDown) {
                 command("next");
             }
             nextWasDown = down;
@@ -1570,7 +1139,7 @@ public class MediaPlayer extends HudWidget {
         int prevKey = prev.get();
         if (prevKey != GLFW.GLFW_KEY_UNKNOWN) {
             boolean down = GLFW.glfwGetKey(handle, prevKey) == GLFW.GLFW_PRESS;
-            if (down && !prevWasDown) {
+            if (allowCommands && down && !prevWasDown) {
                 command("prev");
             }
             prevWasDown = down;
@@ -1578,7 +1147,7 @@ public class MediaPlayer extends HudWidget {
         int seekBackKey = seekBack.get();
         if (seekBackKey != GLFW.GLFW_KEY_UNKNOWN) {
             boolean down = GLFW.glfwGetKey(handle, seekBackKey) == GLFW.GLFW_PRESS;
-            if (down && !seekBackWasDown) {
+            if (allowCommands && down && !seekBackWasDown) {
                 seekBy(now, -SEEK_STEP_SECONDS);
             }
             seekBackWasDown = down;
@@ -1586,7 +1155,7 @@ public class MediaPlayer extends HudWidget {
         int seekForwardKey = seekForward.get();
         if (seekForwardKey != GLFW.GLFW_KEY_UNKNOWN) {
             boolean down = GLFW.glfwGetKey(handle, seekForwardKey) == GLFW.GLFW_PRESS;
-            if (down && !seekForwardWasDown) {
+            if (allowCommands && down && !seekForwardWasDown) {
                 seekBy(now, SEEK_STEP_SECONDS);
             }
             seekForwardWasDown = down;
@@ -1599,7 +1168,7 @@ public class MediaPlayer extends HudWidget {
      * read from media.txt, so a seek always starts from the timecode the player sees.
      */
     private void seekBy(long now, double deltaSeconds) {
-        seekTo(displayedPosition(now) + deltaSeconds);
+        seekTo(clock.displayedPosition(now) + deltaSeconds);
     }
 
     /**
@@ -1613,151 +1182,75 @@ public class MediaPlayer extends HudWidget {
      * seek agrees with the new anchor, so no glide is started.
      */
     private void seekTo(double seconds) {
-        double target = Math.max(0.0, seconds);
-        if (durationSeconds > 0.0) {
-            target = Math.min(target, durationSeconds);
-        }
-        positionSeconds = target;
-        positionAt = System.currentTimeMillis();
-        resyncTarget = Double.NaN;
-        command("seek:" + Math.round(target));
+        if (clock.durationSeconds <= 0.0) return;
+        double target = Math.clamp(seconds, 0.0, clock.durationSeconds);
+        long request = command("seek:" + Math.round(target));
+        if (request == 0) return;
+        clock.seek(request, target, System.currentTimeMillis());
+        motion.progress = clock.durationSeconds > 0 ? (float) (target / clock.durationSeconds) : 0f;
     }
 
-    /**
-     * Handles a click on the player panel. The ClickGUI and the inventory mixin call this
-     * before their own hit testing and consume the click when it returns true, so the
-     * transport buttons never fall through to a GUI element or an inventory slot drawn
-     * underneath - and a click outside the panel returns false, leaving vanilla alone.
-     *
-     * <p>The zones are derived from the same scaled {@link MediaLayout} the renderer uses:
-     * the three transport buttons are their own hit squares, the bar seeks proportionally
-     * (with a small grab margin so a 1 px bar stays clickable), the cover toggles playback
-     * and every other click inside the panel is swallowed. The empty "нет трека" panel
-     * draws no player rows, so it only swallows.
-     *
-     * @return true when the point is inside the player panel, i.e. the click was consumed
-     */
+    /** Only the actual on-screen container overlay owns playback clicks.
+     * The editor always owns its drag; a hidden empty player has no input surface. */
     public boolean handleClick(double mouseX, double mouseY, int button) {
-        if (mc.currentScreen instanceof ClickGuiScreen) {
-            // The panel is not drawn while the ClickGUI is open, so it must not claim
-            // clicks there either: those belong to the GUI's own cards and rows.
-            return false;
-        }
-        // The HUD only draws with a player in the world; a stale rect from the last
-        // session must not swallow menu clicks.
-        if (!isEnabled() || mc.player == null) {
-            return false;
-        }
-        MediaLayout l = layoutFor(timecodeText(displayedPosition(System.currentTimeMillis()),
-                durationSeconds));
-        int x = panelLeft(l.width());
-        int y = screenY();
-        if (mouseX < x || mouseX >= x + l.width()
-                || mouseY < y || mouseY >= y + l.height()) {
-            return false;
-        }
-        if (button != 0) {
-            // Right/middle clicks over the panel are consumed but do nothing.
-            return true;
-        }
-        if (title.isEmpty()) {
-            // The empty panel draws no cover, bar or buttons: nothing to press there.
-            return true;
-        }
-        // Transport buttons: their hit square is exactly the glyph's 20x20 (scaled) box,
-        // checked first so the bar grab margin cannot steal a button click.
-        int buttonsTop = y + l.buttonTop();
-        for (int index = 0; index < 3; index++) {
-            int left = x + l.buttonX() + index * l.buttonStep();
-            if (mouseX >= left && mouseX < left + l.buttonSize()
-                    && mouseY >= buttonsTop && mouseY < buttonsTop + l.buttonSize()) {
-                command(index == 0 ? "prev" : index == 1 ? "playpause" : "next");
-                return true;
+        if (!isEnabled() || mc.player == null || mc.options.hudHidden || HudEditor.isOpen()
+                || !(mc.currentScreen instanceof HandledScreen<?>)
+                || !MediaLayout.visible(false, title.isEmpty(), hideWithoutMusic.get())) return false;
+        // Input can arrive between frames. Do not advance time, switch control
+        // layouts, or dispatch a command for a new track beneath an old frame.
+        MediaLayout l = rendered;
+        if (l == null) return false;
+        double dx = mouseX - renderedX, dy = mouseY - renderedY;
+        MediaLayout.Hit hit = hit(l, dx, dy);
+        if (hit == MediaLayout.Hit.OUTSIDE) return false;
+        if (button != 0 || title.isEmpty() || !coverTrackKey.equals(renderedKey)) return true;
+        switch (hit) {
+            case PREVIOUS -> command("prev");
+            case PLAY, COVER -> command("playpause");
+            case NEXT -> command("next");
+            case SEEK -> {
+                if (clock.durationSeconds > 0) seekTo(l.seekFraction(dx) * clock.durationSeconds);
             }
+            default -> { /* Swallow clicks over the rest of the card. */ }
         }
-        // The bar seeks proportionally to the clicked fraction of its scaled width.
-        int barX = x + l.barX();
-        int barY = y + l.barY();
-        int barGrab = Math.max(1, Math.round(l.barHeight() * 0.25f));
-        if (durationSeconds > 0.0
-                && mouseX >= barX && mouseX < barX + l.barWidth()
-                && mouseY >= barY - barGrab && mouseY < barY + l.barHeight() + barGrab) {
-            double fraction = Math.max(0.0, Math.min(1.0,
-                    (mouseX - barX) / (double) l.barWidth()));
-            seekTo(fraction * durationSeconds);
-            return true;
-        }
-        if (mouseX >= x + l.coverX() && mouseX < x + l.coverX() + l.coverSize()
-                && mouseY >= y + l.coverY() && mouseY < y + l.coverY() + l.coverSize()) {
-            // The cover: a click there toggles playback.
-            command("playpause");
-        }
-        // Any other click inside the panel is swallowed, so it cannot reach a GUI element
-        // or a container slot drawn underneath.
         return true;
     }
 
-    /** Writes one command for this session's helper, which deletes the file when read. */
-    private void command(String action) {
+    private long command(String action) {
+        if (motion.missing() || bridge == null || current == null || helper == null || !helper.isAlive()
+                || !activeFilter.equals(filter())) return 0;
         try {
-            Files.writeString(commandFile(), action, StandardCharsets.UTF_8);
-        } catch (IOException ignored) {
+            return bridge.enqueue(current.source(), current.track(), action);
+        } catch (IOException exception) {
+            logHelperProblem("Media command could not be queued: {}", exception.toString());
+            return 0;
         }
     }
 
     private static final String SCRIPT = """
-            param([string] $Token = '')
-            $ErrorActionPreference = 'SilentlyContinue'
+            $ErrorActionPreference = 'Stop'
             $dir = Split-Path -Parent $MyInvocation.MyCommand.Path
             $state = Join-Path $dir 'media.txt'
             $cover = Join-Path $dir 'media-cover.png'
-            # One fixed token per client session names this helper's command and heartbeat
-            # files and tells it which other helpers belong to the same client. A helper of
-            # another client (another token) is a different media bridge and must stay alive:
-            # with two running clients their helpers used to kill each other on every start.
-            $token = $Token
-            if (-not $token) { $token = $env:CHEATCLIENT_MEDIA_TOKEN }
-            if (-not $token) { $token = 'default' }
-            $heartbeat = Join-Path $dir ('media-' + $token + '.hb')
-            $cmd = Join-Path $dir ('media-' + $token + '.cmd')
-            # Written before the takeover below, so a helper started at the same moment
-            # already looks alive to the others instead of looking stale.
-            try { [System.IO.File]::WriteAllText($heartbeat, [string]$PID) } catch { }
-            # A closed or crashed client leaves its helper process behind, because a JVM
-            # does not kill its children, and a helper killed in the middle of a WinRT call
-            # can leave the shared SMTC broker in a state where every later metadata call
-            # hangs until the COM message filter cancels it after ~10 s. Such leftovers are
-            # replaced, but only when they are ours (same token) or demonstrably dead: older
-            # than 30 s without a heartbeat refresh. A live helper with another token (the
-            # second client) keeps running.
+            # Keep a handle to THIS JVM. No process enumeration, takeover or cross-client files.
             try {
-                $scriptPath = $MyInvocation.MyCommand.Path.ToLowerInvariant()
-                $self = $PID
-                $now = Get-Date
-                Get-ChildItem -Path $dir -Filter 'media-*.hb' |
-                    Where-Object { (($now - $_.LastWriteTime).TotalSeconds) -gt 30 } |
-                    ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force }
-                Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" |
-                    Where-Object { $_.ProcessId -ne $self -and $_.CommandLine -and $_.CommandLine.ToLowerInvariant().Contains($scriptPath) } |
-                    ForEach-Object {
-                        $otherToken = ''
-                        if ($_.CommandLine -match '-Token\\s+([A-Za-z0-9]+)') { $otherToken = $Matches[1] }
-                        $sameToken = ($otherToken -ne '' -and $otherToken -eq $token)
-                        $alive = $false
-                        if (-not $sameToken -and $otherToken -ne '') {
-                            $otherHeartbeat = Join-Path $dir ('media-' + $otherToken + '.hb')
-                            if (Test-Path -LiteralPath $otherHeartbeat) {
-                                $alive = (($now - (Get-Item -LiteralPath $otherHeartbeat).LastWriteTime).TotalSeconds) -lt 30
-                            }
-                        }
-                        $ageSeconds = ($now - $_.CreationDate).TotalSeconds
-                        if ($sameToken -or (($ageSeconds -gt 30) -and (-not $alive))) {
-                            Stop-Process -Id $_.ProcessId -Force
-                        }
-                    }
-            } catch { }
+                $owner = [Diagnostics.Process]::GetProcessById([int]$env:CHEATCLIENT_MEDIA_OWNER)
+                [void]$owner.Handle
+            } catch { exit 1 }
+            function Publish-Bytes([string] $path, [byte[]] $bytes) {
+                $tmp = $path + '.tmp'
+                [IO.File]::WriteAllBytes($tmp, $bytes)
+                if ([IO.File]::Exists($path)) {
+                    [IO.File]::Replace($tmp, $path, [System.Management.Automation.Language.NullString]::Value)
+                } else {
+                    [IO.File]::Move($tmp, $path)
+                }
+            }
             function Save-State([string] $text) {
-                [System.IO.File]::WriteAllText($state, $text, (New-Object System.Text.UTF8Encoding($false)))
+                Publish-Bytes $state ([Text.Encoding]::UTF8.GetBytes($text))
+            }
+            function One-Line([string] $value) {
+                return ($value.Replace("`r", ' ').Replace("`n", ' ')).Trim()
             }
             # The mod appends this helper's stdout to media.log, so Write-Output is the
             # diagnostic channel: a timeout or an empty metadata sample is logged there
@@ -1796,43 +1289,41 @@ public class MediaPlayer extends HudWidget {
                     throw 'WinRT call timed out'
                 }
             }
-            function Get-Sha256([byte[]] $bytes) {
-                $sha = [System.Security.Cryptography.SHA256]::Create()
-                try { return [BitConverter]::ToString($sha.ComputeHash($bytes)) } finally { $sha.Dispose() }
-            }
             function Save-Cover([byte[]] $bytes) {
-                if ($bytes.Length -lt 8) { return }
-                # Rewrite only when the picture changed: the mod watches the file stamp
-                # and would otherwise re-upload the texture twice a second.
-                if (Test-Path $cover) {
-                    $old = [System.IO.File]::ReadAllBytes($cover)
-                    if ($old.Length -eq $bytes.Length -and (Get-Sha256 $old) -eq (Get-Sha256 $bytes)) { return }
-                }
-                $tmp = $cover + '.tmp'
-                [System.IO.File]::WriteAllBytes($tmp, $bytes)
-                Move-Item -LiteralPath $tmp -Destination $cover -Force
+                if ($bytes.Length -lt 8) { throw 'empty thumbnail' }
+                $sha = [Security.Cryptography.SHA256]::Create()
+                try { $digest = [BitConverter]::ToString($sha.ComputeHash($bytes)).Replace('-', '') }
+                finally { $sha.Dispose() }
+                Publish-Bytes $cover $bytes
+                return $digest
             }
             function Update-Cover($props) {
                 $thumbnail = $props.Thumbnail
                 if ($null -eq $thumbnail) { throw 'no thumbnail in media properties' }
                 $coverType = [Windows.Storage.Streams.IRandomAccessStreamWithContentType,Windows.Storage.Streams,ContentType=WindowsRuntime]
                 $stream = Await ($thumbnail.OpenReadAsync()) $coverType 2000
-                $net = $asStreamForRead.Invoke($null, @($stream))
                 $memory = New-Object System.IO.MemoryStream
-                try { $net.CopyTo($memory) } finally { $net.Dispose() }
-                $bytes = $memory.ToArray()
-                $memory.Dispose()
-                Save-Cover $bytes
+                $net = $null
+                try {
+                    $net = $asStreamForRead.Invoke($null, @($stream))
+                    $net.CopyTo($memory)
+                    Save-Cover ($memory.ToArray())
+                } finally {
+                    $memory.Dispose()
+                    if ($null -ne $net) { $net.Dispose() } else { $stream.Dispose() }
+                }
             }
             $null = [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager,Windows.Media.Control,ContentType=WindowsRuntime]
-            $coverKey = ''
-            $coverDone = $false
+            $sourceId = ''
+            $wasAmbiguous = $false
+            $sourceGeneration = [long]0
+            $trackGeneration = [long]0
+            $seekAck = [long]0
+            $coverSha = ''
             $lastCoverError = ''
-            # Last good sample: an empty or timed-out metadata read must never blank the
-            # title/artist (the HUD showed "нет трека" while music was playing), and the
-            # position/length keep the timecode instead of resetting it to "--:--".
             $lastTitle = ''
             $lastArtist = ''
+            $lastAlbum = ''
             $lastStatus = 'paused'
             $position = 0
             $duration = 0
@@ -1857,7 +1348,7 @@ public class MediaPlayer extends HudWidget {
             $manager = $null
             $session = $null
             $sessionRefreshAt = [long]0
-            while ($true) {
+            while (-not $owner.HasExited) {
                 $iterStart = $clock.ElapsedMilliseconds
                 $managerRequested = $false
                 try {
@@ -1880,36 +1371,34 @@ public class MediaPlayer extends HudWidget {
                             }
                         }
                         if ($picked -eq $null -and $sessions.Count -gt 0) { $picked = $sessions[0] }
+                        $pickedId = [string]$picked.SourceAppUserModelId
+                        # A new wrapper alone is not evidence that the one session of an app
+                        # changed. Use object identity only to disambiguate concurrent sessions.
+                        $matching = 0
+                        foreach ($candidate in $sessions) {
+                            if ($candidate.SourceAppUserModelId -ceq $pickedId) { $matching++ }
+                        }
+                        $ambiguous = ($matching -gt 1 -or $pickedId -eq '')
+                        $changed = $sourceGeneration -eq 0 -or $pickedId -cne $sourceId -or
+                                (($null -eq $session) -ne ($null -eq $picked))
+                        if (-not $changed -and $null -ne $picked -and ($wasAmbiguous -or $ambiguous)) {
+                            $changed = -not [object]::ReferenceEquals($session.PSObject.BaseObject, $picked.PSObject.BaseObject)
+                        }
+                        $wasAmbiguous = $ambiguous
+                        if ($changed) {
+                            # Never reuse title/artist, timeline, art or controls from another session.
+                            $sourceGeneration++
+                            $sourceId = $pickedId
+                            $lastTitle = $lastArtist = $lastAlbum = $coverSha = ''
+                            $lastStatus = 'paused'
+                            $position = $duration = $seekAck = 0
+                            $lastPropsLog = $lastCoverError = ''
+                            Save-State "none`n"
+                        }
                         $session = $picked
                         $sessionRefreshAt = $nowMs + 2000
                     }
-                    # The mod writes one command per key press or GUI click to this
-                    # session's own command file. It is read right before the session
-                    # check, so an existing session always gets the command even when the
-                    # media properties call below fails; the command is never left in the
-                    # file to fire twice.
-                    $action = ''
-                    if (Test-Path $cmd) {
-                        $action = Get-Content $cmd -Raw
-                        Remove-Item $cmd -Force
-                    }
-                    if ($session -eq $null) {
-                        Save-State "none`n"
-                        $lastPropsLog = ''
-                    } else {
-                        # Transport commands run before the (slow) properties/timeline
-                        # fetch, so a seek or a skip still happens if that fetch throws.
-                        if ($action) {
-                            if ($action -match 'playpause') { $null = Await ($session.TryTogglePlayPauseAsync()) ([bool]) }
-                            if ($action -match 'prev') { $null = Await ($session.TrySkipPreviousAsync()) ([bool]) }
-                            if ($action -match 'next') { $null = Await ($session.TrySkipNextAsync()) ([bool]) }
-                            # seek:<seconds> is an absolute jump; the mod sends the
-                            # current position +/-10s for the Seek Back / Forward keys.
-                            if ($action -match 'seek:\\s*([0-9]+(?:\\.[0-9]+)?)') {
-                                $ticks = [long]([double]$Matches[1] * 10000000)
-                                $null = Await ($session.TryChangePlaybackPositionAsync($ticks)) ([bool])
-                            }
-                        }
+                    if ($null -ne $session) {
                         $props = $null
                         $propsReason = ''
                         try {
@@ -1917,32 +1406,34 @@ public class MediaPlayer extends HudWidget {
                         } catch {
                             $propsReason = 'props-timeout'
                         }
-                        $title = ''
-                        $artist = ''
-                        if ($null -ne $props) {
-                            if (-not [string]::IsNullOrWhiteSpace([string]$props.Title)) { $title = [string]$props.Title }
-                            if (-not [string]::IsNullOrWhiteSpace([string]$props.Artist)) { $artist = [string]$props.Artist }
-                        }
-                        if ($title -eq '' -and $propsReason -eq '') { $propsReason = 'props-empty' }
+                        $title = One-Line $props.Title
                         if ($title -eq '') {
-                            # Never overwrite a known title/artist with an empty sample: a
-                            # timeout or an empty property set used to erase a playing
-                            # track from the HUD, and media.log now says which reason it was.
-                            $title = $lastTitle
-                            if ($artist -eq '') { $artist = $lastArtist }
+                            if ($propsReason -eq '') { $propsReason = 'props-empty' }
                             if ($propsReason -ne $lastPropsLog) {
                                 Write-PropsLog $propsReason $lastTitle
                                 $lastPropsLog = $propsReason
                             }
+                            # A temporary metadata failure can only reuse the same session's last sample.
+                            $title = $lastTitle
+                            $artist = $lastArtist
                         } else {
+                            $artist = One-Line $props.Artist
+                            $album = One-Line $props.AlbumTitle
+                            if ($title -cne $lastTitle -or $artist -cne $lastArtist -or $album -cne $lastAlbum) {
+                                $trackGeneration++
+                                $coverSha = $lastCoverError = ''
+                                $position = $duration = $seekAck = 0
+                                $lastStatus = 'paused'
+                            }
                             $lastTitle = $title
-                            if ($artist -eq '') { $artist = $lastArtist } else { $lastArtist = $artist }
+                            $lastArtist = $artist
+                            $lastAlbum = $album
                             $lastPropsLog = ''
                         }
-                        # Line 4 is the current position and line 5 the track length in
-                        # seconds. A failed timeline call keeps the last known values, so
-                        # the timecode does not fall back to "--:--" on a transient error.
+
+                        # Take a fresh timeline before seeking. On failure keep only this track's data.
                         $status = $lastStatus
+                        $timeline = $null
                         try {
                             $info = $session.GetPlaybackInfo()
                             if ($null -ne $info) { $status = 'paused'; if ($info.PlaybackStatus -eq 'Playing') { $status = 'playing' } }
@@ -1954,41 +1445,68 @@ public class MediaPlayer extends HudWidget {
                                 if ($duration -lt 0) { $duration = 0 }
                                 if ($duration -gt 0 -and $position -gt $duration) { $position = $duration }
                             }
-                        } catch { }
+                        } catch { $timeline = $null }
                         $lastStatus = $status
-                        $text = "$title`n$artist`n$status`n$position`n$duration"
-                        Save-State $text
-                        # Title/artist comparison is the cheap "track changed" test; the
-                        # thumbnail is the expensive part and is fetched only when that key
-                        # changes. Save-Cover hashes the bytes, so identical art never
-                        # rewrites the file on later polls, and an empty metadata sample
-                        # never deletes the cover of the track that is still on screen.
-                        $key = "$title|$artist"
-                        if ($null -ne $session) { $key = $key + '|' + $session.SourceAppUserModelId }
-                        $keyChanged = $key -ne $coverKey
-                        if ($keyChanged) {
-                            $coverKey = $key
-                            $coverDone = $false
-                            $lastCoverError = ''
+
+                        # Fixed-width names sort in click order. Delete before dispatch to avoid replays.
+                        # Refresh metadata between a successful skip and any subsequent seek.
+                        $ackAtRead = $seekAck
+                        # A missing timeline still contains the previous position. Do not
+                        # attach a success acknowledgement to that stale value.
+                        if ($ackAtRead -gt 0 -and ($null -eq $timeline -or $duration -le 0)) { $ackAtRead = 0 }
+                        foreach ($path in ([IO.Directory]::GetFiles($dir, '*.cmd') | Sort-Object)) {
+                            if ($owner.HasExited) { break }
+                            $id = [long][IO.Path]::GetFileNameWithoutExtension($path)
+                            $age = ([DateTime]::UtcNow - [IO.File]::GetLastWriteTimeUtc($path)).TotalMilliseconds
+                            $request = [IO.File]::ReadAllText($path)
+                            [IO.File]::Delete($path)
+                            if ($request -notmatch '^([0-9]+) ([0-9]+) (playpause|prev|next|seek:[0-9]+)$') { continue }
+                            if ([long]$Matches[1] -ne $sourceGeneration) { continue }
+                            $expectedTrack = [long]$Matches[2]
+                            $action = $Matches[3]
+                            if ($age -ge [long]$env:CHEATCLIENT_MEDIA_TIMEOUT) {
+                                if ($action.StartsWith('seek:')) { $seekAck = -$id }
+                                continue
+                            }
+                            if ($action -eq 'playpause') {
+                                $null = Await ($session.TryTogglePlayPauseAsync()) ([bool])
+                            } elseif ($action -eq 'prev') {
+                                if (Await ($session.TrySkipPreviousAsync()) ([bool])) { break }
+                            } elseif ($action -eq 'next') {
+                                if (Await ($session.TrySkipNextAsync()) ([bool])) { break }
+                            } else {
+                                $seekAck = -$id
+                                if ($expectedTrack -ne $trackGeneration -or $propsReason -ne '' -or
+                                        $null -eq $timeline -or $duration -le 0) { continue }
+                                # UI position is relative to StartTime; SMTC wants a timeline timestamp.
+                                $ticks = $timeline.StartTime.Ticks + [long]$action.Substring(5) * 10000000
+                                $ticks = [Math]::Min([long]$ticks, $timeline.EndTime.Ticks)
+                                if ($timeline.MaxSeekTime -gt $timeline.MinSeekTime) {
+                                    $ticks = [Math]::Max($timeline.MinSeekTime.Ticks, [Math]::Min($ticks, $timeline.MaxSeekTime.Ticks))
+                                }
+                                if (Await ($session.TryChangePlaybackPositionAsync($ticks)) ([bool])) { $seekAck = $id }
+                            }
                         }
-                        if (-not $coverDone -and $null -ne $props -and $propsReason -eq '') {
-                            try {
-                                Update-Cover $props
-                                $coverDone = $true
-                            } catch {
-                                # A missing cover is not fatal: the HUD falls back to the
-                                # MEDIA glyph. Drop stale art only when the track itself
-                                # changed, log the failure once instead of every poll.
-                                if ($keyChanged -and (Test-Path $cover)) { Remove-Item $cover -Force }
-                                $message = "$($title): $($_.Exception.Message)"
-                                if ($message -ne $lastCoverError) { Write-CoverLog $message }
-                                $lastCoverError = $message
+                        if ($title -ne '') {
+                            # Publish the new identity with NO cover before any slow thumbnail read.
+                            $text = "$title`n$artist`n$status`n$position`n$duration`n$trackGeneration`n"
+                            # The position above was sampled BEFORE dispatch. Confirm a successful
+                            # seek with the next poll, not with this pre-seek timestamp.
+                            if ($seekAck -lt 0) { $ackAtRead = $seekAck }
+                            $tail = "`n$ackAtRead`n$sourceGeneration"
+                            Save-State ($text + $coverSha + $tail)
+                            if (-not $coverSha -and $propsReason -eq '') {
+                                try {
+                                    $coverSha = Update-Cover $props
+                                    Save-State ($text + $coverSha + $tail)
+                                } catch {
+                                    $message = "$($title): $($_.Exception.Message)"
+                                    if ($message -ne $lastCoverError) { Write-CoverLog $message }
+                                    $lastCoverError = $message
+                                }
                             }
                         }
                         if ($propsReason -eq 'props-timeout') {
-                            # A timed-out WinRT call leaves the cached manager/session in a
-                            # state where the next call can fail the same way: recreate both
-                            # instead of continuing with a dead object.
                             $session = $null
                             $manager = $null
                         }
@@ -2023,10 +1541,6 @@ public class MediaPlayer extends HudWidget {
                 $wait = 250 - $iterMs
                 if ($wait -lt 50) { $wait = 50 }
                 if ($managerRequested -or $null -eq $manager) { $wait = 750 }
-                # This heartbeat tells the other client's helper (and future leftovers)
-                # that this process is alive, so a live helper with another token is never
-                # mistaken for a stale copy.
-                try { [System.IO.File]::WriteAllText($heartbeat, [string]$clock.ElapsedMilliseconds) } catch { }
                 Start-Sleep -Milliseconds $wait
             }
             """;

@@ -24,6 +24,13 @@ final class ModuleCard {
     private int pad;
     private int headH;
     private int panelRowsTop;
+    boolean favorite;
+    String query = "";
+    private int starX, starY;
+    boolean starHit(double mx, double my) {
+        int r = Math.max(4, m.dp(8));
+        return inside(mx, my, starX - r, starY - r, 2 * r, 2 * r);
+    }
     private int nameX;
     private int toggleX;
     private int toggleY;
@@ -36,16 +43,20 @@ final class ModuleCard {
     private String fullDescription = "";
     private int settingsTop;
     private boolean expanded;
-    private final Anim hover = new Anim(0f, 120f);
+    private final Anim hover = new Anim(0f, 160f);
     private final Anim toggle = new Anim(0f, 160f);
-    private final Anim expand = new Anim(0f, 180f);
+    private final Anim expand = new Anim(0f, 160f);
     private boolean laidOut;
     private GuiMetrics m = GuiMetrics.of(1f);
 
     ModuleCard(Module module) {
         this.module = module;
         for (Setting<?> setting : module.settings.all()) {
-            rows.add(new SettingRow(setting));
+            rows.add(new SettingRow(module, setting));
+        }
+        if (module instanceof com.he.cheatclient.module.render.PlayerESP
+                || module instanceof com.he.cheatclient.module.extras.Nametags) {
+            rows.add(new SettingRow(module, new OverheadSettingsLink()));
         }
     }
 
@@ -313,8 +324,18 @@ final class ModuleCard {
         int gap = m.dp(8);
         int topPad = Math.max(m.dp(1), pad - m.dp(1));
         int headBaseline = UiFont.NAME_BOLD.baselineInBox(y + topPad, headH);
-        int maxName = Math.max(m.dp(18), toggleX - nameX - tagW - gap - m.dp(6));
+        int maxName = Math.max(m.dp(18), toggleX - nameX - tagW - gap - m.dp(26));
         String name = UiFont.NAME_BOLD.trim(textRenderer, module.name, maxName);
+        starX = toggleX - m.dp(12);
+        starY = y + topPad + headH / 2;
+        UiFont.ICONS.drawCenteredY(context, textRenderer, favorite ? "\uE838" : "\uE83A", starX, starY,
+                favorite || starHit(mouseX, mouseY) ? Theme.ACCENT : Theme.TEXT_DIM);
+        int match = name.toLowerCase(Locale.ROOT).indexOf(query);
+        if (!query.isEmpty() && match >= 0 && match + query.length() <= name.length()) {
+            int left = nameX + UiFont.NAME_BOLD.width(textRenderer, name.substring(0, match));
+            int right = nameX + UiFont.NAME_BOLD.width(textRenderer, name.substring(0, match + query.length()));
+            context.fill(left, y + topPad, right, y + topPad + headH, Theme.alpha(Theme.ACCENT, 85));
+        }
         UiFont.NAME_BOLD.drawBaseline(context, textRenderer, name, nameX, headBaseline, Theme.TEXT);
 
         int actualName = UiFont.NAME_BOLD.width(textRenderer, name);

@@ -40,6 +40,8 @@ public enum UiFont {
     CLOSE("medium", 16.0f),
     HUD("medium", 8.5f),
     HUD_BOLD("semibold", 8.5f),
+    /** Overhead player labels: 9px at scale 1, with room for a 150% HUD setting. */
+    OVERHEAD("semibold", 13.5f),
     /** Media player track title (mockup "titleSize"). */
     HUD_TITLE("semibold", 9.5f),
     /** HUD icon glyphs at the mockup "iconSize"; one em advance per glyph. */
@@ -196,7 +198,7 @@ public enum UiFont {
     /** Centers the capital box on (centerX, centerY). For logo letters and avatar initials. */
     public void drawCenteredY(DrawContext context, net.minecraft.client.font.TextRenderer renderer,
                               String value, int centerX, int centerY, int color) {
-        drawCenteredBaseline(context, renderer, value, centerX, centerY + capHeight() / 2f, color);
+        drawCenteredBaseline(context, renderer, value, centerX, centerY + (this == ICONS ? ascent() - descent() : capHeight()) / 2f, color);
     }
 
     public void drawBaselineTracked(DrawContext context, net.minecraft.client.font.TextRenderer renderer,

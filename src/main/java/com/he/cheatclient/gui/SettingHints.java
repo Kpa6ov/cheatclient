@@ -25,6 +25,14 @@ final class SettingHints {
         HINTS.put("Disable On Death", "Выключаться после смерти.");
         HINTS.put("Hue", "Цвет акцента интерфейса.");
         HINTS.put("Opacity", "Прозрачность фона панелей.");
+        HINTS.put("Auto Collapse", "Сворачивает плеер на паузе. Наведи на плеер в инвентаре, чтобы открыть перемотку.");
+        HINTS.put("Host", "После смены адреса relay включите ClientChat заново.");
+        HINTS.put("Оформление HUD", "Предпросмотр экипировки и плашки имени. Редактор не включает модули.");
+        HINTS.put("ItemHudScale", "Масштаб экипировки и плашки имени, 70–150%.");
+        HINTS.put("Share Server", "Показывать участникам текущий публичный сервер и его адрес. По умолчанию выключено.");
+        HINTS.put("Message Sound", "Звук входящих сообщений: Minecraft, свой файл или без звука.");
+        HINTS.put("Message Volume", "Громкость только уведомлений ClientChat.");
+        HINTS.put("Sound File", "Выбрать локальный WAV или OGG, прослушать или сбросить.");
         HINTS.put("Scale", "Масштаб всего интерфейса.");
         HINTS.put("Case Sensitive", "Учитывать регистр: «Хуй» и «хуй» станут разными словами.");
         HINTS.put("Regex", "Считать строку регулярным выражением, а не обычным текстом.");
@@ -45,6 +53,46 @@ final class SettingHints {
     }
 
     private SettingHints() {
+    }
+
+    static String of(com.he.cheatclient.module.Module owner, String name) {
+        if (owner instanceof com.he.cheatclient.module.extras.Nametags) {
+            return switch (name) {
+                case "Range" -> "Дальность подписи. За пределами остаётся ванильное имя.";
+                case "Ping" -> "Показывать задержку, если она известна из списка игроков.";
+                case "Prefix" -> "Показывать префикс команды или списка игроков, если он задан.";
+                case "PlateOpacity" -> "Прозрачность фона плашки. Текст остаётся видимым.";
+                default -> of(name);
+            };
+        }
+        if (owner instanceof com.he.cheatclient.module.render.PlayerESP && name.equals("Range")) {
+            return "На каком расстоянии показывать экипировку и рамки игроков.";
+        }
+        return of(name);
+    }
+
+    static String label(com.he.cheatclient.module.Module owner, String name) {
+        if (owner instanceof com.he.cheatclient.module.extras.Nametags) {
+            return switch (name) {
+                case "Range" -> "Дальность";
+                case "Health" -> "Здоровье";
+                case "Distance" -> "Расстояние";
+                case "Ping" -> "Пинг";
+                case "Prefix" -> "Префикс";
+                case "PlateOpacity" -> "Фон плашки";
+                default -> name;
+            };
+        }
+        if (owner instanceof com.he.cheatclient.module.render.PlayerESP) {
+            return switch (name) {
+                case "ItemArmor" -> "Броня";
+                case "ItemOffhand" -> "Вторая рука";
+                case "ItemEnchantments" -> "Зачарования";
+                case "ItemHudScale" -> "Масштаб HUD";
+                default -> name;
+            };
+        }
+        return name;
     }
 
     static String of(String name) {

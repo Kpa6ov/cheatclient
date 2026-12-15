@@ -228,11 +228,8 @@ public final class HudStyle {
     }
 
     /** Draws the pill background plus a left icon frame and returns the text start x. */
-    public static int begin(DrawContext context, int x, int y, int width, Icon icon, int accent) {
-        Theme.rounded(context, x, y, width, HEIGHT, RADIUS, 0x8A0B0C10);
-        Theme.border(context, x, y, width, HEIGHT, RADIUS, 0x22FFFFFF);
-        // The icon sits exactly on the padding line: no negative offset, or the wider
-        // glyphs would poke out of the rounded frame.
+    public static int begin(HudAppearance appearance, DrawContext context, int x, int y, int width, Icon icon, int accent) {
+        appearance.draw(context, x, y, width, HEIGHT);
         int iconX = x + PADDING;
         drawIcon(context, iconX, y, icon, accent);
         // Text starts where the glyph actually ends: the icon fonts have different

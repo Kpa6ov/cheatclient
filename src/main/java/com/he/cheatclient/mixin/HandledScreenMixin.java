@@ -7,7 +7,6 @@ import net.minecraft.client.gui.screen.ingame.HandledScreen;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /**
@@ -29,22 +28,6 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
  */
 @Mixin(HandledScreen.class)
 public class HandledScreenMixin {
-    /**
-     * Paints the media panel after the whole container screen (darkening, slots, creative
-     * tabs), so it keeps the brightness it has in the world instead of being dimmed.
-     */
-    @Inject(method = "render", at = @At("TAIL"))
-    private void cheatclient$mediaPlayerOverlay(net.minecraft.client.gui.DrawContext context,
-                                                int mouseX, int mouseY, float delta,
-                                                CallbackInfo info) {
-        if (CheatClient.MODULES == null) {
-            return;
-        }
-        MediaPlayer media = CheatClient.MODULES.get(MediaPlayer.class);
-        if (media != null && media.isEnabled()) {
-            media.renderOverScreen(context);
-        }
-    }
     @Inject(method = "mouseClicked", at = @At("HEAD"), cancellable = true)
     private void cheatclient$mediaPlayerClick(Click click, boolean doubled,
                                               CallbackInfoReturnable<Boolean> info) {

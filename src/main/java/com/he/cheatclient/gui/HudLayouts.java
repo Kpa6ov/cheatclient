@@ -7,6 +7,8 @@ import com.he.cheatclient.module.Module;
 import com.he.cheatclient.module.extras.TargetHUD;
 import com.he.cheatclient.module.render.HudStats;
 import com.he.cheatclient.module.render.HudWidget;
+import com.he.cheatclient.module.render.MediaPlayer;
+import com.he.cheatclient.setting.ModeSetting;
 import net.fabricmc.loader.api.FabricLoader;
 
 import java.io.IOException;
@@ -57,6 +59,14 @@ public final class HudLayouts {
             entry.addProperty("enabled", module.isEnabled());
             entry.addProperty("x", offset[0]);
             entry.addProperty("y", offset[1]);
+            // Keep the original x/y pair for old readers; do not capture hotkeys
+            // or settings outside the editor (e.g. the player's app filter).
+            JsonObject settings = new JsonObject();
+            for (var field : HudHistory.fields(module)) {
+                if (!field.name.equals("Offset X") && !field.name.equals("Offset Y"))
+                    settings.add(field.name, field.toJson());
+            }
+            entry.add("settings", settings);
             root.add(module.name, entry);
         }
         try {
@@ -86,11 +96,17 @@ public final class HudLayouts {
                     continue;
                 }
                 JsonObject entry = root.getAsJsonObject(module.name);
-                if (entry.has("enabled")) {
-                    module.setEnabled(entry.get("enabled").getAsBoolean());
+                JsonObject settings = entry.has("settings") && entry.get("settings").isJsonObject()
+                        ? entry.getAsJsonObject("settings") : new JsonObject();
+                for (var field : HudHistory.fields(module)) {
+                    if (settings.has(field.name)) field.fromJson(settings.get(field.name));
                 }
                 if (entry.has("x") && entry.has("y")) {
                     applyOffset(module, entry.get("x").getAsInt(), entry.get("y").getAsInt());
+                    if (!settings.has(HudAnchor.SETTING)) migrateOffsets(module, settings);
+                }
+                if (entry.has("enabled")) {
+                    module.setEnabled(entry.get("enabled").getAsBoolean());
                 }
             }
             if (CheatClient.CONFIG != null) {
@@ -100,6 +116,20 @@ public final class HudLayouts {
         } catch (Exception exception) {
             CheatClient.LOGGER.warn("HUD layout load failed", exception);
             return false;
+        }
+    }
+
+    /** Called after old offsets and scale have been loaded, never on a new snapshot. */
+    public static void migrateOffsets(Module module, JsonObject settings) {
+        if (!(module.settings.get(HudAnchor.SETTING) instanceof ModeSetting anchor)) return;
+        if (module instanceof MediaPlayer player) {
+            anchor.set(HudAnchor.CENTER.label());
+            if (CheatClient.CONFIG != null) CheatClient.CONFIG.restoreMissingMediaSettings(player, settings);
+            player.setOffset(HudAnchor.legacyMediaX(player.offsetX()),
+                    HudAnchor.legacyMediaY(player.offsetY(), player.mediaScale.get().intValue()));
+        } else {
+            // Loading a legacy file after a modern one must also clear the old pivot.
+            anchor.set(HudAnchor.LEGACY);
         }
     }
 

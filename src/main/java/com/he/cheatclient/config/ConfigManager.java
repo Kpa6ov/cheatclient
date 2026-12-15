@@ -7,13 +7,16 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.he.cheatclient.CheatClient;
+import com.he.cheatclient.gui.HudLayouts;
 import com.he.cheatclient.gui.Theme;
 import com.he.cheatclient.module.Module;
 import com.he.cheatclient.module.extras.Nametags;
 import com.he.cheatclient.module.extras.TargetHUD;
+import com.he.cheatclient.module.misc.Panic;
 import com.he.cheatclient.module.render.HUD;
 import com.he.cheatclient.module.render.HudStats;
 import com.he.cheatclient.module.render.HudWidget;
+import com.he.cheatclient.module.render.MediaPlayer;
 import com.he.cheatclient.setting.Setting;
 import com.he.cheatclient.util.Friends;
 import net.fabricmc.loader.api.FabricLoader;
@@ -23,9 +26,11 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
@@ -52,10 +57,12 @@ public final class ConfigManager {
     private static final String PROFILE_KIND = "kind";
     /** Set once after the one-time HUD migration, so later launches never touch HUD state. */
     private static final String HUD_DEFAULTS_OFF = "hudDefaultsOff";
+    private static final String PANIC_RESUME = "resume";
+    private static final Set<String> EQUIPMENT_APPEARANCE = Set.of("ItemArmor", "ItemOffhand", "ItemEnchantments", "ItemHudScale");
+    private static final Set<String> NAMEPLATE_APPEARANCE = Set.of("PlateOpacity", "Ping", "Prefix");
 
-    private final Path path = FabricLoader.getInstance().getConfigDir().resolve("cheatclient.json");
-    private final Path profilesDir = FabricLoader.getInstance().getConfigDir()
-            .resolve("cheatclient").resolve("profiles");
+    private final Path path;
+    private final Path profilesDir;
     public final Map<String, int[]> panelPositions = new HashMap<>();
 
     /**
@@ -69,6 +76,15 @@ public final class ConfigManager {
     private String activeProfile = "";
     private String guiTab = "MODULES";
     private String guiCategory = "COMBAT";
+
+    public ConfigManager() {
+        this(FabricLoader.getInstance().getConfigDir());
+    }
+
+    ConfigManager(Path configDir) {
+        path = configDir.resolve("cheatclient.json");
+        profilesDir = configDir.resolve("cheatclient").resolve("profiles");
+    }
 
     public String activeProfile() {
         return activeProfile;
@@ -216,6 +232,13 @@ public final class ConfigManager {
      */
     private void migrateHudDefaults() {
         int disabled = 0;
+        Panic panic = CheatClient.MODULES.get(Panic.class);
+        if (panic != null && panic.isEnabled()) {
+            // Dormant widgets must follow the same one-time migration without running them.
+            List<Module> saved = panic.resumeModules();
+            panic.replaceResume(saved.stream().filter(module -> !isVisualHud(module)).toList());
+            disabled += saved.size() - panic.resumeModules().size();
+        }
         for (Module module : CheatClient.MODULES.all()) {
             if (module.isEnabled() && isVisualHud(module)) {
                 module.setEnabled(false);
@@ -364,6 +387,11 @@ public final class ConfigManager {
         }
         try {
             JsonObject root = JsonParser.parseString(Files.readString(file)).getAsJsonObject();
+            // A missing snapshot is not a blank profile. Never attach the previous
+            // selection (including a paused resume list) to a different profile name.
+            if (!root.has("modules") || !root.get("modules").isJsonObject()) {
+                return "Profile " + name + " is broken";
+            }
             // Missing "kind" = legacy file = combat, so HUD widgets stay as they are.
             ProfileService.Kind kind = ProfileService.kindOf(root);
             int applied = applyState(root, kind);
@@ -477,12 +505,22 @@ public final class ConfigManager {
      */
     private void writeState(JsonObject root, ProfileService.Kind kind) {
         JsonObject modules = new JsonObject();
+        Panic panic = CheatClient.MODULES.get(Panic.class);
+        boolean paused = panic != null && panic.isEnabled();
         for (Module module : CheatClient.MODULES.all()) {
             if (kind != null && !kind.includes(module)) {
                 continue;
             }
             JsonObject entry = new JsonObject();
-            entry.addProperty("enabled", module.isEnabled());
+            // Named profiles store the intended selection. Live state keeps both the actual
+            // disabled flags (safe for old readers) and a separate list to resume explicitly.
+            entry.addProperty("enabled", kind != null && paused
+                    ? panic.resumeModules().contains(module) : module.isEnabled());
+            if (module == panic && paused) {
+                JsonArray resume = new JsonArray();
+                for (Module saved : panic.resumeModules()) resume.add(saved.name);
+                entry.add(PANIC_RESUME, resume);
+            }
 
             JsonObject settings = new JsonObject();
             for (Setting<?> setting : module.settings.all()) {
@@ -508,15 +546,32 @@ public final class ConfigManager {
             return 0;
         }
         JsonObject modules = root.getAsJsonObject("modules");
+        Panic panic = CheatClient.MODULES.get(Panic.class);
+        Set<String> savedResume = null;
+        if (kind == null && panic != null && modules.has(panic.name)) {
+            // Panic is registered after many modules. Never run their startup hooks first.
+            JsonObject entry = modules.getAsJsonObject(panic.name);
+            if (enabled(entry)) {
+                panic.setEnabled(true);
+                savedResume = readResume(entry);
+            }
+        }
+        boolean paused = panic != null && panic.isEnabled();
+        List<Module> nextResume = new ArrayList<>();
         int applied = 0;
         for (Module module : CheatClient.MODULES.all()) {
             if (kind != null && !kind.includes(module)) {
+                // Preserve just the other half. Missing entries in this profile must
+                // not bring back modules remembered from a different profile.
+                if (paused && panic.resumeModules().contains(module)) nextResume.add(module);
                 continue;
             }
             if (!modules.has(module.name)) {
                 continue;
             }
             JsonObject entry = modules.getAsJsonObject(module.name);
+            if (module instanceof com.he.cheatclient.module.render.PlayerESP
+                    || module instanceof Nametags) restoreMissingOverheadSettings(module, entry);
             if (entry.has("settings")) {
                 JsonObject settings = entry.getAsJsonObject("settings");
                 for (Setting<?> setting : module.settings.all()) {
@@ -524,12 +579,63 @@ public final class ConfigManager {
                         setting.fromJson(settings.get(setting.name));
                     }
                 }
+                if (!settings.has("HUD Anchor") && settings.has("Offset X") && settings.has("Offset Y"))
+                    HudLayouts.migrateOffsets(module, settings);
             }
-            // A snapshot must switch modules off as well, not only on.
-            module.setEnabled(entry.has("enabled") && entry.get("enabled").getAsBoolean());
+            if (module != panic) {
+                if (!paused) {
+                    module.setEnabled(enabled(entry));
+                } else if (savedResume != null ? savedResume.contains(module.name) : enabled(entry)) {
+                    nextResume.add(module);
+                }
+            }
             applied++;
         }
+        if (paused) panic.replaceResume(nextResume);
         return applied;
+    }
+
+    private static boolean enabled(JsonObject entry) {
+        JsonElement value = entry.get("enabled");
+        return value != null && value.isJsonPrimitive() && value.getAsBoolean();
+    }
+
+    /** A legacy or damaged snapshot must never turn on modules by guessing from live flags. */
+    private static Set<String> readResume(JsonObject entry) {
+        JsonElement value = entry.get(PANIC_RESUME);
+        if (value == null || !value.isJsonArray()) return Set.of();
+        Set<String> result = new HashSet<>();
+        for (JsonElement name : value.getAsJsonArray()) {
+            if (!name.isJsonPrimitive() || !name.getAsJsonPrimitive().isString()) return Set.of();
+            result.add(name.getAsString());
+        }
+        return result;
+    }
+
+    /** Missing fields in legacy profiles mean defaults; an explicit empty filter is not missing. */
+    private void restoreMissingOverheadSettings(Module module, JsonObject entry) {
+        if (pristineModules == null || !pristineModules.has(module.name)) return;
+        JsonObject source = entry.has("settings") && entry.get("settings").isJsonObject()
+                ? entry.getAsJsonObject("settings") : new JsonObject();
+        JsonObject defaults = pristineModules.getAsJsonObject(module.name).getAsJsonObject("settings");
+        for (Setting<?> field : module.settings.all()) {
+            String name = field.name;
+            boolean overhead = module instanceof com.he.cheatclient.module.render.PlayerESP
+                    ? name.startsWith("ItemFilter") || EQUIPMENT_APPEARANCE.contains(name)
+                    : NAMEPLATE_APPEARANCE.contains(name);
+            if (overhead && !source.has(name) && defaults.has(name)) field.fromJson(defaults.get(name));
+        }
+    }
+
+    /** Legacy profiles must not inherit the previous profile's new visual controls. */
+    public void restoreMissingMediaSettings(MediaPlayer player, JsonObject settings) {
+        if (pristineModules == null || !pristineModules.has(player.name)) return;
+        JsonObject defaults = pristineModules.getAsJsonObject(player.name).getAsJsonObject("settings");
+        for (Setting<?> field : player.mediaSettings()) {
+            // Scale predates the new player and is intentionally not reset by x/y-only layouts.
+            if (field != player.mediaScale && !settings.has(field.name) && defaults.has(field.name))
+                field.fromJson(defaults.get(field.name));
+        }
     }
 
     /** How many live modules of the other kind a {@code kind} snapshot must not touch. */
@@ -539,7 +645,7 @@ public final class ConfigManager {
         }
         int count = 0;
         for (Module module : CheatClient.MODULES.all()) {
-            if (!kind.includes(module)) {
+            if (!(module instanceof Panic) && !kind.includes(module)) {
                 count++;
             }
         }

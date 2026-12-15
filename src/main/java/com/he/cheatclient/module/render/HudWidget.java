@@ -15,8 +15,8 @@ public abstract class HudWidget extends Module {
     /** Upper bound of the HUD editor's corner resize, 200%. */
     public static final float MAX_SCALE = 2.0f;
 
-    private final NumberSetting offsetX = add(new NumberSetting("Offset X", 0, -400, 400, 1));
-    private final NumberSetting offsetY = add(new NumberSetting("Offset Y", 0, -400, 400, 1));
+    private final NumberSetting offsetX = add(new NumberSetting("Offset X", 0, -8192, 8192, 1));
+    private final NumberSetting offsetY = add(new NumberSetting("Offset Y", 0, -8192, 8192, 1));
     /**
      * Whole-widget multiplier from the HUD editor's bottom-right handle, 1.0 = 100%.
      * Stored as a {@link NumberSetting} so it lives next to {@code Offset X/Y} and is
@@ -62,6 +62,9 @@ public abstract class HudWidget extends Module {
         setOffset(defaultX, defaultY);
     }
 
+    public final com.he.cheatclient.gui.HudAppearance appearance =
+            new com.he.cheatclient.gui.HudAppearance(this);
+
     public final int offsetX() {
         return offsetX.get().intValue();
     }
@@ -71,8 +74,8 @@ public abstract class HudWidget extends Module {
     }
 
     public final void setOffset(int x, int y) {
-        offsetX.set((double) Math.max(-400, Math.min(400, x)));
-        offsetY.set((double) Math.max(-400, Math.min(400, y)));
+        offsetX.set((double) Math.max(-8192, Math.min(8192, x)));
+        offsetY.set((double) Math.max(-8192, Math.min(8192, y)));
     }
 
     /** Whole-widget multiplier from the HUD editor's corner handle, 0.5 .. 2.0. */
@@ -97,11 +100,11 @@ public abstract class HudWidget extends Module {
 
     /** Left edge in scaled screen coordinates. */
     public final int screenX() {
-        return mc.getWindow().getScaledWidth() / 2 + offsetX();
+        return appearance.screenX(mc.getWindow().getScaledWidth(), scaledWidth(), offsetX());
     }
 
     public final int screenY() {
-        return mc.getWindow().getScaledHeight() / 2 + offsetY();
+        return appearance.screenY(mc.getWindow().getScaledHeight(), scaledHeight(), offsetY());
     }
 
     /** Height of the last drawn frame; list widgets keep it in sync with their rows. */

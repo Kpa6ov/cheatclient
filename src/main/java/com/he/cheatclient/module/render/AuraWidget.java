@@ -39,11 +39,10 @@ public final class AuraWidget extends HudWidget {
         String text = (last < 0 ? "—" : last + " ms")
                 + " \u00B7 med " + (median < 0 ? "—" : median)
                 + " \u00B7 e" + String.format(Locale.ROOT, "%.0f", error);
-        int x = screenX();
-        int y = screenY();
         width = HudStyle.pillWidth(HudStyle.Icon.SHIELD,
                 UiFont.HUD.width(MinecraftClient.getInstance().textRenderer, text));
-        HudStyle.begin(context, x, y, width, HudStyle.Icon.SHIELD, Theme.ACCENT);
+        int x = screenX(), y = screenY();
+        HudStyle.begin(appearance, context, x, y, width, HudStyle.Icon.SHIELD, Theme.ACCENT);
         HudStyle.end(context, x, y, width, text, Theme.TEXT);
     }
 }

@@ -23,8 +23,7 @@ import java.util.Locale;
 
 /**
  * Target readout in the shared HUD pill style: a single row with a crosshair icon,
- * the name, HP as digits, the distance and the held item. There is deliberately no
- * health bar - the numbers carry the same information with less visual noise.
+ * the name, HP as digits, the distance and the held item, with an animated health line.
  * <p>
  * Colours are read from {@link Theme} at draw time: name is {@code Theme.TEXT}, HP and
  * the icon are {@code Theme.ACCENT}, the distance is {@code Theme.TEXT_DIM}. For a player
@@ -40,15 +39,15 @@ public class TargetHUD extends Module {
     /** Long nicknames are ellipsized so the pill stays compact. */
     private static final int NAME_LIMIT = 120;
     /** Base Y offset from the screen centre, the same as the old panel. */
-    private static final int CENTER_OFFSET_Y = 42;
+    public static final int CENTER_OFFSET_Y = 42;
     /** Old default opacity; configs that still carry it are moved to the pill default. */
     private static final int LEGACY_OPACITY = 92;
 
     private final BoolSetting health = add(new BoolSetting("Health", true));
     private final BoolSetting distance = add(new BoolSetting("Distance", true));
     private final BoolSetting heldItem = add(new BoolSetting("Held Item", true));
-    private final NumberSetting offsetX = add(new NumberSetting("Offset X", 0, -300, 300, 1));
-    private final NumberSetting offsetY = add(new NumberSetting("Offset Y", 0, -300, 300, 1));
+    private final NumberSetting offsetX = add(new NumberSetting("Offset X", 0, -8192, 8192, 1));
+    private final NumberSetting offsetY = add(new NumberSetting("Offset Y", 0, -8192, 8192, 1));
     private final NumberSetting opacity = add(new NumberSetting("Opacity", 54, 20, 100, 1) {
         @Override
         public void fromJson(JsonElement json) {
@@ -70,6 +69,9 @@ public class TargetHUD extends Module {
         super("TargetHUD", "Цель, здоровье, дистанция и предмет в руке", Category.RENDER);
     }
 
+    public final com.he.cheatclient.gui.HudAppearance appearance =
+            new com.he.cheatclient.gui.HudAppearance(this);
+
     public int offsetX() {
         return offsetX.get().intValue();
     }
@@ -79,8 +81,8 @@ public class TargetHUD extends Module {
     }
 
     public void setOffset(int x, int y) {
-        offsetX.set((double) Math.max(-400, Math.min(400, x)));
-        offsetY.set((double) Math.max(-400, Math.min(400, y)));
+        offsetX.set((double) Math.max(-8192, Math.min(8192, x)));
+        offsetY.set((double) Math.max(-8192, Math.min(8192, y)));
     }
 
     /** Real width of the last drawn pill, including the held item when shown. */
@@ -121,6 +123,12 @@ public class TargetHUD extends Module {
                 return;
             }
         }
+        long now = System.nanoTime();
+        float fraction = Math.clamp(target.getHealth() / Math.max(1f, target.getMaxHealth()), 0f, 1f);
+        if (lastEntity != target.getId() || now - lastTime > 500_000_000L) bar = fraction;
+        else bar += (fraction - bar) * (1f - (float)Math.exp(-(now-lastTime) / 95_000_000.0));
+        lastTime = now;
+        lastEntity = target.getId();
         float hp = target.getHealth() + target.getAbsorptionAmount();
         drawPill(context, target.getName().getString(),
                 String.format(Locale.ROOT, "%.1f HP", hp),
@@ -133,8 +141,14 @@ public class TargetHUD extends Module {
      * exactly the same layout as the live widget instead of a second copy.
      */
     public void renderPreview(DrawContext context) {
+        bar = 0.925f;
+        lastTime = 0;
         drawPill(context, "Player123", "18.5 HP", "3.4m", new ItemStack(Items.DIAMOND_SWORD));
     }
+
+    private float bar;
+    private long lastTime;
+    private int lastEntity;
 
     private void drawPill(DrawContext context, String rawName, String healthText,
                           String distanceText, ItemStack heldStack) {
@@ -159,17 +173,21 @@ public class TargetHUD extends Module {
             width += GAP + ITEM_SIZE;
         }
 
-        int left = mc.getWindow().getScaledWidth() / 2 - width / 2 + offsetX();
-        int top = mc.getWindow().getScaledHeight() / 2 + CENTER_OFFSET_Y + offsetY();
+        lastWidth = Math.round(width * appearance.scale());
+        lastHeight = Math.round(HudStyle.HEIGHT * appearance.scale());
+        int left = appearance.screenX(mc.getWindow().getScaledWidth(), lastWidth, offsetX());
+        int top = appearance.screenY(mc.getWindow().getScaledHeight(), lastHeight, offsetY());
         lastLeft = left;
         lastTop = top;
-        lastWidth = width;
-        lastHeight = HudStyle.HEIGHT;
 
-        int alpha = Math.round(255.0f * opacity.get().intValue() / 100.0f);
-        Theme.rounded(context, left, top, width, HudStyle.HEIGHT, HudStyle.RADIUS,
-                (alpha << 24) | 0x0B0C10);
-        Theme.border(context, left, top, width, HudStyle.HEIGHT, HudStyle.RADIUS, 0x22FFFFFF);
+
+        appearance.pushScale(context, left, top);
+        appearance.draw(context, left, top, width, HudStyle.HEIGHT);
+        if (showHealth) {
+            int y = top + HudStyle.HEIGHT - 2;
+            context.fill(left + 4, y, left + width - 4, y + 1, Theme.alpha(Theme.TEXT, 32));
+            context.fill(left + 4, y, left + 4 + Math.round((width - 8) * bar), y + 1, Theme.ACCENT);
+        }
 
         int iconX = left + HudStyle.PADDING;
         HudStyle.drawIcon(context, iconX, top, HudStyle.Icon.PLAYER, Theme.ACCENT);
@@ -192,6 +210,7 @@ public class TargetHUD extends Module {
             x += GAP;
             drawHeldItem(context, heldStack, x, top);
         }
+        context.getMatrices().popMatrix();
     }
 
     /**

@@ -20,6 +20,7 @@ import java.util.Locale;
 final class SettingRow {
     private static final int[] CHANNEL_COLORS = {0xFFE05A5A, 0xFF6BD98A, 0xFF5A8CE0, 0xFFE8E8EC};
 
+    private final com.he.cheatclient.module.Module owner;
     private final Setting<?> setting;
     private int x;
     private int y;
@@ -46,7 +47,8 @@ final class SettingRow {
     private boolean editReplaceAll;
     private static SettingRow activeEditor;
 
-    SettingRow(Setting<?> setting) {
+    SettingRow(com.he.cheatclient.module.Module owner, Setting<?> setting) {
+        this.owner = owner;
         this.setting = setting;
     }
 
@@ -64,7 +66,7 @@ final class SettingRow {
         if (editing || !inside(mouseX, mouseY, x, y, w, baseH)) {
             return null;
         }
-        String text = SettingHints.of(setting.name);
+        String text = SettingHints.of(owner, setting.name);
         return text == null ? null : new SettingHints.Hint(setting.name, text);
     }
 
@@ -117,7 +119,16 @@ final class SettingRow {
                     Theme.alpha(Theme.MODULE_HOVER, Math.round(baseAlpha * hoverValue)));
         }
 
-        String label = UiFont.BODY.trim(textRenderer, setting.name, labelW);
+        var chat = clientChat();
+        String shownLabel = SettingHints.label(owner, setting.name);
+        if (chat != null) {
+            if (setting == chat.soundFile) shownLabel = "Свой звук";
+            else if (setting == chat.soundMode) shownLabel = "Звук уведомлений";
+            else if (setting == chat.soundVolume) shownLabel = "Громкость";
+            else if (setting == chat.showServer) shownLabel = "Показывать сервер";
+            else if (setting == chat.openKey) shownLabel = "Открыть ClientChat";
+        }
+        String label = UiFont.BODY.trim(textRenderer, shownLabel, labelW);
         int textBaseline = UiFont.BODY.baselineInBox(y, baseH);
 
         if (setting instanceof BoolSetting bool) {
@@ -151,7 +162,15 @@ final class SettingRow {
         }
         if (setting instanceof ModeSetting mode) {
             UiFont.BODY.drawBaseline(context, textRenderer, label, x, textBaseline, Theme.TEXT_DIM);
-            String value = UiFont.BODY.trim(textRenderer, mode.displayValue(), textValueW());
+            String selected = mode.displayValue();
+            if (chat != null && setting == chat.soundMode) {
+                selected = switch (selected) {
+                    case "Off" -> "Выкл";
+                    case "Custom" -> "Свой";
+                    default -> selected;
+                };
+            }
+            String value = UiFont.BODY.trim(textRenderer, selected, textValueW());
             drawRight(context, textRenderer, value, x + w, textBaseline,
                     hovered ? Theme.ACCENT : Theme.TEXT);
             return;
@@ -180,9 +199,10 @@ final class SettingRow {
         }
 
         UiFont.BODY.drawBaseline(context, textRenderer, label, x, textBaseline, Theme.TEXT_DIM);
-        String value = setting instanceof StringListSetting list
+        String value = chat != null && setting == chat.soundFile ? "WAV / OGG…"
+                : setting instanceof StringListSetting list
                 ? list.get().size() + " записей"
-                : setting.displayValue();
+                : chat != null && setting == chat.key ? "••••••" : setting.displayValue();
         value = UiFont.BODY.trim(textRenderer, value, textValueW());
         drawRight(context, textRenderer, value, x + w, textBaseline,
                 hovered && (setting instanceof TextSetting
@@ -237,7 +257,14 @@ final class SettingRow {
         if (setting instanceof TextSetting text) {
             if (button == 0) {
                 MinecraftClient client = MinecraftClient.getInstance();
-                client.setScreen(new TextInputScreen(client.currentScreen, text));
+                if (text instanceof OverheadSettingsLink) {
+                    if (OverheadSettingsLink.open(client)) Theme.uiSound();
+                    return true;
+                }
+                var sound = soundOwner();
+                client.setScreen(sound == null
+                        ? new TextInputScreen(client.currentScreen, text)
+                        : new ClientChatSoundScreen(client.currentScreen, sound));
                 Theme.uiSound();
             }
             return true;
@@ -310,6 +337,16 @@ final class SettingRow {
 
     boolean visible() {
         return setting.visible();
+    }
+
+    private static com.he.cheatclient.module.extras.ClientChat clientChat() {
+        var modules = com.he.cheatclient.CheatClient.MODULES;
+        return modules == null ? null : modules.get(com.he.cheatclient.module.extras.ClientChat.class);
+    }
+
+    private com.he.cheatclient.module.extras.ClientChat soundOwner() {
+        var chat = clientChat();
+        return chat != null && chat.soundFile == setting ? chat : null;
     }
 
     /** A File row opens the list in the editor instead of renaming the file. */

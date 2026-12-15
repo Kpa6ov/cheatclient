@@ -56,14 +56,12 @@ public class Notifications extends HudWidget {
     }
 
     public void renderWidget(DrawContext context, boolean preview) {
-        int x = screenX();
-        int y = screenY();
         if (preview) {
-            int firstWidth = pill(context, x, y, "KillAura включён", 255);
-            int secondWidth = pill(context, x, y + HudStyle.HEIGHT + ROW_GAP,
-                    "Обновление 1.0.20", 170);
-            lastWidth = Math.max(firstWidth, secondWidth);
+            String first = "Уведомления включены", second = "Профиль сохранён";
+            lastWidth = Math.max(measure(first), measure(second));
             setRows(2);
+            pill(context, screenX(), screenY(), first, 255, 0.85f);
+            pill(context, screenX(), screenY() + HudStyle.HEIGHT + ROW_GAP, second, 170, 0.4f);
             return;
         }
         long now = System.currentTimeMillis();
@@ -72,32 +70,37 @@ public class Notifications extends HudWidget {
             ENTRIES.removeIf(entry -> now - entry.at > LIFETIME_MS);
             snapshot = new ArrayList<>(ENTRIES);
         }
-        int rowY = y;
-        int widest = 0;
+        setRows(snapshot.size());
+        if (snapshot.isEmpty()) return;
+        lastWidth = snapshot.stream().mapToInt(e -> measure(e.text)).max().orElse(0);
+        int x = screenX(), rowY = screenY();
         for (Entry entry : snapshot) {
             long age = now - entry.at;
             float fade = 1.0f - Math.max(0.0f, (age - (LIFETIME_MS - FADE_MS)) / (float) FADE_MS);
+            fade *= Math.min(1f, age / 160f);
             int alpha = Math.round(255 * Math.max(0.0f, Math.min(1.0f, fade)));
-            widest = Math.max(widest, pill(context, x, rowY, entry.text, alpha));
+            pill(context, x, rowY, entry.text, alpha, Math.clamp(1f - age / (float)LIFETIME_MS, 0f, 1f));
             rowY += HudStyle.HEIGHT + ROW_GAP;
         }
-        if (widest > 0) {
-            lastWidth = widest;
-        }
-        setRows(snapshot.size());
+    }
+
+    private int measure(String text) {
+        TextRenderer tr = MinecraftClient.getInstance().textRenderer;
+        return HudStyle.pillWidth(HudStyle.Icon.BELL,
+                UiFont.HUD.width(tr, UiFont.HUD.trim(tr, text, MAX_TEXT_WIDTH)));
     }
 
     /** Draws one toast pill sized to its text and returns the pill width. */
-    private int pill(DrawContext context, int x, int y, String text, int alpha) {
+    private int pill(DrawContext context, int x, int y, String text, int alpha, float remaining) {
         TextRenderer tr = MinecraftClient.getInstance().textRenderer;
         String shown = UiFont.HUD.trim(tr, text, MAX_TEXT_WIDTH);
         int iconX = x + HudStyle.PADDING;
         int textX = HudStyle.textX(context, iconX, HudStyle.Icon.BELL);
         int width = HudStyle.pillWidth(HudStyle.Icon.BELL, UiFont.HUD.width(tr, shown));
-        Theme.rounded(context, x, y, width, HudStyle.HEIGHT, HudStyle.RADIUS,
-                fade(0x8A0B0C10, alpha));
-        Theme.border(context, x, y, width, HudStyle.HEIGHT, HudStyle.RADIUS,
-                fade(0x22FFFFFF, alpha));
+        appearance.draw(context, x, y, width, HudStyle.HEIGHT, alpha);
+        int bottom = y + HudStyle.HEIGHT - 2;
+        context.fill(x + 4, bottom, x + 4 + Math.round((width - 8) * remaining), bottom + 1,
+                fade(Theme.ACCENT, alpha));
         HudStyle.drawIcon(context, iconX, y, HudStyle.Icon.BELL, fade(Theme.ACCENT, alpha));
         // Same baseline as every other single-line HudStyle pill; never a hand-tuned y.
         UiFont.HUD.drawBaseline(context, tr, shown, textX,

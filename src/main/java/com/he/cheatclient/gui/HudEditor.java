@@ -1,13 +1,13 @@
 package com.he.cheatclient.gui;
 
 import com.he.cheatclient.CheatClient;
+import com.he.cheatclient.module.Module;
 import com.he.cheatclient.module.extras.TargetHUD;
 import com.he.cheatclient.module.render.HudStats;
 import com.he.cheatclient.module.render.HudWidget;
+import com.he.cheatclient.module.render.MediaPlayer;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
 import org.joml.Matrix3x2fStack;
 
 import java.util.ArrayList;
@@ -27,9 +27,9 @@ import java.util.List;
  * (G toggles it), the centre axes, and snapping of the dragged box to the axes, to
  * the other previews and to the grid lines.
  * <p>
- * Every HUD widget also carries a 6x6 resize handle in its bottom-right corner, like a
- * window: dragging it scales the widget itself from 50% to 200% while the top-left
- * corner stays put. The body drag stays a pure move.
+ * Generic HUD widgets have a 6x6 resize handle opposite their chosen anchor.
+ * Dragging it scales from 50% to 200% around that anchor. Legacy layouts keep
+ * their original top-left pivot. The body drag stays a pure move.
  */
 public final class HudEditor {
     /** Grid step in logical GUI pixels, the same 8 px lattice the constructor uses. */
@@ -44,13 +44,8 @@ public final class HudEditor {
     private static final int SNAP = 3;
     /** The old screen-edge pull stays at six pixels, it is easier to hit than a line. */
     private static final int EDGE_SNAP = 6;
-    /** Size of the stats row the editor draws, shared by hit-test and snapping. */
-    private static final int STATS_PREVIEW_WIDTH = 150;
-    private static final int STATS_PREVIEW_HEIGHT = 30;
     /** Bottom-right resize handle: a 6x6 accent square, like a window corner. */
     private static final int RESIZE_MARKER = 6;
-    /** Solid accent fill of the handle, always drawn so the corner can be found. */
-    private static final int RESIZE_MARKER_FILL = 0xFF6BD98A;
     /** Dark 1 px outline around the handle: the green corner must read on light content too. */
     private static final int RESIZE_MARKER_OUTLINE = 0xFF000000;
     /** Extra pixels around the handle that still start the resize, so it is easy to grab. */
@@ -71,11 +66,12 @@ public final class HudEditor {
     private static int dragging = -1;
     private static int grabX;
     private static int grabY;
-    private static int startX;
-    private static int startY;
-    /** Dragged box bounds at drag start, in scaled screen coordinates. */
-    private static int dragLeft;
-    private static int dragTop;
+    static final java.util.Set<Module> selected = new java.util.LinkedHashSet<>();
+    static boolean previewOnly;
+    private static HudBox moving;
+    private static List<HudBox> movingGroup = List.of();
+    private static boolean flashX, flashY;
+    private static long flashUntil;
     private static HudWidget draggingWidget;
     /** Widget scale and box size at the moment the corner handle was pressed. */
     private static float resizeStartScale;
@@ -103,8 +99,13 @@ public final class HudEditor {
     }
 
     public static void setOpen(boolean value) {
+        selected.clear();
+        previewOnly = false;
+        flashUntil = 0;
         open = value;
         dragging = -1;
+        moving = null;
+        movingGroup = List.of();
         draggingWidget = null;
         resizeChanged = false;
         guideX = -1;
@@ -112,8 +113,11 @@ public final class HudEditor {
     }
 
     public static void toggle() {
+        flashUntil = 0;
         open = !open;
         dragging = -1;
+        moving = null;
+        movingGroup = List.of();
         draggingWidget = null;
         resizeChanged = false;
         guideX = -1;
@@ -154,68 +158,49 @@ public final class HudEditor {
     private record Caption(int frameX, int frameY, int frameH, String text) {
     }
 
-    /** A drawn widget preview and its hover state, kept for the handle pass. */
-    private record Preview(HudWidget widget, boolean hovered) {
+    static boolean visible(Module module) {
+        // Audition the selected player without starting its Windows media helper.
+        return module.isEnabled() || (selected.contains(module)
+                && (!previewOnly || module instanceof MediaPlayer));
+    }
+
+    static List<HudBox> boxes() {
+        return CheatClient.MODULES.all().stream().filter(HudEditor::visible)
+                .map(HudBox::of).filter(java.util.Objects::nonNull).toList();
     }
 
     public static void render(DrawContext context, int mouseX, int mouseY, GuiMetrics m) {
-        if (!open || CheatClient.MODULES == null) {
-            return;
+        if (!open || CheatClient.MODULES == null) return;
+        for (Module module : CheatClient.MODULES.all()) {
+            if (!visible(module)) continue;
+            if (module instanceof TargetHUD target) target.renderPreview(context);
+            if (module instanceof HudStats stats) stats.renderPreview(context);
+            if (module instanceof HudWidget widget) renderPreview(context, widget);
         }
-        MinecraftClient client = MinecraftClient.getInstance();
-        int screenW = client.getWindow().getScaledWidth();
-        int screenH = client.getWindow().getScaledHeight();
-        List<Caption> captions = new ArrayList<>();
-        List<Preview> previews = new ArrayList<>();
-
-        TargetHUD target = CheatClient.MODULES.get(TargetHUD.class);
-        if (target != null) {
-            previewTarget(context, m, target, mouseX, mouseY);
-            captions.add(new Caption(target.panelLeft() - 2, target.panelTop() - 2,
-                    target.panelHeight() + 4, target.name));
-        }
-
-        HudStats stats = CheatClient.MODULES.get(HudStats.class);
-        if (stats != null) {
-            int w = STATS_PREVIEW_WIDTH;
-            int h = STATS_PREVIEW_HEIGHT;
-            int left = screenW / 2 - 60 + stats.offsetX();
-            int top = screenH / 2 + stats.offsetY();
-            previewStats(context, m, left, top, w, h, mouseX, mouseY);
-        }
-
-        for (var module : CheatClient.MODULES.all()) {
-            if (module instanceof HudWidget widget) {
-                renderPreview(context, widget);
-                // The frame and the handle follow the scaled size, never the raw one.
-                int frameX = widget.screenX() - 2;
-                int frameY = widget.screenY() - 2;
-                int frameW = widget.scaledWidth() + 4;
-                int frameH = widget.scaledHeight() + 4;
-                boolean hovered = frame(context, m, frameX, frameY, frameW, frameH, mouseX, mouseY);
-                previews.add(new Preview(widget, hovered));
-                captions.add(new Caption(frameX, frameY, frameH, widget.name));
+        if (previewOnly) return;
+        List<HudBox> boxes = boxes();
+        List<Caption> labels = new ArrayList<>();
+        for (HudBox box : boxes) {
+            boolean hover = box.contains(mouseX, mouseY);
+            boolean focus = selected.contains(box.owner());
+            boolean conflict = boxes.stream().anyMatch(box::overlaps);
+            int color = conflict ? Theme.DANGER : Theme.ACCENT;
+            if (focus || hover || conflict) {
+                Theme.border(context, box.x()-2, box.y()-2, box.w()+4, box.h()+4, 3,
+                        Theme.alpha(color, focus || hover ? 240 : 140));
+            }
+            if (!hover && !focus) continue;
+            String name = box.owner().name.replace("Widget", "");
+            if (box.style().locked.get()) name += " · закреплён";
+            if (!box.owner().isEnabled()) name += " · выкл";
+            if (conflict) name += " · пересечение";
+            if (hover || selected.size() == 1) labels.add(new Caption(box.x()-2, box.y()-2, box.h()+4, name));
+            if (box.owner() instanceof HudWidget widget && !widget.hasOwnScale() && !box.style().locked.get()) {
+                drawResizeHandle(context, widget);
+                if (dragging == 3 && widget == draggingWidget) drawScaleLabel(context, widget);
             }
         }
-        // The names are chrome, not part of the HUD they describe: draw every caption
-        // after all previews and frames, so no later preview can paint over it, and
-        // before the handles, so a caption can never hide a resize marker.
-        for (Caption caption : captions) {
-            drawCaption(context, caption);
-        }
-        for (Preview preview : previews) {
-            HudWidget widget = preview.widget();
-            if (widget.hasOwnScale()) {
-                continue;
-            }
-            // Always visible, not only on hover: the corner is the only resize
-            // affordance, and a hover-only handle looked like "no handle at all"
-            // in the editor (a still screenshot never shows it).
-            drawResizeHandle(context, widget);
-            if (preview.hovered() || (dragging == 3 && widget == draggingWidget)) {
-                drawScaleLabel(context, widget);
-            }
-        }
+        for (Caption label : labels) drawCaption(context, label);
     }
 
     /**
@@ -239,13 +224,17 @@ public final class HudEditor {
         matrices.popMatrix();
     }
 
-    /** Bottom-right corner of the widget's scaled box, i.e. the resize handle anchor. */
+    /** The handle must not coincide with a fixed right/bottom anchor. */
     private static int resizeHandleLeft(HudWidget widget) {
-        return widget.screenX() + widget.scaledWidth() - RESIZE_MARKER;
+        HudAnchor point = widget.appearance.point();
+        return widget.screenX() + (point != null && point.column() == 2 ? 0
+                : Math.max(0, widget.scaledWidth() - RESIZE_MARKER));
     }
 
     private static int resizeHandleTop(HudWidget widget) {
-        return widget.screenY() + widget.scaledHeight() - RESIZE_MARKER;
+        HudAnchor point = widget.appearance.point();
+        return widget.screenY() + (point != null && point.row() == 2 ? 0
+                : Math.max(0, widget.scaledHeight() - RESIZE_MARKER));
     }
 
     /** True on the handle or within a few pixels of it, so the corner is easy to grab. */
@@ -269,25 +258,16 @@ public final class HudEditor {
         int top = resizeHandleTop(widget);
         Theme.rounded(context, left - 1, top - 1, RESIZE_MARKER + 2, RESIZE_MARKER + 2, 2,
                 RESIZE_MARKER_OUTLINE);
-        Theme.rounded(context, left, top, RESIZE_MARKER, RESIZE_MARKER, 1, RESIZE_MARKER_FILL);
+        Theme.rounded(context, left, top, RESIZE_MARKER, RESIZE_MARKER, 1, Theme.ACCENT);
     }
 
     /** "150%" above the handle while the widget is hovered or being resized. */
     private static void drawScaleLabel(DrawContext context, HudWidget widget) {
         String label = Math.round(widget.scale() * 100f) + "%";
         UiFont.SMALL_BOLD.drawRight(context, MinecraftClient.getInstance().textRenderer, label,
-                widget.screenX() + widget.scaledWidth() + 2,
-                widget.screenY() + widget.scaledHeight() - RESIZE_MARKER - 11,
+                Math.max(28, resizeHandleLeft(widget) + RESIZE_MARKER),
+                Math.max(1, resizeHandleTop(widget) - 11),
                 Theme.ACCENT);
-    }
-
-    /** Thin outline drawn around every draggable element; the name is a separate pass. */
-    private static boolean frame(DrawContext context, GuiMetrics m, int x, int y, int w, int h,
-                                 int mouseX, int mouseY) {
-        boolean hovered = inside(mouseX, mouseY, x, y, w, h);
-        Theme.rounded(context, x, y, w, h, m.radius(3), Theme.alpha(Theme.ACCENT, hovered ? 26 : 12));
-        Theme.border(context, x, y, w, h, m.radius(3), Theme.alpha(Theme.ACCENT, hovered ? 200 : 100));
-        return hovered;
     }
 
     /**
@@ -323,202 +303,79 @@ public final class HudEditor {
             return;
         }
         int plateWidth = UiFont.HUD.width(textRenderer, text) + LABEL_PAD_X * 2;
+        for (HudBox box : boxes()) {
+            if (left < box.x()+box.w() && left+plateWidth > box.x()
+                    && top < box.y()+box.h() && top+plateHeight > box.y()) return;
+        }
         Theme.rounded(context, left, top, plateWidth, plateHeight, LABEL_RADIUS, LABEL_BACKGROUND);
         UiFont.HUD.drawBaseline(context, textRenderer, text, left + LABEL_PAD_X,
                 UiFont.HUD.baselineInBox(top, plateHeight), Theme.TEXT_DIM);
     }
 
-    /**
-     * Sample target pill. The module draws the sample itself, so the editor shows
-     * exactly the live layout - icon, name, HP, distance and held item - and the frame
-     * follows the real panelWidth()/panelHeight() instead of a fixed 146x46 box.
-     */
-    private static void previewTarget(DrawContext context, GuiMetrics m, TargetHUD target,
-                                      int mouseX, int mouseY) {
-        target.renderPreview(context);
-        int w = target.panelWidth();
-        int h = target.panelHeight();
-        frame(context, m, target.panelLeft() - 2, target.panelTop() - 2, w + 4, h + 4,
-                mouseX, mouseY);
-    }
-
-    /** Sample stats row: armor icons with durability, food, pearls, apples. */
-    private static void previewStats(DrawContext context, GuiMetrics m, int x, int y, int w, int h,
-                                     int mouseX, int mouseY) {
-        boolean hovered = inside(mouseX, mouseY, x, y, w, h);
-        Theme.panel(context, x, y, w, h, m.radius(4), 0xE00E0F12);
-        Theme.border(context, x, y, w, h, m.radius(4), Theme.alpha(Theme.ACCENT, hovered ? 220 : 120));
-        var tr = MinecraftClient.getInstance().textRenderer;
-        ItemStack[] icons = {
-                new ItemStack(Items.DIAMOND_HELMET), new ItemStack(Items.DIAMOND_CHESTPLATE),
-                new ItemStack(Items.DIAMOND_LEGGINGS), new ItemStack(Items.DIAMOND_BOOTS)
-        };
-        int cx = x + 6;
-        int cy = y + h / 2 - 8;
-        int[] durability = {142, 210, 198, 155};
-        for (int i = 0; i < icons.length; i++) {
-            context.drawItem(icons[i], cx, cy);
-            UiFont.SMALL_BOLD.draw(context, tr, String.valueOf(durability[i]), cx + 1, cy + 9, 0xFFEAEAEA);
-            cx += 18;
-        }
-        cx += 6;
-        context.drawItem(new ItemStack(Items.COOKED_BEEF), cx, cy);
-        UiFont.SMALL_BOLD.draw(context, tr, "5", cx + 17, cy + 9, 0xFFFFC24A);
-        cx += 26;
-        context.drawItem(new ItemStack(Items.ENDER_PEARL), cx, cy);
-        UiFont.SMALL_BOLD.draw(context, tr, "16", cx + 17, cy + 9, Theme.ACCENT);
-        cx += 26;
-        context.drawItem(new ItemStack(Items.GOLDEN_APPLE), cx, cy);
-        UiFont.SMALL_BOLD.draw(context, tr, "8", cx + 17, cy + 9, Theme.ACCENT);
-    }
-
-    private static boolean inside(double mouseX, double mouseY, int x, int y, int w, int h) {
-        return mouseX >= x && mouseX < x + w && mouseY >= y && mouseY < y + h;
-    }
-
-    /**
-     * Press on the HUD canvas. The resize check is deliberately a separate branch that
-     * runs before any move: the corner handle lives inside the widget frame, so if the
-     * body-drag check ran first it would swallow every corner press (the widget would
-     * move instead of scaling, which is exactly what the corner looked like: "not
-     * draggable"). A press on the handle always starts a resize, no prior selection is
-     * needed, because the handle is now always visible and is its own target.
-     */
     public static boolean click(double mouseX, double mouseY) {
-        if (!open || CheatClient.MODULES == null) {
-            return false;
-        }
-        // 1) The corner handle: start a resize and stop here, never a move.
-        if (startResize(mouseX, mouseY)) {
-            return true;
-        }
-        MinecraftClient client = MinecraftClient.getInstance();
-        int screenW = client.getWindow().getScaledWidth();
-        int screenH = client.getWindow().getScaledHeight();
-
-        // 2) Body drag for the elements that are not widgets: TargetHUD and HudStats.
-        TargetHUD target = CheatClient.MODULES.get(TargetHUD.class);
-        if (target != null) {
-            int left = target.panelLeft();
-            int top = target.panelTop();
-            if (inside(mouseX, mouseY, left, top, target.panelWidth(), target.panelHeight())) {
-                dragging = 0;
-                grabX = (int) mouseX;
-                grabY = (int) mouseY;
-                startX = target.offsetX();
-                startY = target.offsetY();
-                dragLeft = left;
-                dragTop = top;
-                return true;
-            }
-        }
-        HudStats stats = CheatClient.MODULES.get(HudStats.class);
-        if (stats != null) {
-            int left = screenW / 2 - 60 + stats.offsetX();
-            int top = screenH / 2 + stats.offsetY();
-            if (inside(mouseX, mouseY, left, top, STATS_PREVIEW_WIDTH, STATS_PREVIEW_HEIGHT)) {
-                dragging = 1;
-                grabX = (int) mouseX;
-                grabY = (int) mouseY;
-                startX = stats.offsetX();
-                startY = stats.offsetY();
-                dragLeft = left;
-                dragTop = top;
-                return true;
-            }
-        }
-        // 3) Body drag for HUD widgets, using the scaled box (widgetWidth() * scale).
-        for (var module : CheatClient.MODULES.all()) {
-            if (module instanceof HudWidget widget
-                    && inside(mouseX, mouseY, widget.screenX() - 2, widget.screenY() - 2,
-                    widget.scaledWidth() + 4, widget.scaledHeight() + 4)) {
-                dragging = 2;
-                draggingWidget = widget;
-                grabX = (int) mouseX;
-                grabY = (int) mouseY;
-                startX = widget.offsetX();
-                startY = widget.offsetY();
-                dragLeft = widget.screenX();
-                dragTop = widget.screenY();
-                return true;
-            }
-        }
-        return false;
+        return select(mouseX, mouseY, false);
     }
 
-    /**
-     * Starts a corner resize if the press landed in any resizable widget's handle
-     * (the 6x6 marker plus {@link #RESIZE_GRAB} px of slack on each side). The state
-     * grabbed here is the baseline for {@link #resize(HudWidget, double, double)}.
-     */
-    private static boolean startResize(double mouseX, double mouseY) {
-        for (var module : CheatClient.MODULES.all()) {
-            if (!(module instanceof HudWidget widget) || widget.hasOwnScale()
-                    || !onResizeHandle(widget, mouseX, mouseY)) {
-                continue;
+    static boolean select(double mouseX, double mouseY, boolean multi) {
+        if (!open || previewOnly || CheatClient.MODULES == null) return false;
+        flashUntil = 0;
+        for (HudBox box : boxes().reversed()) {
+            boolean corner = box.owner() instanceof HudWidget w && !w.hasOwnScale()
+                    && onResizeHandle(w, mouseX, mouseY);
+            if (!corner && !box.contains(mouseX, mouseY)) continue;
+            if (multi) {
+                if (!selected.add(box.owner())) selected.remove(box.owner());
+                return true;
             }
-            dragging = 3;
-            draggingWidget = widget;
-            grabX = (int) mouseX;
-            grabY = (int) mouseY;
-            dragLeft = widget.screenX();
-            dragTop = widget.screenY();
-            resizeStartScale = widget.scale();
-            resizeStartWidth = widget.scaledWidth();
-            resizeStartHeight = widget.scaledHeight();
-            resizeChanged = false;
+            boolean group = !corner && selected.size() > 1 && selected.contains(box.owner());
+            if (!group) {
+                selected.clear();
+                selected.add(box.owner());
+            }
+            if (box.style().locked.get()) return true;
+            moving = box;
+            movingGroup = group ? HudArrange.movable() : List.of(box);
+            grabX = (int)mouseX;
+            grabY = (int)mouseY;
+            dragging = corner ? 3 : 2;
+            if (corner) {
+                draggingWidget = (HudWidget)box.owner();
+                resizeStartScale = draggingWidget.scale();
+                resizeStartWidth = box.w();
+                resizeStartHeight = box.h();
+                resizeChanged = false;
+            }
             return true;
         }
+        selected.clear();
         return false;
     }
 
     public static boolean drag(double mouseX, double mouseY) {
-        if (!open || dragging < 0 || CheatClient.MODULES == null) {
-            return false;
-        }
-        // The corner handle is a pure resize: it never moves the widget and it skips
-        // the move snapping, because the anchor (the top-left corner) does not change.
-        if (dragging == 3 && draggingWidget != null) {
+        if (!open || previewOnly || moving == null || dragging < 0 || moving.style().locked.get()) return false;
+        if (dragging == 3) {
             resize(draggingWidget, mouseX, mouseY);
-            return true;
-        }
-        int dx = (int) mouseX - grabX;
-        int dy = (int) mouseY - grabY;
-        int[] snapped = snap(dragLeft + dx, dragTop + dy, currentWidth(), currentHeight());
-        // Convert the snapped screen box back into the module's offset. The base of
-        // every offset is the drag-start left/top minus the drag-start offset, so the
-        // existing click/drag path keeps working unchanged.
-        int offsetX = startX + snapped[0] - dragLeft;
-        int offsetY = startY + snapped[1] - dragTop;
-        if (dragging == 0) {
-            TargetHUD target = CheatClient.MODULES.get(TargetHUD.class);
-            if (target != null) {
-                target.setOffset(offsetX, offsetY);
-            }
-        } else if (dragging == 2 && draggingWidget != null) {
-            draggingWidget.setOffset(offsetX, offsetY);
+            if (moving.anchorIndex() < 0) HudBox.of(draggingWidget).move(moving.x(), moving.y());
         } else {
-            HudStats stats = CheatClient.MODULES.get(HudStats.class);
-            if (stats != null) {
-                stats.setOffset(offsetX, offsetY);
-            }
+            int[] xy = snap(moving.x() + (int)mouseX - grabX, moving.y() + (int)mouseY - grabY,
+                    moving.w(), moving.h());
+            HudArrange.translate(movingGroup, xy[0] - moving.x(), xy[1] - moving.y());
         }
         return true;
     }
 
-    /**
-     * Resizes the widget from the bottom-right handle. The scale follows the mouse
-     * movement proportionally to the box the handle was grabbed on: dragging the handle
-     * right/down grows the widget, left/up shrinks it, by half of the relative movement
-     * on both axes. The top-left corner is the anchor, so the widget never moves.
-     * {@link HudWidget#setScale(float)} clamps the result to 50..200%.
-     */
     private static void resize(HudWidget widget, double mouseX, double mouseY) {
         if (resizeStartWidth <= 0 || resizeStartHeight <= 0) {
             return;
         }
         float dx = (float) (mouseX - grabX) / resizeStartWidth;
         float dy = (float) (mouseY - grabY) / resizeStartHeight;
+        HudAnchor point = widget.appearance.point();
+        if (point != null) {
+            // Moving one edge by a pixel grows a centered widget by two pixels.
+            dx *= point.column() == 2 ? -1 : point.column() == 1 ? 2 : 1;
+            dy *= point.row() == 2 ? -1 : point.row() == 1 ? 2 : 1;
+        }
         float previous = widget.scale();
         widget.setScale(resizeStartScale * (1.0f + (dx + dy) * 0.5f));
         if (widget.scale() != previous) {
@@ -597,64 +454,26 @@ public final class HudEditor {
         return best;
     }
 
-    /** Bounds of every preview except the one being dragged, in screen coordinates. */
+    /** Exclude every member of the drag; a group must not snap to itself. */
     private static List<int[]> otherBounds() {
-        List<int[]> bounds = new ArrayList<>();
-        MinecraftClient client = MinecraftClient.getInstance();
-        int screenW = client.getWindow().getScaledWidth();
-        int screenH = client.getWindow().getScaledHeight();
-        if (dragging != 0) {
-            TargetHUD target = CheatClient.MODULES.get(TargetHUD.class);
-            if (target != null) {
-                bounds.add(new int[]{target.panelLeft(), target.panelTop(),
-                        target.panelWidth(), target.panelHeight()});
-            }
-        }
-        if (dragging != 1) {
-            HudStats stats = CheatClient.MODULES.get(HudStats.class);
-            if (stats != null) {
-                bounds.add(new int[]{screenW / 2 - 60 + stats.offsetX(),
-                        screenH / 2 + stats.offsetY(),
-                        STATS_PREVIEW_WIDTH, STATS_PREVIEW_HEIGHT});
-            }
-        }
-        for (var module : CheatClient.MODULES.all()) {
-            if (module instanceof HudWidget widget && (dragging != 2 || widget != draggingWidget)) {
-                // Scaled bounds: snapping must see the box the user actually sees.
-                bounds.add(new int[]{widget.screenX(), widget.screenY(),
-                        widget.scaledWidth(), widget.scaledHeight()});
-            }
-        }
-        return bounds;
+        return boxes().stream().filter(b -> movingGroup.stream().noneMatch(m -> m.owner() == b.owner()))
+                .map(b -> new int[]{b.x(), b.y(), b.w(), b.h()}).toList();
     }
 
-    private static int currentWidth() {
-        if (dragging == 0) {
-            TargetHUD target = CheatClient.MODULES == null ? null : CheatClient.MODULES.get(TargetHUD.class);
-            return target == null ? 1 : target.panelWidth();
-        }
-        if (dragging == 2 && draggingWidget != null) {
-            return draggingWidget.scaledWidth();
-        }
-        return STATS_PREVIEW_WIDTH;
+    static void flashCenter(boolean horizontal, boolean vertical) {
+        flashX = horizontal;
+        flashY = vertical;
+        flashUntil = System.nanoTime() + 850_000_000L;
     }
 
-    private static int currentHeight() {
-        if (dragging == 0) {
-            TargetHUD target = CheatClient.MODULES == null ? null : CheatClient.MODULES.get(TargetHUD.class);
-            return target == null ? 1 : target.panelHeight();
-        }
-        if (dragging == 2 && draggingWidget != null) {
-            return draggingWidget.scaledHeight();
-        }
-        return STATS_PREVIEW_HEIGHT;
-    }
-
-    /** Alignment guides while dragging: white lines, brighter than axes and grid. */
     public static void renderGuides(DrawContext context) {
         MinecraftClient client = MinecraftClient.getInstance();
         int screenW = client.getWindow().getScaledWidth();
         int screenH = client.getWindow().getScaledHeight();
+        if (flashUntil != 0 && flashUntil - System.nanoTime() > 0) {
+            if (flashX) context.fill(screenW/2, 0, screenW/2+1, screenH, GUIDE_COLOR);
+            if (flashY) context.fill(0, screenH/2, screenW, screenH/2+1, GUIDE_COLOR);
+        }
         if (guideX >= 0) {
             int x = Math.max(0, Math.min(screenW - 1, guideX));
             context.fill(x, 0, x + 1, screenH, GUIDE_COLOR);
@@ -678,6 +497,8 @@ public final class HudEditor {
             }
         }
         dragging = -1;
+        moving = null;
+        movingGroup = List.of();
         draggingWidget = null;
         resizeChanged = false;
         guideX = -1;

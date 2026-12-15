@@ -64,13 +64,13 @@ public final class SimpleWidgets {
         }
 
         public void renderWidget(DrawContext context, boolean preview) {
-            int x = screenX();
-            int y = screenY();
+
             String pos = preview
                     ? position(-67, -14, -88)
                     : position(mc.player.getX(), mc.player.getY(), mc.player.getZ());
             width = pillWidth(HudStyle.Icon.COMPASS, pos);
-            int textX = HudStyle.begin(context, x, y, width, HudStyle.Icon.COMPASS, Theme.ACCENT);
+            int x = screenX(), y = screenY();
+            int textX = HudStyle.begin(appearance, context, x, y, width, HudStyle.Icon.COMPASS, Theme.ACCENT);
             UiFont.HUD.drawBaseline(context, mc.textRenderer, pos, textX,
                     UiFont.HUD.baselineInBox(y, HudStyle.HEIGHT), Theme.TEXT);
         }
@@ -101,11 +101,11 @@ public final class SimpleWidgets {
         }
 
         public void renderWidget(DrawContext context, boolean preview) {
-            int x = screenX();
-            int y = screenY();
+
             String text = (preview ? 100 : MinecraftClient.getInstance().getCurrentFps()) + " FPS";
             width = pillWidth(HudStyle.Icon.MONITOR, text);
-            HudStyle.begin(context, x, y, width, HudStyle.Icon.MONITOR, Theme.ACCENT);
+            int x = screenX(), y = screenY();
+            HudStyle.begin(appearance, context, x, y, width, HudStyle.Icon.MONITOR, Theme.ACCENT);
             HudStyle.end(context, x, y, width, text, Theme.TEXT);
         }
     }
@@ -133,8 +133,7 @@ public final class SimpleWidgets {
         }
 
         public void renderWidget(DrawContext context, boolean preview) {
-            int x = screenX();
-            int y = screenY();
+
             if (!preview) {
                 update();
             }
@@ -142,7 +141,8 @@ public final class SimpleWidgets {
             int latency = preview ? 67 : ping();
             String text = String.format(Locale.ROOT, "%.1f TPS", value) + SEPARATOR + latency + " ms";
             width = pillWidth(HudStyle.Icon.CLOCK, text);
-            HudStyle.begin(context, x, y, width, HudStyle.Icon.CLOCK, Theme.ACCENT);
+            int x = screenX(), y = screenY();
+            HudStyle.begin(appearance, context, x, y, width, HudStyle.Icon.CLOCK, Theme.ACCENT);
             HudStyle.end(context, x, y, width, text, Theme.ACCENT);
         }
 
@@ -234,11 +234,11 @@ public final class SimpleWidgets {
         }
 
         public void renderWidget(DrawContext context, boolean preview) {
-            int x = screenX();
-            int y = screenY();
+
             String label = (preview ? "5.7" : text) + " b/s";
             width = pillWidth(HudStyle.Icon.SPEED, label);
-            HudStyle.begin(context, x, y, width, HudStyle.Icon.SPEED, Theme.ACCENT);
+            int x = screenX(), y = screenY();
+            HudStyle.begin(appearance, context, x, y, width, HudStyle.Icon.SPEED, Theme.ACCENT);
             HudStyle.end(context, x, y, width, label, Theme.ACCENT);
         }
     }

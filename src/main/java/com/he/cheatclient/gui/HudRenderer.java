@@ -33,16 +33,17 @@ public final class HudRenderer {
             return;
         }
 
+        var clientChat = CheatClient.MODULES.get(com.he.cheatclient.module.extras.ClientChat.class);
+        if (clientChat != null && clientChat.isEnabled()) {
+            ClientChatNotifications.render(context, clientChat);
+        }
+
         Tracers tracers = CheatClient.MODULES.get(Tracers.class);
         if (tracers != null && tracers.isEnabled()) {
             tracers.renderHud(context);
         }
 
         PlayerESP esp = CheatClient.MODULES.get(PlayerESP.class);
-        if (esp != null && esp.isEnabled()) {
-            esp.renderHud(context);
-        }
-
         Multiacc multiacc = CheatClient.MODULES.get(Multiacc.class);
         if (multiacc != null && multiacc.isEnabled()) {
             int y = 16;
@@ -59,9 +60,7 @@ public final class HudRenderer {
         }
 
         Nametags nametags = CheatClient.MODULES.get(Nametags.class);
-        if (nametags != null && nametags.isEnabled()) {
-            nametags.renderHud(context);
-        }
+        OverheadHud.renderWorld(context, client, esp, nametags);
 
         TargetHUD targetHud = CheatClient.MODULES.get(TargetHUD.class);
         if (targetHud != null && targetHud.isEnabled()) {

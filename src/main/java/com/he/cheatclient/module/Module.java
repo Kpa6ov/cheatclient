@@ -1,6 +1,8 @@
 package com.he.cheatclient.module;
 
+import com.he.cheatclient.CheatClient;
 import com.he.cheatclient.event.PacketEvent;
+import com.he.cheatclient.module.misc.Panic;
 import com.he.cheatclient.setting.KeybindSetting;
 import com.he.cheatclient.setting.Setting;
 import com.he.cheatclient.setting.Settings;
@@ -39,14 +41,18 @@ public abstract class Module {
         if (enabled == value) {
             return;
         }
+        // All enable paths, including ClickGUI, the HUD editor and direct calls.
+        if (value && CheatClient.MODULES != null) {
+            Panic panic = CheatClient.MODULES.get(Panic.class);
+            if (panic != null && panic.isEnabled() && panic != this) {
+                return;
+            }
+        }
         // Toasts for every toggle; the widget decides whether it is visible.
         try {
             com.he.cheatclient.module.render.Notifications.push(
                     name + (value ? " включён" : " выключен"));
         } catch (Throwable ignored) {
-        }
-        if (enabled == value) {
-            return;
         }
         enabled = value;
         if (value) {

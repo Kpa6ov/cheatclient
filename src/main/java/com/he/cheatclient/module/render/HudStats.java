@@ -46,8 +46,8 @@ public class HudStats extends com.he.cheatclient.module.Module {
             "minecraft:ender_pearl", "minecraft:golden_apple", "minecraft:potion",
             "minecraft:wind_charge")));
     private final TextSetting addItem = add(new TextSetting("Add Item", ""));
-    private final NumberSetting offsetX = add(new NumberSetting("Offset X", -230, -400, 400, 1));
-    private final NumberSetting offsetY = add(new NumberSetting("Offset Y", -80, -400, 400, 1));
+    private final NumberSetting offsetX = add(new NumberSetting("Offset X", -230, -8192, 8192, 1));
+    private final NumberSetting offsetY = add(new NumberSetting("Offset Y", -80, -8192, 8192, 1));
 
     /** Real bounds of the last drawn pill, used by the HUD editor. */
     private int lastWidth = HudStyle.PADDING * 2 + ICON;
@@ -62,6 +62,9 @@ public class HudStats extends com.he.cheatclient.module.Module {
         return INSTANCE != null && INSTANCE.isEnabled() && INSTANCE.saturationBar.get();
     }
 
+    public final com.he.cheatclient.gui.HudAppearance appearance =
+            new com.he.cheatclient.gui.HudAppearance(this);
+
     public int offsetX() {
         return offsetX.get().intValue();
     }
@@ -71,8 +74,8 @@ public class HudStats extends com.he.cheatclient.module.Module {
     }
 
     public void setOffset(int x, int y) {
-        offsetX.set((double) Math.max(-400, Math.min(400, x)));
-        offsetY.set((double) Math.max(-400, Math.min(400, y)));
+        offsetX.set((double) Math.max(-8192, Math.min(8192, x)));
+        offsetY.set((double) Math.max(-8192, Math.min(8192, y)));
     }
 
     /** Width of the last drawn pill, measured from the content that was actually drawn. */
@@ -106,8 +109,7 @@ public class HudStats extends com.he.cheatclient.module.Module {
             return;
         }
         var tr = mc.textRenderer;
-        int left = mc.getWindow().getScaledWidth() / 2 - 60 + offsetX();
-        int top = mc.getWindow().getScaledHeight() / 2 + offsetY();
+
 
         // Measure the real content first: the pill is exactly as wide as what it holds.
         List<Content> content = new ArrayList<>();
@@ -149,6 +151,26 @@ public class HudStats extends com.he.cheatclient.module.Module {
         if (content.isEmpty()) {
             return;
         }
+        drawContent(context, content);
+    }
+
+    public void renderPreview(DrawContext context) {
+        var tr = mc.textRenderer;
+        List<Content> sample = new ArrayList<>();
+        for (var item : List.of(Items.DIAMOND_HELMET, Items.DIAMOND_CHESTPLATE,
+                Items.DIAMOND_LEGGINGS, Items.DIAMOND_BOOTS))
+            sample.add(new Content(new ItemStack(item), "", 0, true, 0));
+        sample.add(new Content(new ItemStack(Items.COOKED_BEEF), "5", SATURATION_COLOR, false,
+                UiFont.HUD_BOLD.width(tr, "5")));
+        sample.add(new Content(new ItemStack(Items.ENDER_PEARL), "16", Theme.ACCENT, false,
+                UiFont.HUD_BOLD.width(tr, "16")));
+        sample.add(new Content(new ItemStack(Items.GOLDEN_APPLE), "8", Theme.ACCENT, false,
+                UiFont.HUD_BOLD.width(tr, "8")));
+        drawContent(context, sample);
+    }
+
+    private void drawContent(DrawContext context, List<Content> content) {
+        var tr = mc.textRenderer;
         int contentWidth = 0;
         for (Content unit : content) {
             if (contentWidth > 0) {
@@ -160,12 +182,13 @@ public class HudStats extends com.he.cheatclient.module.Module {
             }
         }
         int width = HudStyle.PADDING * 2 + contentWidth;
-        lastWidth = width;
-        lastHeight = PANEL_HEIGHT;
+        lastWidth = Math.round(width * appearance.scale());
+        lastHeight = Math.round(PANEL_HEIGHT * appearance.scale());
 
-        Theme.rounded(context, left, top, width, PANEL_HEIGHT, HudStyle.RADIUS, 0x8A0B0C10);
-        Theme.border(context, left, top, width, PANEL_HEIGHT, HudStyle.RADIUS, 0x22FFFFFF);
-
+        int left = appearance.screenX(mc.getWindow().getScaledWidth(), lastWidth, offsetX());
+        int top = appearance.screenY(mc.getWindow().getScaledHeight(), lastHeight, offsetY());
+        appearance.pushScale(context, left, top);
+        appearance.draw(context, left, top, width, PANEL_HEIGHT);
         int iconY = top + (PANEL_HEIGHT - ICON) / 2;
         int baseline = UiFont.HUD_BOLD.baselineInBox(top, PANEL_HEIGHT);
         int x = left + HudStyle.PADDING;
@@ -182,6 +205,7 @@ public class HudStats extends com.he.cheatclient.module.Module {
             }
             x += GAP;
         }
+        context.getMatrices().popMatrix();
     }
 
     /** One icon plus the number drawn next to it (or the vanilla stack overlay instead). */

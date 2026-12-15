@@ -23,8 +23,6 @@ public final class WorldWidgets {
         /** Gap between the nick and the distance. The icon gap comes from HudStyle. */
         private static final int VALUE_GAP = 4;
         private static final int ROW_STEP = HudStyle.HEIGHT + 2;
-        private static final int PILL_FILL = 0x8A0B0C10;
-        private static final int PILL_BORDER = 0x22FFFFFF;
 
         /** Width of the last drawn frame; every row of that frame shares it. */
         private int lastWidth = HudStyle.PADDING * 2 + HudStyle.ICON + HudStyle.ICON_GAP;
@@ -81,12 +79,13 @@ public final class WorldWidgets {
                 width = Math.max(width, rowWidth(nameWidth, valueWidth));
             }
             lastWidth = width;
-            int rowY = y;
+            rows = entries.size();
+            x = screenX();
+            int rowY = screenY();
             for (int index = 0; index < entries.size(); index++) {
                 row(context, x, rowY, lastWidth, entries.get(index)[0], entries.get(index)[1]);
                 rowY += ROW_STEP;
             }
-            rows = entries.size();
         }
 
         /**
@@ -101,8 +100,7 @@ public final class WorldWidgets {
         private void row(DrawContext context, int x, int y, int width, String name, String distance) {
             // The pill and the icon come from the same constants the width uses, and the
             // nick starts exactly one ICON_GAP after the measured icon advance.
-            Theme.rounded(context, x, y, width, HudStyle.HEIGHT, HudStyle.RADIUS, PILL_FILL);
-            Theme.border(context, x, y, width, HudStyle.HEIGHT, HudStyle.RADIUS, PILL_BORDER);
+            appearance.draw(context, x, y, width, HudStyle.HEIGHT);
             int iconX = x + HudStyle.PADDING;
             HudStyle.drawIcon(context, iconX, y, HudStyle.Icon.PLAYER, Theme.ACCENT);
             var renderer = MinecraftClient.getInstance().textRenderer;
@@ -138,8 +136,7 @@ public final class WorldWidgets {
         public void renderWidget(DrawContext context, boolean preview) {
             int x = screenX();
             int y = screenY();
-            Theme.rounded(context, x - 3, y - 3, widgetWidth() + 6, widgetHeight() + 6, 6, 0x990B0C10);
-            Theme.border(context, x - 3, y - 3, widgetWidth() + 6, widgetHeight() + 6, 6, 0x33FFFFFF);
+            appearance.draw(context, x, y, widgetWidth(), widgetHeight());
             for (int row = 0; row < ROWS; row++) {
                 for (int col = 0; col < COLUMNS; col++) {
                     int slot = GRID_OFFSET + row * COLUMNS + col;
@@ -200,7 +197,7 @@ public final class WorldWidgets {
             } else {
                 text = "—";
             }
-            int textX = HudStyle.begin(context, x, y, widgetWidth(), HudStyle.Icon.CHEST, Theme.ACCENT);
+            int textX = HudStyle.begin(appearance, context, x, y, widgetWidth(), HudStyle.Icon.CHEST, Theme.ACCENT);
             UiFont.HUD.drawBaseline(context, MinecraftClient.getInstance().textRenderer, "СУНДУК",
                     textX, UiFont.HUD.baselineInBox(y, HudStyle.HEIGHT), Theme.TEXT);
             HudStyle.end(context, x, y, widgetWidth(), text, Theme.ACCENT);

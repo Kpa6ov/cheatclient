@@ -267,27 +267,40 @@ public final class ModuleManager {
             return;
         }
         MinecraftClient client = MinecraftClient.getInstance();
+        var currentScreen = client == null ? null : client.currentScreen;
 
+        // Reserved even if a bind uses this key: the ClickGUI must remain reachable.
         if (key == GLFW.GLFW_KEY_RIGHT_SHIFT) {
-            if (client.currentScreen == null) {
+            if (client == null) return;
+            if (currentScreen == null) {
                 client.setScreen(new ClickGuiScreen());
-            } else if (client.currentScreen instanceof ClickGuiScreen screen) {
+            } else if (currentScreen instanceof ClickGuiScreen screen) {
                 screen.close();
-            } else if (client.currentScreen instanceof TitleScreen) {
-                client.setScreen(new ClickGuiScreen(client.currentScreen));
+            } else if (currentScreen instanceof TitleScreen) {
+                client.setScreen(new ClickGuiScreen(currentScreen));
             }
+            return;
+        }
+
+        // Resolve the pause key before any other bind, regardless of registration order.
+        Panic panic = get(Panic.class);
+        if (currentScreen == null && panic != null && panic.bind.get() == key) {
+            panic.toggle();
             return;
         }
 
         // Profiles are a service now, not a module: cycle hotkeys still have to
         // answer before the module bind loop (the service is created after CONFIG).
         ProfileService profiles = ProfileService.INSTANCE;
-        if (client.currentScreen == null && profiles != null && profiles.handleKey(key)) {
+        if (currentScreen == null && profiles != null && profiles.handleKey(key)) {
+            return;
+        }
+        if (panic != null && panic.isEnabled()) {
             return;
         }
 
         Multiacc multiacc = get(Multiacc.class);
-        if (multiacc != null && multiacc.isEnabled() && client.currentScreen == null
+        if (multiacc != null && multiacc.isEnabled() && currentScreen == null
                 && (modifiers & GLFW.GLFW_MOD_ALT) != 0
                 && key >= GLFW.GLFW_KEY_1 && key <= GLFW.GLFW_KEY_5) {
             int index = key - GLFW.GLFW_KEY_1;
@@ -298,27 +311,27 @@ public final class ModuleManager {
             return;
         }
         if (multiacc != null && multiacc.menuKey.isBound() && multiacc.menuKey.get() == key) {
-            if (client.currentScreen instanceof MultiaccScreen screen) {
+            if (currentScreen instanceof MultiaccScreen screen) {
                 screen.close();
                 return;
             }
-            if (client.currentScreen == null && multiacc.isEnabled()) {
+            if (currentScreen == null && multiacc.isEnabled()) {
                 client.setScreen(new MultiaccScreen());
                 return;
             }
         }
         if (multiacc != null && multiacc.chatKey.isBound() && multiacc.chatKey.get() == key) {
-            if (client.currentScreen instanceof MultiaccChatScreen) {
+            if (currentScreen instanceof MultiaccChatScreen) {
                 client.setScreen(null);
                 return;
             }
-            if (client.currentScreen == null && multiacc.isEnabled()) {
+            if (currentScreen == null && multiacc.isEnabled()) {
                 client.setScreen(new MultiaccChatScreen());
                 return;
             }
         }
 
-        if (client.currentScreen != null) {
+        if (currentScreen != null) {
             return;
         }
 

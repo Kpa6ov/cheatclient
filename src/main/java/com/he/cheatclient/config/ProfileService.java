@@ -7,6 +7,7 @@ import com.he.cheatclient.CheatClient;
 import com.he.cheatclient.command.ChatCommands;
 import com.he.cheatclient.module.Module;
 import com.he.cheatclient.module.ModuleManager;
+import com.he.cheatclient.module.misc.Panic;
 import com.he.cheatclient.setting.KeybindSetting;
 import com.he.cheatclient.setting.Setting;
 import net.fabricmc.loader.api.FabricLoader;
@@ -76,7 +77,8 @@ public final class ProfileService {
 
         /** True when {@code module} belongs to this kind's half of the live state. */
         public boolean includes(Module module) {
-            if (module == null) {
+            // The pause switch, its bind and its resume list belong to the live config only.
+            if (module == null || module instanceof Panic) {
                 return false;
             }
             boolean hud = ModuleManager.isHudElement(module);
@@ -100,7 +102,7 @@ public final class ProfileService {
     public record ProfileSetting(String label, String value) {
     }
 
-    /** One enabled module of a snapshot with up to three key settings. */
+    /** One enabled module of a snapshot with key settings for the profile preview. */
     public record ProfileModule(String name, List<ProfileSetting> settings) {
     }
 
@@ -351,7 +353,7 @@ public final class ProfileService {
     }
 
     /**
-     * Up to three named settings from the snapshot. The live module definitions
+     * HUD placement and scale, or up to three other settings. The live module definitions
      * provide the order and labels; a snapshot of an unknown module falls back to
      * the raw JSON keys.
      */
@@ -361,6 +363,21 @@ public final class ProfileService {
             return settings;
         }
         Module module = findModule(moduleName);
+        if (module != null && settingsJson.has("Offset X") && settingsJson.has("Offset Y")
+                && com.he.cheatclient.module.ModuleManager.isHudElement(module)) {
+            for (String key : List.of("Offset X", "Offset Y", "HUD Anchor", "Layout")) {
+                if (!settingsJson.has(key) || !settingsJson.get(key).isJsonPrimitive()) continue;
+                String value = formatValue(settingsJson.get(key));
+                if (!key.equals("HUD Anchor") || !value.equals("Legacy"))
+                    settings.add(new ProfileSetting(key, value));
+            }
+            for (String key : List.of("Panel Zoom", "Scale", "Widget Scale")) {
+                if (!settingsJson.has(key) || !settingsJson.get(key).isJsonPrimitive()) continue;
+                settings.add(new ProfileSetting(key, formatValue(settingsJson.get(key))));
+                break;
+            }
+            return settings;
+        }
         if (module != null) {
             for (Setting<?> setting : module.settings.all()) {
                 if (settings.size() >= 3) {
