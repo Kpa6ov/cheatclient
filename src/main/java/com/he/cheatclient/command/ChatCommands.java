@@ -1,10 +1,13 @@
 package com.he.cheatclient.command;
 
 import com.he.cheatclient.CheatClient;
+import com.he.cheatclient.module.misc.AutoUpdate;
 import com.he.cheatclient.module.misc.Multiacc;
 import com.he.cheatclient.module.misc.ServerProbe;
 import com.he.cheatclient.util.Friends;
+import com.he.cheatclient.util.Updater;
 import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.toast.SystemToast;
 import net.minecraft.text.Text;
 import net.minecraft.util.Formatting;
 
@@ -81,51 +84,54 @@ public final class ChatCommands {
         }
         probe.print();
     }
+
     private static void updates(String[] parts) {
         String action = parts.length > 1 ? parts[1].toLowerCase(Locale.ROOT) : "";
+        AutoUpdate module = AutoUpdate.instance();
+        String manifest = module == null ? Updater.DEFAULT_MANIFEST : module.manifestUrl();
         switch (action) {
             case "install" -> {
-                String result = com.he.cheatclient.util.Updater.download();
-                reply(result);
-                if (com.he.cheatclient.util.Updater.staged()) {
-                    printChanges();
-                    com.he.cheatclient.module.misc.AutoUpdate module =
-                            CheatClient.MODULES == null ? null
-                                    : CheatClient.MODULES.get(com.he.cheatclient.module.misc.AutoUpdate.class);
-                    if (module != null && module.autoInstall()) {
-                        com.he.cheatclient.util.Updater.applyOnExit();
-                        reply("Установка запущена: файл сменится после закрытия игры");
-                    }
-                }
+                boolean alreadyPrepared = Updater.staged();
+                Updater.download(manifest, message -> {
+                    boolean showChanges = !alreadyPrepared && Updater.staged();
+                    MinecraftClient.getInstance().execute(() -> {
+                        reply(message);
+                        if (showChanges) printChanges();
+                    });
+                });
             }
             case "notes", "changes" -> printChanges();
             default -> {
-                reply("Версия: " + com.he.cheatclient.util.Updater.currentVersion()
-                        + " · проверяю обновление...");
-                com.he.cheatclient.module.misc.AutoUpdate module =
-                        CheatClient.MODULES == null ? null
-                                : CheatClient.MODULES.get(com.he.cheatclient.module.misc.AutoUpdate.class);
-                if (module != null) {
-                    module.checkNow();
-                } else {
-                    com.he.cheatclient.util.Updater.check(
-                            com.he.cheatclient.util.Updater.DEFAULT_MANIFEST, ChatCommands::reply);
-                }
+                reply("Версия: " + Updater.currentVersion() + " · проверяю обновление...");
+                Updater.check(manifest, ChatCommands::reportUpdate);
             }
         }
     }
 
+    /** Worker callbacks must never mutate the chat HUD or the toast queue directly. */
+    public static void reportUpdate(String message) {
+        MinecraftClient client = MinecraftClient.getInstance();
+        client.execute(() -> {
+            if (client.player != null && client.inGameHud != null) {
+                reply(message);
+            } else {
+                client.getToastManager().add(SystemToast.create(client, new SystemToast.Type(10_000L),
+                        Text.literal("CheatClient · обновление"), Text.literal(message)));
+            }
+        });
+    }
+
     /** Change lines of the newest build, one chat line each. */
     private static void printChanges() {
-        java.util.List<String> changes = com.he.cheatclient.util.Updater.pendingChanges();
+        java.util.List<String> changes = Updater.pendingChanges();
         if (changes.isEmpty()) {
-            changes = com.he.cheatclient.util.Updater.latestChanges();
+            changes = Updater.latestChanges();
         }
         if (changes.isEmpty()) {
             reply("Список изменений не опубликован для этой версии");
             return;
         }
-        reply("Изменения в " + com.he.cheatclient.util.Updater.latestVersion() + ":");
+        reply("Изменения в " + Updater.latestVersion() + ":");
         for (String change : changes) {
             reply(" • " + change);
         }

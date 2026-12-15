@@ -21,7 +21,23 @@ dependencies {
     modImplementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"
 }
 
+// Standalone installer: the child JVM must not open the mod JAR it replaces.
+def updateHelperArchive = tasks.register('updateHelperJar', Jar) {
+    dependsOn tasks.named('compileJava')
+    archiveFileName = 'cheatclient-update-helper.jar'
+    destinationDirectory = layout.buildDirectory.dir('update-helper')
+    from(sourceSets.main.output.classesDirs) {
+        include 'com/he/cheatclient/util/update/**'
+    }
+    manifest {
+        attributes('Main-Class': 'com.he.cheatclient.util.update.UpdateHelper')
+    }
+    preserveFileTimestamps = false
+    reproducibleFileOrder = true
+}
+
 processResources {
+    from(updateHelperArchive)
     inputs.property "version", project.version
     filesMatching("fabric.mod.json") {
         expand "version": project.version
@@ -106,6 +122,7 @@ mediaReviewChecks.each { name, entryPoint ->
 def clientChatChecks = [
         clientChatFormattingCheck   : 'com.he.cheatclient.gui.ClientChatFormattingCheck',
         clientChatPresenceCheck     : 'com.he.cheatclient.relay.ClientChatPresenceCheck',
+        clientChatVisibilityCheck   : 'com.he.cheatclient.relay.ClientChatVisibilityCheck',
         clientChatPeerCardCheck     : 'com.he.cheatclient.gui.ClientChatPeerCardCheck',
         clientChatRetryCheck        : 'com.he.cheatclient.relay.ClientChatRetryCheck',
         clientChatRoomsCheck        : 'com.he.cheatclient.relay.ClientChatRoomsCheck',
@@ -139,3 +156,31 @@ overheadChecks.each { name, entryPoint ->
     }
     tasks.named('check') { dependsOn(overheadCheck) }
 }
+
+
+tasks.register('updateTransactionCheck', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.he.cheatclient.util.update.UpdateTransactionCheck'
+    enableAssertions = true
+}
+
+tasks.named('check') { dependsOn(tasks.named('updateTransactionCheck')) }
+
+tasks.register('updaterManifestCheck', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.he.cheatclient.util.UpdaterManifestCheck'
+    enableAssertions = true
+}
+
+tasks.named('check') { dependsOn(tasks.named('updaterManifestCheck')) }
+
+tasks.register('updateHandoffCheck', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.he.cheatclient.util.update.UpdateHandoffCheck'
+    enableAssertions = true
+}
+
+tasks.named('check') { dependsOn(tasks.named('updateHandoffCheck')) }

@@ -15,7 +15,7 @@ public class AutoUpdate extends Module {
     private final BoolSetting checkOnStart = add(new BoolSetting("Check On Start", true));
     private final BoolSetting autoInstall = add(new BoolSetting("Auto Install", false));
 
-    private boolean checkedThisSession;
+    private boolean started;
 
     public AutoUpdate() {
         super("AutoUpdate", "Downloads newer builds from the release manifest", Category.MISC);
@@ -30,26 +30,31 @@ public class AutoUpdate extends Module {
         return autoInstall.get();
     }
 
-    public void checkNow() {
-        Updater.check(manifest.get(), ChatCommands::reply);
+    public String manifestUrl() {
+        return manifest.get();
     }
 
-    /** Called once after the modules and config are ready. */
+    public void checkNow() {
+        Updater.check(manifestUrl(), ChatCommands::reportUpdate);
+    }
+
+    /** Called once for every client, including when the module starts disabled. */
     public void onClientStarted() {
-        if (checkedThisSession || !checkOnStart.get()) {
-            return;
+        onClientStarted(false);
+    }
+
+    public void onClientStarted(boolean showedResult) {
+        if (started) return;
+        started = true;
+        if (isEnabled() && checkOnStart.get()) {
+            Updater.check(manifestUrl(), autoInstall(), !showedResult, ChatCommands::reportUpdate);
         }
-        checkedThisSession = true;
-        checkNow();
     }
 
     @Override
     public void onEnable() {
-        checkNow();
-    }
-
-    @Override
-    public void onDisable() {
-        checkedThisSession = false;
+        // ConfigManager restores enabled flags before client startup. Do not bypass
+        // Check On Start or accidentally initiate two checks during that restoration.
+        if (started) checkNow();
     }
 }

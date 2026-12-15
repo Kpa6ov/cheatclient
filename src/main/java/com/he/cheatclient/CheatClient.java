@@ -6,6 +6,8 @@ import com.he.cheatclient.config.ProfileService;
 import com.he.cheatclient.event.EventBus;
 import com.he.cheatclient.gui.HudRenderer;
 import com.he.cheatclient.module.ModuleManager;
+import com.he.cheatclient.module.misc.AutoUpdate;
+import com.he.cheatclient.util.Updater;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
@@ -29,6 +31,7 @@ public class CheatClient implements ClientModInitializer {
     public static ConfigManager CONFIG;
     /** Owns profile cards, apply/save/rename/delete and the Next/Previous hotkeys. */
     public static ProfileService PROFILES;
+    private boolean updateResultRequested;
 
     @Override
     public void onInitializeClient() {
@@ -57,6 +60,16 @@ public class CheatClient implements ClientModInitializer {
                     && handler == client.getNetworkHandler()) reconnect.joined();
         });
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
+            // Chat isn't visible at the title screen. Wait until Minecraft can actually
+            // show the result, regardless of AutoUpdate's current enabled setting.
+            if (!updateResultRequested && client.getOverlay() == null && client.textRenderer != null) {
+                updateResultRequested = true;
+                Updater.readResult(result -> client.execute(() -> {
+                    result.ifPresent(ChatCommands::reportUpdate);
+                    AutoUpdate update = MODULES.get(AutoUpdate.class);
+                    if (update != null) update.onClientStarted(result.isPresent());
+                }));
+            }
             var chat = MODULES.get(com.he.cheatclient.module.extras.ClientChat.class);
             com.he.cheatclient.relay.ClientChatPresence.setVisible(
                     chat != null && chat.isEnabled() && chat.showServer.get());
@@ -68,20 +81,16 @@ public class CheatClient implements ClientModInitializer {
         WorldRenderEvents.AFTER_ENTITIES.register(MODULES::onRender);
         HudRenderCallback.EVENT.register((context, tickCounter) -> HudRenderer.render(context));
         ClientLifecycleEvents.CLIENT_STOPPING.register(client -> {
-            var chat = MODULES.get(com.he.cheatclient.module.extras.ClientChat.class);
-            if (chat != null && chat.isEnabled()) chat.onDisable();
-            else com.he.cheatclient.gui.ClientChatNotifications.stop();
-            CONFIG.save();
-            // A downloaded build replaces the jar only after this process is gone.
-            com.he.cheatclient.util.Updater.applyOnExit();
+            try {
+                var chat = MODULES.get(com.he.cheatclient.module.extras.ClientChat.class);
+                if (chat != null && chat.isEnabled()) chat.onDisable();
+                else com.he.cheatclient.gui.ClientChatNotifications.stop();
+                CONFIG.save();
+            } finally {
+                Updater.applyOnExit();
+            }
         });
         com.he.cheatclient.gui.AutoReconnectButton.register();
-
-        com.he.cheatclient.module.misc.AutoUpdate update =
-                MODULES.get(com.he.cheatclient.module.misc.AutoUpdate.class);
-        if (update != null && update.isEnabled()) {
-            update.onClientStarted();
-        }
 
         LOGGER.info("{} loaded with {} modules", MOD_ID, MODULES.all().size());
     }

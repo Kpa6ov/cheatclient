@@ -24,8 +24,22 @@ public final class ClientChatPresence {
         }
     }
 
-    private record Snapshot(long elapsed, String mode, String address, String name, String icon) {}
-    private static volatile Snapshot snapshot = new Snapshot(0, "menu", "", "", "");
+    /** Local explanations must not be sent over the wire (e.g. singleplayer or LAN). */
+    private enum Status {
+        OFF("Показ выключен"), MENU("В меню"), PAUSED("Игра на паузе"),
+        SINGLE("Одиночный мир"), NO_CONNECTION("Нет подключения"),
+        NO_INFO("Нет данных о сервере"), PRIVATE("Непубличный адрес"),
+        REALM("Сервер Realms"), UNAVAILABLE("Адрес недоступен"), PUBLIC("Адрес доступен");
+
+        final String text;
+        Status(String text) { this.text = text; }
+    }
+
+    private record Snapshot(long elapsed, String mode, String address, String name, String icon, Status status) {
+        boolean optedOut() { return status == Status.OFF && ClientChatTarget.inWorld(mode); }
+    }
+
+    private static volatile Snapshot snapshot = new Snapshot(0, "menu", "", "", "", Status.OFF);
     private static volatile long revision;
     private static final PlayClock playClock = new PlayClock();
     private static boolean visible;
@@ -40,9 +54,13 @@ public final class ClientChatPresence {
         return revision;
     }
 
+    public static String localStatus() {
+        return snapshot.status.text;
+    }
+
     public static void setVisible(boolean value) {
         visible = value;
-        if (!value && !snapshot.address.isEmpty()) hide(snapshot.elapsed, snapshot.mode);
+        if (!value && snapshot.status != Status.OFF) hide(snapshot.elapsed, snapshot.mode, Status.OFF);
     }
 
     private static void publish(Snapshot next) {
@@ -50,15 +68,16 @@ public final class ClientChatPresence {
         snapshot = next;
         // A clock advance alone should not cause a broadcast on every tick.
         if (!old.mode.equals(next.mode) || !old.address.equals(next.address)
-                || !old.name.equals(next.name) || !old.icon.equals(next.icon)) revision++;
+                || !old.name.equals(next.name) || !old.icon.equals(next.icon)
+                || old.optedOut() != next.optedOut()) revision++;
     }
 
-    private static void hide(long elapsed, String mode) {
+    private static void hide(long elapsed, String mode, Status status) {
         lastIcon = null;
         lastEncoded = "";
         lastAddress = null;
         normalized = "";
-        publish(new Snapshot(elapsed, mode, "", "", ""));
+        publish(new Snapshot(elapsed, mode, "", "", "", status));
     }
 
     /** Registered independently from module enable/disable, Panic, relay session and active room. */
@@ -68,24 +87,42 @@ public final class ClientChatPresence {
                 && !(client.currentScreen instanceof GameMenuScreen) && !client.isPaused();
         long elapsed = playClock.sample(System.nanoTime(), playing);
         String mode = !playing ? "menu" : client.player.isAlive() ? "world" : "dead";
-        if (!playing || !visible || client.isInSingleplayer() || client.getNetworkHandler() == null) {
-            hide(elapsed, mode);
+        if (!visible) {
+            hide(elapsed, mode, Status.OFF);
+            return;
+        }
+        if (!playing) {
+            hide(elapsed, mode, client != null && client.world != null ? Status.PAUSED : Status.MENU);
+            return;
+        }
+        if (client.isInSingleplayer()) {
+            hide(elapsed, mode, Status.SINGLE);
+            return;
+        }
+        var handler = client.getNetworkHandler();
+        if (handler == null || !handler.getConnection().isOpen()) {
+            hide(elapsed, mode, Status.NO_CONNECTION);
             return;
         }
         ServerInfo info = client.getCurrentServerEntry();
-        var connection = client.getNetworkHandler().getConnection();
-        if (info == null || info.isLocal() || info.isRealm() || !connection.isOpen()
-                || !(connection.getAddress() instanceof InetSocketAddress actual)
-                || !ClientChatTarget.publicIp(actual.getAddress())) {
-            hide(elapsed, mode);
+        if (info == null || info.isLocal() || info.isRealm()) {
+            hide(elapsed, mode, info == null ? Status.NO_INFO : info.isRealm() ? Status.REALM : Status.PRIVATE);
+            return;
+        }
+        if (!(handler.getConnection().getAddress() instanceof InetSocketAddress actual) || actual.isUnresolved()) {
+            hide(elapsed, mode, Status.UNAVAILABLE);
+            return;
+        }
+        if (!ClientChatTarget.publicIp(actual.getAddress())) {
+            hide(elapsed, mode, Status.PRIVATE);
             return;
         }
         if (!Objects.equals(lastAddress, info.address)) {
             lastAddress = info.address;
-            normalized = ClientChatTarget.normalize(lastAddress);
+            normalized = wireAddress(ClientChatTarget.normalize(lastAddress));
         }
         if (normalized.isEmpty()) {
-            hide(elapsed, mode);
+            hide(elapsed, mode, Status.UNAVAILABLE);
             return;
         }
         byte[] icon = info.getFavicon();
@@ -94,7 +131,16 @@ public final class ClientChatPresence {
             lastIcon = icon == null ? null : icon.clone();
             lastEncoded = ClientChatIcon.encode(lastIcon);
         }
-        publish(new Snapshot(elapsed, mode, normalized, label(info.name), lastEncoded));
+        publish(new Snapshot(elapsed, mode, normalized, label(info.name), lastEncoded, Status.PUBLIC));
+    }
+
+    /** Legacy peers and the v1 room relay both cap the address at 255 characters.
+     * Only the default port may be elided, never a custom port or part of the host. */
+    static String wireAddress(String canonical) {
+        if (canonical.length() <= 255) return canonical;
+        String suffix = ":25565";
+        return canonical.endsWith(suffix) && canonical.length() <= 253 + suffix.length()
+                ? canonical.substring(0, canonical.length() - suffix.length()) : "";
     }
 
     public static String label(String value) {
@@ -110,15 +156,31 @@ public final class ClientChatPresence {
         Snapshot now = snapshot;
         hello.addProperty("mode", now.mode);
         hello.addProperty("elapsedPlayMs", now.elapsed);
-        hello.addProperty("server", now.address);
-        if (!now.address.isEmpty()) {
-            hello.addProperty("serverName", now.name);
-            if (!now.icon.isEmpty()) hello.addProperty("iconBase64", now.icon);
+        writeServer(hello, now.optedOut(), now.address, now.name, now.icon);
+    }
+
+    static void writeServer(JsonObject hello, boolean hidden, String address, String name, String icon) {
+        hello.addProperty("server", hidden ? "" : address);
+        // Legacy readers ignore this optional bit. Do not overload mode or the address fields.
+        if (hidden) hello.addProperty("serverHidden", true);
+        else hello.remove("serverHidden");
+        if (!hidden && !address.isEmpty()) {
+            hello.addProperty("serverName", name);
+            if (!icon.isEmpty()) hello.addProperty("iconBase64", icon);
             else hello.remove("iconBase64");
         } else {
             hello.remove("serverName");
             hello.remove("iconBase64");
         }
+    }
+
+    public static String serverTitle(RelayClient.Presence peer) {
+        if (!peer.server().isEmpty()) {
+            String name = label(peer.serverName());
+            return name.isBlank() ? "Сервер Minecraft" : name;
+        }
+        if ("menu".equals(peer.mode())) return "В меню";
+        return peer.serverHidden() ? "Показ выключен игроком" : "Адрес недоступен";
     }
 
     public static String duration(long millis) {

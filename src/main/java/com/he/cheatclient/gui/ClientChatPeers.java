@@ -67,6 +67,15 @@ final class ClientChatPeers {
         menuMin = Math.max(20, dp(112));
         rows.clear();
         var people = state.peers();
+        if (selected != null && people.stream().noneMatch(peer -> peer.uuid().equals(selected.peer())
+                && !peer.server().isEmpty() && peer.server().equals(selected.address()))) dismiss();
+        // Release obsolete server artwork as soon as the last peer withdraws or changes it.
+        icons.entrySet().removeIf(entry -> {
+            String key = entry.getKey();
+            if (key.isEmpty() || people.stream().anyMatch(peer -> key.equals(peer.iconBase64()))) return false;
+            entry.getValue().close();
+            return true;
+        });
         int pad = dp(10), left = x + pad, right = x + w - pad;
         int top = y + dp(40), bottom = y + h - pad, view = bottom - top;
         if (view < 1 || right <= left) return;
@@ -152,12 +161,10 @@ final class ClientChatPeers {
     }
 
     private void card(DrawContext c, TextRenderer tr, RelayClient.Presence peer, int rowAnchor) {
-        String address = ClientChatTarget.inWorld(peer.mode()) ? ClientChatTarget.normalize(peer.server()) : "";
-        String name = address.isEmpty() ? "" : ClientChatPresence.label(peer.serverName());
-        if (name.isBlank()) name = !ClientChatTarget.inWorld(peer.mode()) ? "В меню"
-                : address.isEmpty() ? "Сервер скрыт" : "Сервер Minecraft";
+        String address = peer.server();
+        String name = ClientChatPresence.serverTitle(peer);
         String detail = !address.isEmpty() ? address : peer.elapsedPlayMs() < 0
-                ? "Время сессии неизвестно" : "Нет доступного адреса";
+                ? "Время сессии неизвестно" : "В игре: " + ClientChatPresence.duration(peer.elapsedPlayMs());
         int size = dp(40), pad = Math.max(2, dp(10));
         int gap = Math.max(3, dp(8));
         int wanted = Math.max(UiFont.TAB_BOLD.width(tr, name), UiFont.SMALL.width(tr, detail));
@@ -235,8 +242,9 @@ final class ClientChatPeers {
         if (click.button() == 1) {
             for (Row row : rows) {
                 if (!row.hit.contains(click.x(), click.y())) continue;
+                if (row.peer.server().isEmpty()) break;
                 selected = new ClientChatTarget(room, session, row.peer.uuid(),
-                        ClientChatTarget.normalize(row.peer.server()), System.currentTimeMillis());
+                        row.peer.server(), System.currentTimeMillis());
                 var box = ClientChatPeerCard.place(panel.x, panel.x + panel.w,
                         row.hit.y + row.hit.h / 2, menuGap, menuWidth, menuHeight,
                         menuMin, screenWidth, screenHeight);

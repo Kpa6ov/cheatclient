@@ -53,6 +53,17 @@ public final class ClientChatSettingsCheck {
                     && reloaded.soundFile.get().equals("synthetic.ogg"), "Audio choices round trip");
             require(reloaded.openKey.get() == GLFW.GLFW_KEY_F9 && !reloaded.showServer.get(),
                     "Key and address privacy round trip");
+            reloaded.setShareServer(true);
+            require(reloaded.showServer.get() && !reloaded.isEnabled(), "Chat opt-in must not enable the module");
+            new ConfigManager(sandbox).save();
+            var optedIn = fresh();
+            new ConfigManager(sandbox).load();
+            require(optedIn.showServer.get() && !optedIn.isEnabled(), "Chat opt-in survives a restart");
+            optedIn.showServer.toggle(); // Existing ClickGUI action on the same setting.
+            new ConfigManager(sandbox).save();
+            var optedOut = fresh();
+            new ConfigManager(sandbox).load();
+            require(!optedOut.showServer.get() && !optedOut.isEnabled(), "ClickGUI opt-out survives a restart");
             var endpointGuard = new ClientChat() {
                 @Override public String selfNick() { return "Tester"; }
                 @Override public String selfUuid() { return "fixture"; }

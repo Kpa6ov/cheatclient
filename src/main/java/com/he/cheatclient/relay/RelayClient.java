@@ -45,7 +45,19 @@ public final class RelayClient {
     }
 
     public record Presence(String uuid, String name, String server, String mode, long since,
-                           long seen, long elapsedPlayMs, String serverName, String iconBase64) {
+                           long seen, long elapsedPlayMs, String serverName, String iconBase64, boolean serverHidden) {
+        public Presence {
+            // A hidden/invalid peer must not leave a usable target or a stale icon anywhere in the UI.
+            server = !serverHidden && ClientChatTarget.inWorld(mode) ? ClientChatTarget.normalize(server) : "";
+            if (server.isEmpty()) {
+                serverName = "";
+                iconBase64 = "";
+            }
+        }
+        public Presence(String uuid, String name, String server, String mode, long since, long seen,
+                        long elapsedPlayMs, String serverName, String iconBase64) {
+            this(uuid, name, server, mode, since, seen, elapsedPlayMs, serverName, iconBase64, false);
+        }
         public Presence(String uuid, String name, String server, String mode, long since, long seen) {
             this(uuid, name, server, mode, since, seen, -1, "", "");
         }
@@ -333,10 +345,7 @@ public final class RelayClient {
         long now = System.currentTimeMillis();
         if ("hello".equals(kind)) {
             if (state.peers.size() < 128 || state.peers.containsKey(id)) {
-                state.peers.put(id, new Presence(id, sender, string(msg, "server", 255),
-                        string(msg, "mode", 16), number(msg, "since", now), now,
-                        number(msg, "elapsedPlayMs", -1), string(msg, "serverName", 128),
-                        string(msg, "iconBase64", 32768)));
+                state.peers.put(id, readPresence(msg, id, sender, now));
             }
         } else if ("chat".equals(kind)) {
             String body = string(msg, "text", MAX_TEXT);
@@ -355,6 +364,15 @@ public final class RelayClient {
             return line;
         }
         return null;
+    }
+
+    static Presence readPresence(JsonObject msg, String id, String sender, long now) {
+        JsonElement hidden = msg.get("serverHidden");
+        boolean optedOut = hidden != null && hidden.isJsonPrimitive()
+                && hidden.getAsJsonPrimitive().isBoolean() && hidden.getAsBoolean();
+        return new Presence(id, sender, string(msg, "server", 255), string(msg, "mode", 16),
+                number(msg, "since", now), now, number(msg, "elapsedPlayMs", -1),
+                string(msg, "serverName", 128), string(msg, "iconBase64", 32768), optedOut);
     }
 
     private static boolean safe(String value, int len) {
@@ -387,6 +405,7 @@ public final class RelayClient {
         final boolean secure;
         final ByteArrayOutputStream buffer = new ByteArrayOutputStream();
         final ArrayDeque<byte[]> writes = new ArrayDeque<>();
+        byte[] queuedHello;
         WebSocket socket;
         long lastReply;
         boolean drop;
@@ -396,6 +415,7 @@ public final class RelayClient {
             if (socket != null) socket.abort();
             socket = null;
             writes.clear();
+            queuedHello = null;
         }
         void fail(Throwable problem) {
             synchronized (RelayClient.this) {
@@ -413,16 +433,32 @@ public final class RelayClient {
         }
 
         boolean send(JsonObject message) {
-            if (socket == null || !current() || writes.size() >= 32) return false;
+            boolean hello = "hello".equals(string(message, "t", 16));
+            if (socket == null || !current() || !hello && writes.size() >= 32) return false;
             byte[] data = message.toString().getBytes(StandardCharsets.UTF_8);
             if (data.length > MAX_FRAME) return false;
-            writes.add(data);
+            if (hello) {
+                // Reserve one slot for a revocation even when the chat queue is full.
+                // Coalesce unsent snapshots; never change an in-flight WebSocket write.
+                if (queuedHello != null) writes.remove(queuedHello);
+                queuedHello = data;
+            }
+            if (hello && !writes.isEmpty() && string(message, "server", 255).isEmpty()) {
+                // Withdraw after the in-flight frame, without reordering chat or group commands.
+                byte[] inFlight = writes.removeFirst();
+                writes.addFirst(data);
+                writes.addFirst(inFlight);
+            } else {
+                writes.addLast(data);
+            }
             if (writes.size() == 1) next();
             return current() && socket != null;
         }
         void next() {
             try {
-                socket.sendBinary(ByteBuffer.wrap(writes.getFirst()), true).whenComplete((ws,error) -> {
+                byte[] frame = writes.getFirst();
+                if (queuedHello == frame) queuedHello = null;
+                socket.sendBinary(ByteBuffer.wrap(frame), true).whenComplete((ws,error) -> {
                     synchronized (RelayClient.this) {
                         if (!current()) return;
                         if (error != null) { fail(error); return; }

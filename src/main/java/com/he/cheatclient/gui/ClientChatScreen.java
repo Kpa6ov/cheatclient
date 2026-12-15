@@ -2,6 +2,7 @@ package com.he.cheatclient.gui;
 
 import com.he.cheatclient.CheatClient;
 import com.he.cheatclient.module.extras.ClientChat;
+import com.he.cheatclient.relay.ClientChatPresence;
 import com.he.cheatclient.relay.RelayClient;
 import net.minecraft.client.gui.Click;
 import net.minecraft.client.gui.DrawContext;
@@ -34,6 +35,9 @@ public final class ClientChatScreen extends Screen {
     private static final String[] LABELS = {"?", "B", "S", "U", "I"};
     private static final String[] EFFECTS_RU = {
             "Мерцание", "Полужирный", "Зачёркнутый", "Подчёркнутый", "Курсив"};
+    private static final String SHARE_LABEL = "Показывать сервер";
+    private static final String SHARE_HINT = "Участники общего чата и групп увидят название,"
+            + "\nадрес и значок вашего публичного сервера.";
     private static final String PUBLIC = RelayClient.PUBLIC;
     private final RelayClient relay = RelayClient.INSTANCE;
     private final ClientChatPeers peers = new ClientChatPeers();
@@ -249,12 +253,54 @@ public final class ClientChatScreen extends Screen {
         label(ctx, UiFont.TITLE_BOLD, "Чат клиента", 46, 8, 152, 17, Theme.TEXT);
         label(ctx, UiFont.HUD, "Только участники ClientChat", 46, 25, 173, 12, Theme.TEXT_DIM);
         Theme.circle(ctx, x(233), y(23), dp(3), relay.connected() ? Theme.ACCENT : Theme.DANGER);
-        label(ctx, UiFont.BODY, relay.status(), 244, 11, 432, 24, Theme.TEXT_DIM);
+        label(ctx, UiFont.BODY, relay.status(), 244, 11, 306, 24, Theme.TEXT_DIM);
+        ClientChat chat = module();
+        if (chat != null) shareToggle(ctx, chat);
         String self = relay.selfNick();
-        String display = self.isBlank() ? "" : "Вы  ·  " + self;
-        UiFont.TAB_BOLD.drawRightBaseline(ctx, textRenderer, UiFont.TAB_BOLD.trim(textRenderer, display, dp(238)),
-                x(926), UiFont.TAB_BOLD.baselineInBox(y(11), dp(24)), Theme.TEXT);
+        String display = self.isBlank() ? "Вы" : "Вы  ·  " + self;
+        UiFont.TAB_BOLD.drawRightBaseline(ctx, textRenderer, UiFont.TAB_BOLD.trim(textRenderer, display, dp(176)),
+                x(926), UiFont.TAB_BOLD.baselineInBox(y(6), dp(18)), Theme.TEXT);
+        if (chat != null) {
+            String state = chat.isEnabled() ? ClientChatPresence.localStatus() : "Чат выключен";
+            UiFont.SMALL.drawRightBaseline(ctx, textRenderer, UiFont.SMALL.trim(textRenderer, state, dp(176)),
+                    x(926), UiFont.SMALL.baselineInBox(y(24), dp(16)), Theme.TEXT_DIM);
+            if (mouseX >= x(750) && mouseX < x(928) && mouseY >= y(24) && mouseY < y(42)) tooltip = state;
+        }
         button(ctx, "close", "×", 942, 11, 26, 24, false, "Закрыть чат · Esc", this::close);
+    }
+
+    private void shareToggle(DrawContext ctx, ClientChat chat) {
+        final int left = 560, top = 11, w = 178, h = 24;
+        boolean selected = chat.showServer.get();
+        boolean hovered = hit(left, top, w, h, () -> {
+            chat.setShareServer(!chat.showServer.get());
+            if (CheatClient.CONFIG != null) CheatClient.CONFIG.save();
+        });
+        float fade = anim("share-hover", hovered, 120);
+        Anim toggle = transitions.computeIfAbsent("share-active", key -> new Anim(selected ? 1f : 0f, 160));
+        toggle.target(selected ? 1f : 0f);
+        float active = toggle.value();
+        Theme.rounded(ctx, x(left), y(top), dp(w), dp(h), radius(), Theme.SURFACE);
+        Theme.border(ctx, x(left), y(top), dp(w), dp(h), radius(), Theme.mix(Theme.BORDER, Theme.ACCENT, .55f * fade));
+        label(ctx, UiFont.BODY, SHARE_LABEL, left + 10, top, w - 56, h, Theme.TEXT);
+        final int trackLeft = left + w - 42, trackTop = top + 4;
+        int track = Theme.mix(Theme.SURFACE_ALT, Theme.ACCENT, active);
+        boolean square = Theme.RADIUS <= 2;
+        int trackW = dp(32), trackH = dp(17), knob = dp(11);
+        int trackX = x(trackLeft), trackY = y(trackTop);
+        int border = Theme.mix(Theme.BORDER, Theme.ACCENT, active);
+        if (square) {
+            Theme.rounded(ctx, trackX, trackY, trackW, trackH, m.radius(2), track);
+            Theme.border(ctx, trackX, trackY, trackW, trackH, m.radius(2), border);
+        } else {
+            Theme.pillOutlined(ctx, trackX, trackY, trackW, trackH, track, border);
+        }
+        int knobX = trackX + dp(2) + Math.round((trackW - knob - 2 * dp(2)) * active);
+        int knobY = trackY + (trackH - knob) / 2;
+        int knobColor = Theme.mix(Theme.TEXT_DIM, Theme.BACKGROUND, active);
+        if (square) Theme.rounded(ctx, knobX, knobY, knob, knob, m.radius(1), knobColor);
+        else Theme.circle(ctx, knobX + knob / 2f, knobY + knob / 2f, knob / 2f, knobColor);
+        if (hovered) tooltip = SHARE_HINT;
     }
 
     private void rooms(DrawContext ctx, List<RelayClient.Room> rooms, RelayClient.Room current) {
@@ -464,12 +510,22 @@ public final class ClientChatScreen extends Screen {
     }
 
     private void drawTooltip(DrawContext ctx) {
-        String text = UiFont.SMALL.trim(textRenderer, tooltip, dp(360));
-        int w = UiFont.SMALL.width(textRenderer, text) + dp(20), h = dp(26);
-        int left = Math.clamp(mouseX - w / 2, 1, width - w - 1);
-        int top = mouseY > h + dp(10) ? mouseY - h - dp(8) : mouseY + dp(10);
+        final int pad = dp(10), lineHeight = Math.max(1, dp(13)), maxText = Math.min(dp(360), width - 2 * pad - 2);
+        if (maxText <= 0) return;
+        List<String> lines = tooltip.lines()
+                .map(line -> UiFont.SMALL.trim(textRenderer, line, maxText)).toList();
+        if (lines.isEmpty()) return;
+        int w = lines.stream().mapToInt(line -> UiFont.SMALL.width(textRenderer, line)).max().orElse(0) + 2 * pad;
+        int h = lines.size() * lineHeight + 2 * dp(6);
+        int left = Math.clamp(mouseX - w / 2, 1, Math.max(1, width - w - 1));
+        int preferred = SHARE_HINT.equals(tooltip) ? y(48) : mouseY > h + pad ? mouseY - h - dp(8) : mouseY + pad;
+        int top = Math.clamp(preferred, 1, Math.max(1, height - h - 1));
+        ctx.createNewRootLayer();
         Theme.panel(ctx, left, top, w, h, radius(), Theme.alpha(Theme.HEADER, 255));
-        UiFont.SMALL.drawCenteredY(ctx, textRenderer, text, left + w / 2, top + h / 2, Theme.TEXT);
+        for (int i = 0; i < lines.size(); i++) {
+            int baseline = UiFont.SMALL.baselineInBox(top + dp(6) + i * lineHeight, lineHeight);
+            UiFont.SMALL.drawBaseline(ctx, textRenderer, lines.get(i), left + pad, baseline, Theme.TEXT);
+        }
     }
 
     @Override public boolean mouseClicked(Click click, boolean doubled) {

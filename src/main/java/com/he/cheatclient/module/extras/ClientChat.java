@@ -46,6 +46,15 @@ public class ClientChat extends Module {
         return java.util.List.of(host.get(), port.get(), room.get(), key.get(), selfNick(), selfUuid());
     }
 
+    /** The chat header and ClickGUI share one persisted opt-in. Never reconnect just to announce it. */
+    public void setShareServer(boolean value) {
+        showServer.set(value);
+        if (!currentRelaySettings()) return;
+        ClientChatPresence.setVisible(value);
+        ClientChatPresence.tick();
+        RelayClient.INSTANCE.tick();
+    }
+
     public boolean currentRelaySettings() {
         return isEnabled() && boundSettings != null && boundSettings.equals(configuredRelay());
     }
