@@ -39,6 +39,7 @@ if (-not $version) { throw "mod_version is not set in gradle.properties" }
 
 & "$root\gradlew.bat" build --console=plain | Select-String -Pattern 'BUILD' | ForEach-Object { $_.Line }
 
+if ($LASTEXITCODE -ne 0) { throw "Gradle build failed" }
 $jar = Join-Path $root "build\libs\cheatclient-$version.jar"
 if (-not (Test-Path $jar)) { throw "jar not found: $jar" }
 
@@ -84,14 +85,14 @@ $historyPath = Join-Path $dist "changelog.json"
 $history = @()
 if (Test-Path $historyPath) {
     try {
-        $history = @(Get-Content $historyPath -Raw -Encoding UTF8 | ConvertFrom-Json)
+        $history = @(Get-Content $historyPath -Raw -Encoding UTF8 | ConvertFrom-Json | ForEach-Object { $_ })
     } catch {
         $history = @()
     }
 }
 $history = @([pscustomobject]@{ version = $version; changes = @($Changes) }) + @($history | Where-Object { $_.version -ne $version })
 $history = @($history | Select-Object -First 20)
-[System.IO.File]::WriteAllText($historyPath, ($history | ConvertTo-Json -Depth 5),
+[System.IO.File]::WriteAllText($historyPath, (ConvertTo-Json -InputObject @($history) -Depth 10),
     (New-Object System.Text.UTF8Encoding($false)))
 
 git -C $root add dist gradle.properties
