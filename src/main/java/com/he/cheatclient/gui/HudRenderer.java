@@ -3,10 +3,12 @@ package com.he.cheatclient.gui;
 import com.he.cheatclient.CheatClient;
 import com.he.cheatclient.module.Module;
 import com.he.cheatclient.module.ModuleManager;
+import com.he.cheatclient.module.combat.FullCharge;
 import com.he.cheatclient.module.extras.HitMarker;
 import com.he.cheatclient.module.extras.Nametags;
 import com.he.cheatclient.module.extras.TargetHUD;
 import com.he.cheatclient.module.misc.Multiacc;
+import com.he.cheatclient.module.render.Crosshair;
 import com.he.cheatclient.module.render.HUD;
 import com.he.cheatclient.module.render.PlayerESP;
 import com.he.cheatclient.module.render.Tracers;
@@ -103,6 +105,25 @@ public final class HudRenderer {
                     context.fill(x - 2, y - 1, screenWidth, y + 9, 0x50000000);
                     UiFont.BODY.drawShadow(context, client.textRenderer, module.name, x, y, color);
                     y += 10;
+                }
+            }
+        }
+
+        FullCharge fullCharge = CheatClient.MODULES.get(FullCharge.class);
+        if (fullCharge != null && fullCharge.isEnabled() && fullCharge.showIndicator.get()) {
+            Crosshair crosshair = CheatClient.MODULES.get(Crosshair.class);
+            int offset = crosshair == null ? 0 : crosshair.indicatorOffset(client);
+            if (offset == 0) {
+                fullCharge.renderIndicator(context, client);
+            } else {
+                // Move only the separate readiness pill when it would intersect the custom ring.
+                var matrices = context.getMatrices();
+                matrices.pushMatrix();
+                try {
+                    matrices.translate(0, offset);
+                    fullCharge.renderIndicator(context, client);
+                } finally {
+                    matrices.popMatrix();
                 }
             }
         }

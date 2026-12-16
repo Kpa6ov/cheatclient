@@ -43,7 +43,10 @@
     "ChatHudAccessor",
     "LivingEntityEffectMixin",
     "WorldWeatherMixin",
-    "InGameHudFoodMixin"
+    "InGameHudFoodMixin",
+    "CrosshairHudMixin",
+    "CrosshairAttackMixin",
+    "CrosshairDamageMixin"
   ],
   "injectors": {
     "defaultRequire": 1

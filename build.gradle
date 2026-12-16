@@ -184,3 +184,43 @@ tasks.register('updateHandoffCheck', JavaExec) {
 }
 
 tasks.named('check') { dependsOn(tasks.named('updateHandoffCheck')) }
+
+def manualCombatChecks = [
+        noMissCheck          : 'com.he.cheatclient.module.combat.NoMissCheck',
+        fullChargeCheck      : 'com.he.cheatclient.module.combat.FullChargeCheck',
+        manualAttackGateCheck: 'com.he.cheatclient.module.combat.ManualAttackGateCheck',
+]
+manualCombatChecks.each { name, entryPoint ->
+    def manualCombatCheck = tasks.register(name, JavaExec) {
+        dependsOn testClasses
+        classpath = sourceSets.test.runtimeClasspath
+        mainClass = entryPoint
+        enableAssertions = true
+    }
+    tasks.named('check') { dependsOn(manualCombatCheck) }
+}
+
+def crosshairChecks = [
+        crosshairSettingsCheck    : 'com.he.cheatclient.gui.crosshair.CrosshairSettingsCheck',
+        crosshairCheck            : 'com.he.cheatclient.gui.crosshair.CrosshairCheck',
+        crosshairEditorLayoutCheck: 'com.he.cheatclient.gui.CrosshairEditorLayoutCheck',
+        crosshairStoreCheck       : 'com.he.cheatclient.gui.crosshair.CrosshairStoreCheck',
+]
+crosshairChecks.each { name, entryPoint ->
+    def crosshairCheckTask = tasks.register(name, JavaExec) {
+        dependsOn testClasses
+        classpath = sourceSets.test.runtimeClasspath
+        mainClass = entryPoint
+        enableAssertions = true
+    }
+    tasks.named('check') { dependsOn(crosshairCheckTask) }
+}
+
+tasks.register('hudPanelCheck', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.he.cheatclient.gui.HudPanelCheck'
+    enableAssertions = true
+}
+
+tasks.named('check') { dependsOn(tasks.named('hudPanelCheck')) }

@@ -422,18 +422,28 @@ public final class ClientChatScreen extends Screen {
         int divider = y(toolY - 12);
         ctx.fill(x(228), divider, x(752), divider + 1, Theme.BORDER);
         int swatch = dp(16);
+        // UiShape rounds each circle's origin. Snap once and keep both diameters
+        // and the selection bar the same parity, including at fractional UI scales.
+        float snap = (swatch & 1) * .5f;
+        float outerRadius = swatch * .5f;
+        float innerRadius = outerRadius - m.radius(2);
+        int markerInset = dp(3);
         for (int i = 0; i < COLORS.length(); i++) {
             int left = 228 + i * 18;
             char code = COLORS.charAt(i);
             boolean hovered = hit(left, toolY, 18, 24, () -> changeStyle(code));
             float glow = anim("color-hover-" + code, hovered, 120);
             float active = anim("color-" + code, style.color() == i, 160);
-            int mid = x(left + 9), center = y(toolY + 12);
-            Theme.circle(ctx, mid, center, swatch * .5f,
+            float mid = x(left + 9) + snap, center = y(toolY + 12) + snap;
+            Theme.circle(ctx, mid, center, outerRadius,
                     Theme.mix(Theme.BORDER, Theme.TEXT, Math.max(active, glow * .65f)));
-            Theme.circle(ctx, mid, center, dp(6), ClientChatBody.PALETTE[i]);
-            if (active > 0) ctx.fill(mid - dp(5), y(toolY+22), mid + dp(5), y(toolY+22) + 1,
-                    Theme.alpha(Theme.ACCENT, Math.round(255 * active)));
+            Theme.circle(ctx, mid, center, innerRadius, ClientChatBody.PALETTE[i]);
+            if (active > 0) {
+                int start = (int) (mid - outerRadius);
+                int markerY = Math.max(y(toolY + 22), (int) (center + outerRadius));
+                ctx.fill(start + markerInset, markerY, start + swatch - markerInset, markerY + 1,
+                        Theme.alpha(Theme.ACCENT, Math.round(255 * active)));
+            }
             if (hovered) tooltip = COLORS_RU[i] + " · &" + code + "  ·  Повторно: убрать цвет";
         }
         for (int i = 0; i < EFFECTS.length(); i++) {

@@ -5,6 +5,8 @@ import com.he.cheatclient.config.ConfigManager;
 import com.he.cheatclient.config.ProfileService;
 import com.he.cheatclient.event.EventBus;
 import com.he.cheatclient.gui.HudRenderer;
+import com.he.cheatclient.gui.crosshair.CrosshairRenderer;
+import com.he.cheatclient.gui.crosshair.CrosshairStore;
 import com.he.cheatclient.module.ModuleManager;
 import com.he.cheatclient.module.misc.AutoUpdate;
 import com.he.cheatclient.util.Updater;
@@ -14,9 +16,12 @@ import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.message.v1.ClientSendMessageEvents;
 import net.fabricmc.fabric.api.resource.ResourceManagerHelper;
 import net.fabricmc.fabric.api.resource.ResourcePackActivationType;
+import net.fabricmc.fabric.api.resource.SimpleSynchronousResourceReloadListener;
 import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
 import net.fabricmc.fabric.api.client.rendering.v1.world.WorldRenderEvents;
 import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.resource.ResourceManager;
+import net.minecraft.resource.ResourceType;
 import net.minecraft.text.Text;
 import net.minecraft.util.Identifier;
 import org.slf4j.Logger;
@@ -47,6 +52,19 @@ public class CheatClient implements ClientModInitializer {
         CONFIG = new ConfigManager();
         CONFIG.load();
 
+        CrosshairStore.get().start();
+        ResourceManagerHelper.get(ResourceType.CLIENT_RESOURCES).registerReloadListener(
+                new SimpleSynchronousResourceReloadListener() {
+                    @Override public Identifier getFabricId() {
+                        return Identifier.of(MOD_ID, "crosshair_textures");
+                    }
+
+                    @Override public void reload(ResourceManager manager) {
+                        CrosshairRenderer.clear();
+                        CrosshairStore.get().reload();
+                    }
+                });
+
         // Created after the config so the active profile is known.
         PROFILES = new ProfileService();
 
@@ -75,6 +93,7 @@ public class CheatClient implements ClientModInitializer {
                     chat != null && chat.isEnabled() && chat.showServer.get());
             com.he.cheatclient.relay.ClientChatPresence.tick();
             MODULES.onTick();
+            CrosshairRenderer.trim();
             if (chat != null) com.he.cheatclient.gui.ClientChatNotifications.tick(chat);
         });
         ClientTickEvents.START_CLIENT_TICK.register(client -> MODULES.onTickStart());
@@ -87,7 +106,12 @@ public class CheatClient implements ClientModInitializer {
                 else com.he.cheatclient.gui.ClientChatNotifications.stop();
                 CONFIG.save();
             } finally {
-                Updater.applyOnExit();
+                try {
+                    CrosshairStore.get().close();
+                    CrosshairRenderer.clear();
+                } finally {
+                    Updater.applyOnExit();
+                }
             }
         });
         com.he.cheatclient.gui.AutoReconnectButton.register();

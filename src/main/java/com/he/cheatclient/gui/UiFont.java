@@ -46,7 +46,10 @@ public enum UiFont {
     HUD_TITLE("semibold", 9.5f),
     /** HUD icon glyphs at the mockup "iconSize"; one em advance per glyph. */
     ICONS("icons", 13.0f),
-    FA("fa", 8.5f);
+    FA("fa", 8.5f),
+    CROSS_TITLE("semibold", 23f),
+    CROSS_LOGO("icons", 27f),
+    CROSS_ICON("icons", 18f);
 
     private static final int CACHE_LIMIT = 192;
     private static final long DESTROY_DELAY_NS = 200_000_000L;
@@ -198,7 +201,7 @@ public enum UiFont {
     /** Centers the capital box on (centerX, centerY). For logo letters and avatar initials. */
     public void drawCenteredY(DrawContext context, net.minecraft.client.font.TextRenderer renderer,
                               String value, int centerX, int centerY, int color) {
-        drawCenteredBaseline(context, renderer, value, centerX, centerY + (this == ICONS ? ascent() - descent() : capHeight()) / 2f, color);
+        drawCenteredBaseline(context, renderer, value, centerX, centerY + ("icons".equals(weight) ? ascent() - descent() : capHeight()) / 2f, color);
     }
 
     public void drawBaselineTracked(DrawContext context, net.minecraft.client.font.TextRenderer renderer,

@@ -257,6 +257,10 @@ final class SettingRow {
         if (setting instanceof TextSetting text) {
             if (button == 0) {
                 MinecraftClient client = MinecraftClient.getInstance();
+                if (text instanceof CrosshairSettingsLink) {
+                    if (CrosshairSettingsLink.open(client)) Theme.uiSound();
+                    return true;
+                }
                 if (text instanceof OverheadSettingsLink) {
                     if (OverheadSettingsLink.open(client)) Theme.uiSound();
                     return true;

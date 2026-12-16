@@ -58,6 +58,9 @@ final class ModuleCard {
                 || module instanceof com.he.cheatclient.module.extras.Nametags) {
             rows.add(new SettingRow(module, new OverheadSettingsLink()));
         }
+        if (module instanceof com.he.cheatclient.module.render.Crosshair) {
+            rows.add(new SettingRow(module, new CrosshairSettingsLink()));
+        }
     }
 
     Module module() {

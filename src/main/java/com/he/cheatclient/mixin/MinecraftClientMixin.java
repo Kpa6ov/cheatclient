@@ -2,13 +2,22 @@ package com.he.cheatclient.mixin;
 
 import com.he.cheatclient.CheatClient;
 import com.he.cheatclient.module.combat.AutoClicker;
+import com.he.cheatclient.module.combat.FullCharge;
 import com.he.cheatclient.module.combat.KillAura;
+import com.he.cheatclient.module.combat.ManualAttackGate;
+import com.he.cheatclient.module.combat.NoMiss;
 import com.he.cheatclient.multi.MultiSessionManager;
 import com.he.cheatclient.util.StallLogger;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.screen.Screen;
+import net.minecraft.client.network.ClientPlayerInteractionManager;
 import net.minecraft.client.world.ClientWorld;
 import net.minecraft.entity.Entity;
+import net.minecraft.util.Hand;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Direction;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
@@ -58,7 +67,38 @@ public class MinecraftClientMixin {
         AutoClicker autoClicker = CheatClient.MODULES.get(AutoClicker.class);
         if (autoClicker != null && autoClicker.isEnabled() && autoClicker.ownsClick()) {
             info.setReturnValue(false);
+            return;
         }
+
+        MinecraftClient client = (MinecraftClient) (Object) this;
+        if (client.player == null || client.world == null || client.currentScreen != null
+                || client.player.isSpectator() || client.player.isRiding() || client.attackCooldown > 0) {
+            return;
+        }
+        NoMiss noMiss = CheatClient.MODULES.get(NoMiss.class);
+        FullCharge fullCharge = CheatClient.MODULES.get(FullCharge.class);
+        boolean noMissVeto = noMiss != null && noMiss.shouldBlock(client);
+        boolean chargeVeto = fullCharge != null && fullCharge.shouldBlock(client);
+        var decision = ManualAttackGate.decide(noMissVeto, noMissVeto && noMiss.wantsSwing(),
+                chargeVeto, chargeVeto && fullCharge.wantsSwing());
+        if (decision == ManualAttackGate.Result.PASS) return;
+        if (decision == ManualAttackGate.Result.BLOCK_WITH_SWING) {
+            // The one-argument ClientPlayerEntity method sends a packet.
+            client.player.swingHand(Hand.MAIN_HAND, false);
+        }
+        info.setReturnValue(false);
+    }
+
+    @WrapOperation(method = "handleBlockBreaking", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/client/network/ClientPlayerInteractionManager;updateBlockBreakingProgress(Lnet/minecraft/util/math/BlockPos;Lnet/minecraft/util/math/Direction;)Z"))
+    private boolean cheatclient$allowHeldMining(ClientPlayerInteractionManager manager, BlockPos pos,
+                                                Direction side, Operation<Boolean> original) {
+        NoMiss noMiss = CheatClient.MODULES == null ? null : CheatClient.MODULES.get(NoMiss.class);
+        if (noMiss != null && noMiss.blocksBlockBreaking((MinecraftClient) (Object) this)) {
+            if (manager.isBreakingBlock()) manager.cancelBlockBreaking();
+            return false;
+        }
+        return original.call(manager, pos, side);
     }
 
     /** A background join must not replace the renderer's, particles' or camera's world. */

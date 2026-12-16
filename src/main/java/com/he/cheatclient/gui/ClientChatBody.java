@@ -1,5 +1,6 @@
 package com.he.cheatclient.gui;
 
+import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.font.TextRenderer;
 import net.minecraft.client.gui.DrawContext;
 
@@ -15,6 +16,7 @@ final class ClientChatBody {
         0xffff5555, 0xffff55ff, 0xffffff55, 0xffffffff
     };
     private static final String MAGIC = "0123456789ABCDEF";
+    private static final int[][] OUTLINE = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}};
     private final TextRenderer renderer;
 
     ClientChatBody(TextRenderer renderer) {
@@ -33,19 +35,37 @@ final class ClientChatBody {
         return advance + (style.has('o') ? Math.round(font.capHeight() * .23f) : 0);
     }
 
+    private static boolean needsOutline(Style style) {
+        return switch (style.color()) {
+            case 0, 1, 4, 5, 8 -> true;
+            default -> false;
+        };
+    }
+
     void draw(DrawContext ctx, Row row, int x, int baseline) {
+        // Draw all contours first so a later run cannot paint over a neighbor's ink.
+        // Freeze the obfuscation phase for both passes.
+        int phase = (int) (System.nanoTime() / 120_000_000L);
+        for (Run run : row.runs()) {
+            if (needsOutline(run.style())) {
+                float pixel = 1f / MinecraftClient.getInstance().getWindow().getScaleFactor();
+                drawPass(ctx, row, x, baseline, phase, pixel);
+                break;
+            }
+        }
+        drawPass(ctx, row, x, baseline, phase, 0f);
+    }
+
+    private void drawPass(DrawContext ctx, Row row, int x, int baseline, int phase, float edge) {
         for (Run run : row.runs()) {
             Style style = run.style();
+            int w = width(run.text(), style);
+            if (edge > 0f && !needsOutline(style)) {
+                x += w;
+                continue;
+            }
             int color = style.color() < 0 ? Theme.TEXT : PALETTE[style.color()];
             UiFont font = font(style);
-            int w = width(run.text(), style);
-            float cap = font.capHeight();
-            int top = baseline - Math.round(cap);
-            // Maintain legibility for black / navy / dark red on dark themes.
-            if (style.color() == 0 || style.color() == 1 || style.color() == 4 || style.color() == 5 || style.color() == 8) {
-                ctx.fill(x, baseline - Math.round(font.ascent()), x + w,
-                        baseline + Math.round(font.descent()), Theme.TEXT);
-            }
             if (style.has('o')) {
                 var m = ctx.getMatrices();
                 m.pushMatrix();
@@ -57,32 +77,52 @@ final class ClientChatBody {
                 if (style.has('k')) {
                     // A fixed alphabet and cell width keep both geometry and glyph cache bounded.
                     int advance = Math.max(1, font.width(renderer, "A"));
-                    int phase = (int) (System.nanoTime() / 120_000_000L);
                     int column = 0;
                     for (int i = 0; i < run.text().length(); column++) {
                         int cp = run.text().codePointAt(i);
                         if (!Character.isWhitespace(cp)) {
                             int glyph = (phase + cp + column * 7) & 15;
-                            font.drawBaseline(ctx, renderer, MAGIC.substring(glyph, glyph + 1),
-                                    x + column * advance, baseline, color);
+                            drawGlyphs(ctx, font, MAGIC.substring(glyph, glyph + 1),
+                                    x + column * advance, baseline, color, edge);
                         }
                         i += Character.charCount(cp);
                     }
                 } else {
-                    font.drawBaseline(ctx, renderer, run.text(), x, baseline, color);
+                    drawGlyphs(ctx, font, run.text(), x, baseline, color, edge);
                 }
             } finally {
                 if (style.has('o')) ctx.getMatrices().popMatrix();
             }
-            if (style.has('m')) {
+            if (edge == 0f && style.has('m')) {
+                float cap = font.capHeight();
+                int top = baseline - Math.round(cap);
                 int y = top + Math.round(cap / 2);
                 ctx.fill(x, y, x + w, y + 1, color);
             }
-            if (style.has('n')) {
+            if (edge == 0f && style.has('n')) {
                 int y = baseline + Math.max(1, Math.round(font.descent() / 2));
                 ctx.fill(x, y, x + w, y + 1, color);
             }
             x += w;
+        }
+    }
+
+    // Reuse the glyph mask for a one-physical-pixel contour. Spaces stay transparent,
+    // and neither the glyph advance nor the wrapping budget includes the outline.
+    private void drawGlyphs(DrawContext ctx, UiFont font, String text, int x, int baseline, int color, float edge) {
+        if (edge == 0f) {
+            font.drawBaseline(ctx, renderer, text, x, baseline, color);
+        } else {
+            var matrices = ctx.getMatrices();
+            for (int[] offset : OUTLINE) {
+                matrices.pushMatrix();
+                try {
+                    matrices.translate(offset[0] * edge, offset[1] * edge);
+                    font.drawBaseline(ctx, renderer, text, x, baseline, Theme.TEXT);
+                } finally {
+                    matrices.popMatrix();
+                }
+            }
         }
     }
 }

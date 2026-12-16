@@ -27,6 +27,7 @@ final class SettingHints {
         HINTS.put("Opacity", "Прозрачность фона панелей.");
         HINTS.put("Auto Collapse", "Сворачивает плеер на паузе. Наведи на плеер в инвентаре, чтобы открыть перемотку.");
         HINTS.put("Host", "После смены адреса relay включите ClientChat заново.");
+        HINTS.put("Редактор прицела", "Открыть редактор. Предпросмотр не включает модуль.");
         HINTS.put("Оформление HUD", "Предпросмотр экипировки и плашки имени. Редактор не включает модули.");
         HINTS.put("ItemHudScale", "Масштаб экипировки и плашки имени, 70–150%.");
         HINTS.put("Share Server", "Показывать участникам текущий публичный сервер и его адрес. По умолчанию выключено.");
@@ -68,10 +69,34 @@ final class SettingHints {
         if (owner instanceof com.he.cheatclient.module.render.PlayerESP && name.equals("Range")) {
             return "На каком расстоянии показывать экипировку и рамки игроков.";
         }
+        if (owner instanceof com.he.cheatclient.module.combat.NoMiss) {
+            return switch (name) {
+                case "Players" -> "Разрешать ручные удары по игрокам.";
+                case "Hostile Mobs" -> "Разрешать ручные удары по враждебным мобам.";
+                case "Passive Mobs" -> "Разрешать ручные удары по остальным мобам, включая нейтральных.";
+                case "Other Entities" -> "Разрешать удары по стойкам для брони, лодкам и другим сущностям.";
+                case "Block Breaking" -> "Разрешать начало и удержание добычи блока.";
+                case "Weapon Only" -> "Применять фильтр только с мечом, топором, копьём, булавой или трезубцем.";
+                case "Swing Animation" -> "При отмене клика показывать взмах только у тебя, без отправки на сервер.";
+                default -> of(name);
+            };
+        }
+        if (owner instanceof com.he.cheatclient.module.combat.FullCharge) {
+            return switch (name) {
+                case "Charge" -> "Минимальный заряд для ручного удара по сущности, в процентах.";
+                case "Weapon Only" -> "Проверять заряд только с мечом, топором, копьём, булавой или трезубцем.";
+                case "Show Indicator" -> "Показывать готовность удара рядом с прицелом.";
+                case "Swing Animation" -> "При отмене клика показывать взмах только у тебя, без отправки на сервер.";
+                default -> of(name);
+            };
+        }
         return of(name);
     }
 
     static String label(com.he.cheatclient.module.Module owner, String name) {
+        if (owner instanceof com.he.cheatclient.module.combat.FullCharge && name.equals("Charge")) {
+            return "Заряд, %";
+        }
         if (owner instanceof com.he.cheatclient.module.extras.Nametags) {
             return switch (name) {
                 case "Range" -> "Дальность";

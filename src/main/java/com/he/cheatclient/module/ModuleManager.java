@@ -10,9 +10,11 @@ import com.he.cheatclient.gui.MultiaccScreen;
 import com.he.cheatclient.module.combat.AimAssist;
 import com.he.cheatclient.module.combat.AutoClicker;
 import com.he.cheatclient.module.combat.Criticals;
+import com.he.cheatclient.module.combat.FullCharge;
 import com.he.cheatclient.module.combat.Hitboxes;
 import com.he.cheatclient.module.combat.KillAura;
 import com.he.cheatclient.module.combat.MaceKiller;
+import com.he.cheatclient.module.combat.NoMiss;
 import com.he.cheatclient.module.combat.Reach;
 import com.he.cheatclient.module.combat.SpearSwap;
 import com.he.cheatclient.module.combat.Velocity;
@@ -62,6 +64,7 @@ import com.he.cheatclient.module.movement.Spider;
 import com.he.cheatclient.module.movement.Sprint;
 import com.he.cheatclient.module.movement.Step;
 import com.he.cheatclient.module.render.ChestESP;
+import com.he.cheatclient.module.render.Crosshair;
 import com.he.cheatclient.module.render.Freecam;
 import com.he.cheatclient.module.render.Fullbright;
 import com.he.cheatclient.module.render.HUD;
@@ -92,6 +95,8 @@ public final class ModuleManager {
         register(new Hitboxes(), ModuleTag.ATTACK);
         register(new AimAssist(), ModuleTag.ATTACK);
         register(new AutoClicker(), ModuleTag.ATTACK);
+        register(new NoMiss(), ModuleTag.ATTACK);
+        register(new FullCharge(), ModuleTag.ATTACK);
         register(new Reach(), ModuleTag.ATTACK);
         register(new SpearSwap(), ModuleTag.ATTACK);
         register(new Criticals(), ModuleTag.ATTACK);
@@ -106,6 +111,7 @@ public final class ModuleManager {
         register(new Spider(), ModuleTag.MOVEMENT);
 
         register(new HUD(), ModuleTag.VISION);
+        register(new Crosshair(), ModuleTag.VISION);
         register(new PlayerESP(), ModuleTag.VISION);
         register(new ChestESP(), ModuleTag.VISION);
         register(new StorageESP(), ModuleTag.VISION);
