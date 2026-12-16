@@ -90,17 +90,17 @@ public final class UpdateLauncher {
             Owner parent = Owner.of(ProcessHandle.current());
             if (!reservation(dir, id).equals(parent)) throw new IOException("Wrong stage owner");
             UpdateJob job = new UpdateJob(dir, id, installed.getFileName().toString(),
-                    oldVersion, oldSha, newVersion, newSha, parent);
+                    oldVersion, oldSha, newVersion, newSha, parent, true);
             if (lock == null) {
                 // We cannot write the shared job. Leave a diagnostic in our own reservation instead.
-                log(dir, "launch: profile lock timeout id=" + id);
+                log(dir, "launch: profile lock timeout id=" + id + job.names());
                 Files.writeString(owner(dir, id), "\n" + newVersion, APPEND, NOFOLLOW_LINKS);
                 throw new IOException("Update lock timeout");
             }
             String phase = "prepare";
             try {
                 job.save(Status.PENDING, null);
-                UpdateTransaction.checkTarget(gameDir, installed);
+                UpdateTransaction.checkPlan(gameDir, installed, job.destinationPath());
                 if (!job.installed().equals(installed.toRealPath())
                         || !oldSha.equalsIgnoreCase(UpdateTransaction.sha256(installed)))
                     throw new IOException("Installed JAR changed");
@@ -122,9 +122,10 @@ public final class UpdateLauncher {
                 Owner helper = Owner.of(child.toHandle());
                 job.save(Status.PENDING, helper);
                 log(dir, "launch: helper pid=" + helper.pid() + " id=" + id
-                        + " from=" + oldVersion + " to=" + newVersion);
+                        + " from=" + oldVersion + " to=" + newVersion + job.names());
             } catch (IOException | RuntimeException failure) {
-                log(dir, "launch: " + phase + " failed " + failure.getClass().getSimpleName() + " id=" + id);
+                log(dir, "launch: " + phase + " failed " + UpdateTransaction.reason(failure)
+                        + " id=" + id + job.names());
                 job.finish(Status.FAILED);
                 throw new IOException("Update launch failed", failure);
             }
@@ -212,32 +213,76 @@ public final class UpdateLauncher {
 
     private static boolean deferToNextRun(State state, String version, Path loadedJar) throws IOException {
         UpdateJob job = state.job();
-        if (state.status() != Status.INSTALLED || !job.oldVersion().equals(version) || loadedJar == null)
+        if (state.status() == Status.FAILED || job.rollbackStarted()
+                || !job.oldVersion().equals(version) || loadedJar == null)
             return false;
-        long commit = Files.getLastModifiedTime(job.dir().resolve(RESULT), NOFOLLOW_LINKS).toMillis();
-        // A very fast restart may already have loaded the old mod before the helper finished.
-        return Owner.of(ProcessHandle.current()).started() <= commit && loadedJar.toRealPath().equals(job.installed())
-                && UpdateTransaction.installed(job.game(), job.installed(), job.newVersion(), job.newSha());
+        // A restart may race either half of the rename. Its original path can already be gone:
+        // use it only to defer a notification, never as evidence of a successful installation.
+        Path origin = loadedJar.toAbsolutePath().normalize();
+        if (!origin.equals(job.installed()) && !origin.equals(job.destinationPath())) return false;
+        if (state.status() == Status.INSTALLED) {
+            long commit = Files.getLastModifiedTime(job.dir().resolve(RESULT), NOFOLLOW_LINKS).toMillis();
+            if (Owner.of(ProcessHandle.current()).started() > commit) return false;
+        }
+        try {
+            return UpdateTransaction.installed(job.game(), job.destinationPath(), job.newVersion(), job.newSha());
+        } catch (IOException cannotConfirm) {
+            return false;
+        }
+    }
+
+    private static boolean loaded(UpdateJob job, Path origin, String version, String sha) throws IOException {
+        // Check the actual Fabric origin before resolving any links. A symlink pointing at the
+        // right JAR or a different copy with matching bytes is not the expected loaded mod.
+        UpdateTransaction.checkTarget(job.game(), origin);
+        return origin.toRealPath().equals(job.destinationPath())
+                && UpdateTransaction.installed(job.game(), job.destinationPath(), version, sha);
     }
 
     private static String consume(State state, String loadedVersion, Path loadedJar) throws IOException {
         UpdateJob job = state.job();
         Path dir = job.dir();
-        // An interrupted helper may have committed the atomic move before publishing its result.
-        boolean confirmed = false;
-        if (state.status() != Status.FAILED && job.newVersion().equals(loadedVersion) && loadedJar != null) {
-            try {
-                confirmed = loadedJar.toRealPath().equals(job.installed())
-                        && UpdateTransaction.installed(job.game(), job.installed(), job.newVersion(), job.newSha());
-            } catch (IOException invalid) {
-                log(dir, "startup: cannot confirm installed JAR");
-            }
+        // A dead helper may have committed the move but not its result. Conversely, after
+        // only the first rename the original bytes are runnable under the new filename.
+        boolean verified = false, interruptedRename = false;
+        try {
+            if (loadedJar != null && state.status() != Status.FAILED && !job.rollbackStarted()
+                    && job.newVersion().equals(loadedVersion))
+                verified = loaded(job, loadedJar, job.newVersion(), job.newSha());
+            if (loadedJar != null && !job.installed().equals(job.destinationPath())
+                    && job.oldVersion().equals(loadedVersion) && Files.notExists(job.installed(), NOFOLLOW_LINKS))
+                interruptedRename = loaded(job, loadedJar, job.oldVersion(), job.oldSha());
+        } catch (IOException invalid) {
+            log(dir, "startup: cannot confirm installed JAR " + UpdateTransaction.reason(invalid) + job.names());
         }
+
+        // A status file alone never authorizes moving a mod on startup. Keep the backup and
+        // record the original name even when a hard stop prevented the helper's rollback.
+        if (job.rollbackStarted()) {
+            verified = false; // A hard stop during recovery may leave the candidate at destination.
+            log(dir, "startup: rollback requested; no success confirmed, verify backup-"
+                    + job.oldSha().toLowerCase(Locale.ROOT) + ".bak before recovery" + job.names());
+        }
+        if (interruptedRename)
+            log(dir, "startup: interrupted rename; original bytes at destination, rollback not completed;"
+                    + " close game, verify old SHA, restore source name only if free; backup=backup-"
+                    + job.oldSha().toLowerCase(Locale.ROOT) + ".bak" + job.names());
+        // V2 pending alone cannot distinguish a committed move from a crash as rollback
+        // was beginning (even writing its intent marker could have failed on a full disk).
+        boolean incomplete = verified && job.versioned() && state.status() == Status.PENDING;
+        boolean confirmed = verified && !incomplete;
+        if (incomplete)
+            log(dir, "startup: loaded JAR verified, missing final receipt; retain backup-"
+                    + job.oldSha().toLowerCase(Locale.ROOT) + ".bak" + job.names());
         Files.deleteIfExists(dir.resolve(PENDING));
         Files.deleteIfExists(dir.resolve(RESULT));
-        log(dir, "startup: " + state.status() + " confirmed=" + confirmed + " id=" + job.id());
-        cleanup(dir, job.id());
+        log(dir, "startup: " + state.status() + " confirmed=" + confirmed + " id=" + job.id() + job.names());
+        cleanup(dir, job.id(), job);
         prune(dir);
+        if (interruptedRename)
+            return "Обновление прервано: прежняя версия под новым именем. Повтори установку. Журнал: " + LOG_HINT;
+        if (incomplete)
+            return "Загружена версия " + job.newVersion() + ", но установка не подтверждена. Журнал: " + LOG_HINT;
         return confirmed ? "Обновление установлено: " + job.newVersion()
                 : "Обновление " + job.newVersion() + " не подтверждено. Журнал: " + LOG_HINT;
     }
@@ -286,8 +331,19 @@ public final class UpdateLauncher {
     }
 
     private static void cleanup(Path dir, UUID id) {
+        cleanup(dir, id, null);
+    }
+
+    private static void cleanup(Path dir, UUID id, UpdateJob job) {
         try {
-            Files.deleteIfExists(dir.resolve("stage-" + id + ".part"));
+            if (job == null) {
+                Files.deleteIfExists(dir.resolve("stage-" + id + ".part"));
+            } else {
+                job.discardVerifiedStage();
+                // Detach a suspicious stage even if cleanup of the private helper must wait:
+                // otherwise a later orphan sweep would delete it without a digest check.
+                if (!Files.notExists(job.staged(), NOFOLLOW_LINKS)) Files.deleteIfExists(owner(dir, id));
+            }
             Files.deleteIfExists(dir.resolve("helper-" + id + ".jar"));
             Files.deleteIfExists(owner(dir, id));
         } catch (IOException ignored) {

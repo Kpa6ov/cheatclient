@@ -8,6 +8,7 @@ import java.nio.channels.FileChannel;
 import java.nio.channels.FileLock;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
@@ -19,15 +20,18 @@ import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.Locale;
 import java.util.Set;
+import java.util.UUID;
 import java.util.regex.Pattern;
 import java.util.zip.CRC32;
 import java.util.zip.ZipEntry;
+import java.util.zip.ZipException;
 import java.util.zip.ZipFile;
 import java.util.zip.ZipInputStream;
 
 import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
 import static java.nio.file.StandardCopyOption.ATOMIC_MOVE;
 import static java.nio.file.StandardCopyOption.REPLACE_EXISTING;
+import static java.nio.file.StandardOpenOption.CREATE_NEW;
 import static java.nio.file.StandardOpenOption.READ;
 import static java.nio.file.StandardOpenOption.WRITE;
 
@@ -46,31 +50,120 @@ public final class UpdateTransaction {
 
     private UpdateTransaction() {}
 
+    /** Only our fixed codes may cross into the user log; filesystem messages can contain full paths. */
+    private static final class Rejected extends IOException {
+        private final String code;
+
+        Rejected(String code, String message) {
+            this(code, message, null);
+        }
+
+        Rejected(String code, String message, Throwable cause) {
+            super(message, cause);
+            this.code = code;
+        }
+    }
+
+    public static String reason(Throwable failure) {
+        if (failure instanceof Rejected rejected) return rejected.code;
+        if (failure instanceof FileAlreadyExistsException) return "destination-conflict";
+        if (failure instanceof NoSuchFileException) return "missing-file";
+        if (failure instanceof AtomicMoveNotSupportedException) return "unsafe-target";
+        if (failure instanceof FileSystemException) return "locked-or-inaccessible";
+        if (failure instanceof ZipException) return "invalid-jar";
+        return "failed";
+    }
+
     private static void require(boolean valid, String reason) throws IOException {
-        if (!valid) throw new IOException(reason);
+        if (!valid) throw new Rejected("invalid-jar", reason);
     }
 
     private static void directory(Path path) throws IOException {
         BasicFileAttributes a = Files.readAttributes(path, BasicFileAttributes.class, NOFOLLOW_LINKS);
         // A Windows junction can be both a directory and an "other" reparse point.
-        require(a.isDirectory() && !a.isOther() && !a.isSymbolicLink(), "Unsafe update directory");
+        if (!a.isDirectory() || a.isOther() || a.isSymbolicLink())
+            throw new Rejected("unsafe-link", "Unsafe update directory");
     }
 
     private static void regular(Path path) throws IOException {
         BasicFileAttributes a = Files.readAttributes(path, BasicFileAttributes.class, NOFOLLOW_LINKS);
-        require(a.isRegularFile() && !a.isOther() && !a.isSymbolicLink(), "Unsafe update file");
+        if (!a.isRegularFile() || a.isOther() || a.isSymbolicLink())
+            throw new Rejected("unsafe-link", "Unsafe update file");
         require(a.size() > 0 && a.size() <= MAX_JAR, "Invalid JAR size");
+    }
+
+    private static void directJar(Path mods, Path jar) throws IOException {
+        if (!mods.equals(jar.getParent()) || !jar.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".jar"))
+            throw new Rejected("unsafe-target", "Target is not a direct mod of this profile");
     }
 
     public static void checkTarget(Path gameDir, Path installed) throws IOException {
         Path game = gameDir.toAbsolutePath().normalize();
         Path jar = installed.toAbsolutePath().normalize();
         Path mods = game.resolve("mods");
-        require(mods.equals(jar.getParent()) && jar.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".jar"),
-                "Target is not a direct mod of this profile");
+        directJar(mods, jar);
         directory(game);
         directory(mods);
         regular(jar);
+    }
+
+    public static Path destination(Path installed, String newVersion) throws IOException {
+        require(newVersion != null && VERSION.matcher(newVersion).matches(), "Invalid release version");
+        return installed.resolveSibling(UpdateJob.fileName(newVersion));
+    }
+
+    /** Run both before handoff and again after the parent exits. Never infer identity from a jar name. */
+    public static void checkPlan(Path gameDir, Path installed, Path destination) throws IOException {
+        checkTarget(gameDir, installed);
+        Path mods = gameDir.toAbsolutePath().normalize().resolve("mods");
+        directJar(mods, destination.toAbsolutePath().normalize());
+        // Windows Path.equals and even isSameFile can collapse distinct entries differing only in case.
+        // Count the exact directory entry once, not every name pointing to the same underlying file.
+        String current = installed.toRealPath().getFileName().toString();
+        scan(mods, current, destination.getFileName().toString());
+    }
+
+    private static void scan(Path mods, String current, String requested) throws IOException {
+        boolean found = false;
+        try (var files = Files.newDirectoryStream(mods)) {
+            for (Path other : files) {
+                String name = other.getFileName().toString();
+                if (name.equals(current)) {
+                    found = true;
+                    continue;
+                }
+                if (name.equalsIgnoreCase(requested) || name.equalsIgnoreCase(current))
+                    throw new Rejected("destination-conflict", "Another directory entry occupies the JAR name");
+                if (!name.toLowerCase(Locale.ROOT).endsWith(".jar")) continue; // includes *.jar.disabled
+                BasicFileAttributes a = Files.readAttributes(other, BasicFileAttributes.class, NOFOLLOW_LINKS);
+                if (a.isSymbolicLink() || a.isOther()) throw new Rejected("unsafe-link", "Linked mod entry");
+                if (a.isRegularFile() && otherClient(other))
+                    throw new Rejected("duplicate-mod", "Another active JAR declares the cheatclient Fabric ID");
+            }
+        }
+        if (current != null && !found) throw new Rejected("installed-changed", "Installed entry disappeared");
+    }
+
+    private static boolean otherClient(Path peer) throws IOException {
+        ZipFile archive;
+        try {
+            archive = new ZipFile(peer.toFile());
+        } catch (ZipException notAnArchive) {
+            // A non-ZIP .jar cannot be a loadable Fabric mod. Do not repair or remove it.
+            return false;
+        }
+        try (archive) {
+            ZipEntry entry = archive.getEntry(METADATA);
+            if (entry == null) return false;
+            require(entry.getSize() >= 0 && entry.getSize() <= MAX_METADATA, "Peer metadata too large");
+            try (InputStream in = archive.getInputStream(entry)) {
+                byte[] bytes = in.readNBytes(MAX_METADATA + 1);
+                require(bytes.length == entry.getSize(), "Invalid peer metadata");
+                return MOD.equals(new Metadata(bytes).modId());
+            }
+        } catch (IllegalArgumentException malformed) {
+            throw new Rejected("invalid-jar", "Cannot read peer mod metadata");
+        }
     }
 
     public static Path backupPath(Path gameDir, String oldSha) throws IOException {
@@ -156,6 +249,7 @@ public final class UpdateTransaction {
             checkTarget(gameDir, installed);
             if (!sha256(installed).equalsIgnoreCase(hash)) return false;
             verifyJar(installed, MOD, version, hash);
+            checkPlan(gameDir, installed, installed);
             return true;
         } catch (NoSuchFileException absent) {
             return false;
@@ -178,85 +272,189 @@ public final class UpdateTransaction {
         install(gameDir, installed, staged, oldVersion, oldSha, newVersion, newSha, step -> {});
     }
 
-    // Package-private seam for crash/failure tests. There are deliberately no environment or JVM fault flags.
+    public static void install(Path gameDir, Path installed, Path destination, Path staged, String oldVersion,
+                               String oldSha, String newVersion, String newSha) throws IOException {
+        install(gameDir, installed, destination, staged, oldVersion, oldSha, newVersion, newSha, step -> {});
+    }
+
+    // The helper rechecks claim ownership at commit boundaries. Tests can also model crashes and failures;
+    // there are deliberately no environment or JVM fault flags.
     interface Checkpoint {
         void reached(String step) throws IOException;
     }
 
-    /** Caller holds the profile lock. A timeout/retry may repeat only a pre-commit sharing violation. */
+    /** A descriptor from the previous installer can only request replacement in place. */
     static void install(Path gameDir, Path installed, Path staged, String oldVersion, String oldSha,
                         String newVersion, String newSha, Checkpoint probe) throws IOException {
+        apply(gameDir, installed, false, staged, oldVersion, oldSha, newVersion, newSha, probe);
+    }
+
+    static void install(Path gameDir, Path installed, Path requested, Path staged, String oldVersion, String oldSha,
+                        String newVersion, String newSha, Checkpoint probe) throws IOException {
+        Path expected = destination(installed, newVersion).toAbsolutePath().normalize();
+        if (!expected.equals(requested.toAbsolutePath().normalize())
+                || !expected.getFileName().toString().equals(requested.getFileName().toString()))
+            throw new Rejected("unsafe-target", "Unexpected update destination");
+        apply(gameDir, installed, true, staged, oldVersion, oldSha, newVersion, newSha, probe);
+    }
+
+    /** Caller holds the profile lock. A timeout/retry may repeat only a pre-commit sharing violation. */
+    private static void apply(Path gameDir, Path installed, boolean versioned, Path staged, String oldVersion,
+                              String oldSha, String newVersion, String newSha, Checkpoint probe) throws IOException {
         Path game = gameDir.toAbsolutePath().normalize();
-        Path target = installed.toAbsolutePath().normalize();
+        checkTarget(game, installed);
+        Path original = game.resolve("mods").resolve(installed.toRealPath().getFileName());
+        Path target = versioned ? destination(original, newVersion) : original;
         Path source = staged.toAbsolutePath().normalize();
         Path work = game.resolve(DIRECTORY);
         Path backup = backupPath(game, oldSha);
-        checkTarget(game, target);
+        checkPlan(game, original, target);
         directory(work);
         require(work.equals(source.getParent()) && STAGE.matcher(source.getFileName().toString()).matches(),
                 "Unowned stage");
-        verifyJar(target, MOD, oldVersion, oldSha);
+        Path rollback = versioned
+                ? UpdateJob.rollback(work, UUID.fromString(source.getFileName().toString().substring(6, 42))) : null;
+        if (versioned && !Files.notExists(rollback, NOFOLLOW_LINKS))
+            throw new Rejected("unsafe-target", "Unexpected rollback record");
+        unchanged(original, oldSha);
+        verifyJar(original, MOD, oldVersion, oldSha);
         verifyJar(source, MOD, newVersion, newSha);
         require(newer(newVersion, oldVersion), "Not a newer release");
 
         // A previous attempt can leave a valid copy. Never replace an unrelated file at the backup path.
         if (Files.notExists(backup, NOFOLLOW_LINKS)) {
-            copyVerified(work, target, backup, oldVersion, oldSha, null);
+            copyVerified(work, original, backup, oldVersion, oldSha, null);
         }
         verifyJar(backup, MOD, oldVersion, oldSha);
-        require(!Files.isSameFile(backup, target), "Backup aliases installed file");
+        require(!Files.isSameFile(backup, original), "Backup aliases installed file");
+        if (versioned) UpdateJob.log(work, "transaction: backup verified sha256=" + oldSha);
         probe.reached("backup");
         directory(work);
         regular(source);
-        boolean moved = false;
+        boolean renamed = false, swapped = false;
         try (FileChannel channel = FileChannel.open(source, READ, WRITE, NOFOLLOW_LINKS);
              FileLock guard = channel.tryLock(0, Long.MAX_VALUE, true)) {
             if (guard == null) throw new FileSystemException("Stage is locked");
             channel.force(true);
             verifyJar(source, MOD, newVersion, newSha);
             require(sha256(backup).equalsIgnoreCase(oldSha), "Backup changed");
-            checkTarget(game, target);
-            // Keeping the target handle open would itself block MoveFileEx on Windows.
-            require(sha256(target).equalsIgnoreCase(oldSha), "Installed file changed");
+            checkPlan(game, original, target);
+            unchanged(original, oldSha);
+            probe.reached("before-move");
+
+            // Claim a fresh name with the complete original bytes, never by creating a second active JAR.
+            // An abrupt process exit here still leaves a runnable mod and the independent backup.
+            if (!sameName(original, target)) {
+                moveToFreeName(original, target);
+                renamed = true;
+                UpdateJob.log(work, "transaction: name changed, original bytes retained until atomic replacement");
+                probe.reached("renamed");
+                checkPlan(game, target, original);
+                directory(work);
+                require(sha256(source).equalsIgnoreCase(newSha), "Stage changed");
+                require(sha256(backup).equalsIgnoreCase(oldSha), "Backup changed");
+                unchanged(target, oldSha);
+                probe.reached("before-swap");
+            }
             try {
                 Files.move(source, target, ATOMIC_MOVE, REPLACE_EXISTING);
-                moved = true;
+                swapped = true;
             } catch (AtomicMoveNotSupportedException unsupported) {
                 throw new IOException("No safe atomic replacement on this volume", unsupported);
             }
             probe.reached("swapped");
             verifyJar(target, MOD, newVersion, newSha);
+            checkPlan(game, target, original);
         } catch (IOException | RuntimeException error) {
-            if (!moved) throw error;
+            if (!renamed && !swapped) throw error;
             // Do not surface a post-commit exception as a retriable pre-commit sharing violation.
+            if (versioned) recordRollback(work, rollback, error);
             try {
-                restore(game, target, backup, oldVersion, oldSha, newSha);
+                probe.reached("rollback");
+                restore(game, original, target, backup, oldVersion, oldSha, swapped ? newSha : null, probe);
             } catch (IOException | RuntimeException recovery) {
                 error.addSuppressed(recovery);
-                throw new IOException("Update failed; verified backup retained for recovery", error);
+                if (versioned) UpdateJob.log(work, "transaction: rollback-manual; see UPDATER-RECOVERY.md; backup="
+                        + backup.getFileName() + " reason=" + reason(recovery));
+                throw new Rejected("rollback-manual", "Update failed; manual recovery required", error);
             }
-            throw new IOException("Update failed; previous JAR restored", error);
+            if (versioned) UpdateJob.log(work, "transaction: rollback-restored sha256=" + oldSha);
+            throw new Rejected("rollback-restored", "Update failed; previous JAR restored", error);
         }
     }
 
-    private static void restore(Path game, Path target, Path backup, String oldVersion, String oldSha,
-                                String newSha) throws IOException {
+    private static void recordRollback(Path work, Path marker, Throwable error) {
+        // A halt during reversal must not turn a pending job into a success merely because the new
+        // bytes are still visible. A marker can deny confirmation, never initiate a filesystem change.
+        try {
+            directory(work);
+            try (FileChannel out = FileChannel.open(marker, CREATE_NEW, WRITE, NOFOLLOW_LINKS)) {
+                ByteBuffer body = StandardCharsets.US_ASCII.encode("rollback\n");
+                while (body.hasRemaining()) out.write(body);
+                out.force(true);
+            }
+        } catch (IOException | RuntimeException unavailable) {
+            error.addSuppressed(unavailable);
+            UpdateJob.log(work, "transaction: unable to persist rollback intent");
+        }
+        UpdateJob.log(work, "transaction: rollback started reason=" + reason(error));
+    }
+
+    private static void unchanged(Path path, String hash) throws IOException {
+        if (!sha256(path).equalsIgnoreCase(hash))
+            throw new Rejected("installed-changed", "Installed file changed");
+    }
+
+    private static boolean sameName(Path first, Path second) {
+        return first.getFileName().toString().equals(second.getFileName().toString());
+    }
+
+    private static void moveToFreeName(Path from, Path to) throws IOException {
+        if (from.equals(to) && Files.exists(to, NOFOLLOW_LINKS)) {
+            // Windows retains the old spelling for a plain move onto itself. Only change case atomically
+            // when both paths resolve to this exact entry, never to a different file or hard-link name.
+            if (!sameName(from.toRealPath(NOFOLLOW_LINKS), to.toRealPath(NOFOLLOW_LINKS)))
+                throw new Rejected("destination-conflict", "Distinct case variants of the JAR name");
+            Files.move(from, to, ATOMIC_MOVE);
+        } else {
+            // On Windows this is a same-directory, no-replace MoveFileEx. ATOMIC_MOVE alone can clobber.
+            // Files.move can also silently do nothing if an outsider placed a second hard link here.
+            if (!Files.notExists(to, NOFOLLOW_LINKS))
+                throw new Rejected("destination-conflict", "Another directory entry occupies the JAR name");
+            Files.move(from, to);
+        }
+    }
+
+    private static void restore(Path game, Path original, Path target, Path backup, String oldVersion, String oldSha,
+                                String newSha, Checkpoint probe) throws IOException {
         for (int attempt = 0; ; attempt++) {
             try {
                 directory(backup.getParent());
-                verifyJar(backup, MOD, oldVersion, oldSha);
                 directory(game);
                 directory(target.getParent());
                 if (Files.notExists(target, NOFOLLOW_LINKS)) {
-                    copyVerified(backup.getParent(), backup, target, oldVersion, oldSha, null);
+                    if (Files.notExists(original, NOFOLLOW_LINKS)) {
+                        scan(original.getParent(), null, original.getFileName().toString());
+                        verifyJar(backup, MOD, oldVersion, oldSha);
+                        copyVerified(backup.getParent(), backup, original, oldVersion, oldSha, null);
+                    }
                 } else {
                     checkTarget(game, target);
                     String actual = sha256(target);
-                    if (actual.equalsIgnoreCase(oldSha)) return;
-                    require(actual.equalsIgnoreCase(newSha), "Another writer changed the installed JAR");
-                    copyVerified(backup.getParent(), backup, target, oldVersion, oldSha, newSha);
+                    if (!actual.equalsIgnoreCase(oldSha)) {
+                        if (!actual.equalsIgnoreCase(newSha))
+                            throw new Rejected("installed-changed", "Another writer changed the installed JAR");
+                        verifyJar(backup, MOD, oldVersion, oldSha);
+                        copyVerified(backup.getParent(), backup, target, oldVersion, oldSha, newSha);
+                    }
+                    probe.reached("restored");
+                    if (!sameName(original, target)) {
+                        unchanged(target, oldSha);
+                        moveToFreeName(target, original);
+                    }
                 }
-                verifyJar(target, MOD, oldVersion, oldSha);
+                verifyJar(original, MOD, oldVersion, oldSha);
+                checkPlan(game, original, target);
                 return;
             } catch (FileSystemException locked) {
                 if (attempt == 7) throw locked;
@@ -310,10 +508,20 @@ public final class UpdateTransaction {
         private String id;
         private String version;
         private boolean schemaOne;
+        private boolean idOnly;
 
         Metadata(byte[] bytes) throws IOException {
             json = StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString();
             if (json.startsWith("\ufeff")) pos++;
+        }
+
+        // A peer may use a different schema or a non-release version; only the top-level ID matters here.
+        String modId() throws IOException {
+            idOnly = true;
+            object(0);
+            skip();
+            require(pos == json.length(), "Invalid peer metadata");
+            return id;
         }
 
         void check(String expectedId, String expectedVersion) throws IOException {
@@ -330,10 +538,13 @@ public final class UpdateTransaction {
             Set<String> keys = new HashSet<>();
             do {
                 String key = string();
-                require(keys.add(key) && take(':'), "Invalid or duplicate JSON key");
+                // Loader accepts repeated non-identity fields in other mods. Our own archive stays strict.
+                if (!idOnly || depth == 0 && key.equals("id"))
+                    require(keys.add(key), "Invalid or duplicate JSON key");
+                require(take(':'), "Expected JSON colon");
                 if (depth == 0 && key.equals("id")) id = string();
-                else if (depth == 0 && key.equals("version")) version = string();
-                else if (depth == 0 && key.equals("schemaVersion")) schemaOne = take('1');
+                else if (!idOnly && depth == 0 && key.equals("version")) version = string();
+                else if (!idOnly && depth == 0 && key.equals("schemaVersion")) schemaOne = take('1');
                 else value(depth + 1);
             } while (take(','));
             require(take('}'), "Unterminated JSON object");

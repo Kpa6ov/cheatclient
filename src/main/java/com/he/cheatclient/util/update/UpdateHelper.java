@@ -48,18 +48,35 @@ public final class UpdateHelper {
         Status result;
         String phase = "wait";
         try {
-            log(dir, "helper: waiting for JVM " + job.parent().pid() + " id=" + id);
+            log(dir, "helper: waiting for JVM " + job.parent().pid() + " id=" + id + job.names()
+                    + " oldSha256=" + job.oldSha());
             awaitParent(job.parent());
             phase = "install";
-            install(job);
+            if (!install(state)) return;
             result = Status.INSTALLED;
-            log(dir, "helper: installed " + job.newVersion() + " sha256=" + job.newSha() + " id=" + id);
+            log(dir, "helper: installed " + job.newVersion() + " sha256=" + job.newSha()
+                    + " id=" + id + job.names());
         } catch (Exception failure) {
             result = Status.FAILED;
-            log(dir, "helper: " + phase + " failed " + failure.getClass().getSimpleName() + " id=" + id);
+            log(dir, "helper: " + phase + " failed " + UpdateTransaction.reason(failure)
+                    + " id=" + id + job.names());
         }
         // A failure to persist the outcome must not turn a verified install into a false failure.
-        job.finish(result);
+        if (stillOwns(state)) job.finish(result);
+    }
+
+    /** A replaced or damaged marker is never ours to overwrite or delete after a wait. */
+    private static boolean stillOwns(State state) {
+        UpdateJob job = state.job();
+        Path dir = job.dir();
+        try {
+            if (Files.notExists(dir.resolve(RESULT), java.nio.file.LinkOption.NOFOLLOW_LINKS)
+                    && state.equals(read(dir, PENDING))) return true;
+        } catch (IOException | RuntimeException invalid) {
+            // Leave unreadable records for the client's locked recovery/quarantine path.
+        }
+        log(dir, "helper: changed claim; stopped id=" + job.id() + job.names());
+        return false;
     }
 
     private static void awaitParent(Owner expected) throws Exception {
@@ -75,13 +92,25 @@ public final class UpdateHelper {
         if (process.isAlive()) throw new IOException("Parent still alive");
     }
 
-    private static void install(UpdateJob job) throws IOException, InterruptedException {
+    private static boolean install(State state) throws IOException, InterruptedException {
+        UpdateJob job = state.job();
+        // Validation and backup can be slow. Recheck just before either file move, never gate a rollback.
+        UpdateTransaction.Checkpoint claim = step -> {
+            if (("before-move".equals(step) || "before-swap".equals(step)) && !stillOwns(state))
+                throw new IOException("Changed update claim");
+        };
         long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(8);
         for (int attempt = 1; ; attempt++) {
+            if (!stillOwns(state)) return false;
             try {
-                UpdateTransaction.install(job.game(), job.installed(), job.staged(), job.oldVersion(),
-                        job.oldSha(), job.newVersion(), job.newSha());
-                return;
+                if (job.versioned()) {
+                    UpdateTransaction.install(job.game(), job.installed(), job.destinationPath(), job.staged(),
+                            job.oldVersion(), job.oldSha(), job.newVersion(), job.newSha(), claim);
+                } else {
+                    UpdateTransaction.install(job.game(), job.installed(), job.staged(), job.oldVersion(),
+                            job.oldSha(), job.newVersion(), job.newSha(), claim);
+                }
+                return true;
             } catch (FileSystemException busy) {
                 if (busy instanceof NoSuchFileException || busy instanceof AtomicMoveNotSupportedException
                         || busy instanceof FileAlreadyExistsException || attempt >= 40 || System.nanoTime() >= until)

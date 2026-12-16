@@ -23,7 +23,7 @@ import static java.nio.file.StandardOpenOption.*;
 
 /** Profile-local bookkeeping. Status files can describe a result but can never initiate an install. */
 record UpdateJob(Path dir, UUID id, String target, String oldVersion, String oldSha,
-                 String newVersion, String newSha, Owner parent) {
+                 String newVersion, String newSha, Owner parent, boolean versioned) {
     static final String DIRECTORY = ".cheatclient-update";
     static final String PENDING = "pending.properties";
     static final String RESULT = "result.properties";
@@ -55,8 +55,14 @@ record UpdateJob(Path dir, UUID id, String target, String oldVersion, String old
         }
     }
 
+    // The 1.0.94 helper writes only target, and replaces that file in place.
+    UpdateJob(Path dir, UUID id, String target, String oldVersion, String oldSha,
+              String newVersion, String newSha, Owner parent) {
+        this(dir, id, target, oldVersion, oldSha, newVersion, newSha, parent, false);
+    }
+
     UpdateJob {
-        if (target.isBlank() || target.contains("/") || target.contains("\\") || target.contains(":")
+        if (target.isBlank() || Path.of(target).getNameCount() != 1 || target.contains("/") || target.contains("\\") || target.contains(":")
                 || !target.toLowerCase(java.util.Locale.ROOT).endsWith(".jar")
                 || target.chars().anyMatch(Character::isISOControl)
                 || !oldVersion.matches("[0-9]{1,9}(\\.[0-9]{1,9}){1,5}")
@@ -66,16 +72,25 @@ record UpdateJob(Path dir, UUID id, String target, String oldVersion, String old
         }
     }
 
+    // A filename in a status file is never accepted as an arbitrary install destination.
+    static String fileName(String version) { return "cheatclient-" + version + ".jar"; }
+    String destination() { return versioned ? fileName(newVersion) : target; }
+    Path destinationPath() { return installed().resolveSibling(destination()); }
+    String names() { return " source=[" + target + "] destination=[" + destination() + "]"; }
+
     Path game() { return dir.getParent(); }
     Path installed() { return game().resolve("mods").resolve(target); }
     Path staged() { return dir.resolve("stage-" + id + ".part"); }
     Path helper() { return dir.resolve("helper-" + id + ".jar"); }
     static Path owner(Path dir, UUID id) { return dir.resolve("stage-" + id + ".owner"); }
+    static Path rollback(Path dir, UUID id) { return dir.resolve("rollback-" + id + ".flag"); }
+    boolean rollbackStarted() { return !Files.notExists(rollback(dir, id), NOFOLLOW_LINKS); }
 
     // Bind the child's arguments to the originating JVM's immutable job, not just a writable file.
     String proof() {
         String data = String.join("\n", dir.toString(), id.toString(), target, oldVersion,
                 oldSha, newVersion, newSha, parent.encoded());
+        if (versioned) data += "\n2\n" + destination();
         try {
             return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
                     .digest(data.getBytes(StandardCharsets.UTF_8)));
@@ -127,6 +142,10 @@ record UpdateJob(Path dir, UUID id, String target, String oldVersion, String old
         Properties p = new Properties();
         p.setProperty("id", id.toString());
         p.setProperty("target", target);
+        if (versioned) {
+            p.setProperty("format", "2");
+            p.setProperty("destination", destination());
+        }
         p.setProperty("oldVersion", oldVersion);
         p.setProperty("oldSha", oldSha);
         p.setProperty("newVersion", newVersion);
@@ -155,9 +174,14 @@ record UpdateJob(Path dir, UUID id, String target, String oldVersion, String old
         try {
             Properties p = new Properties();
             p.load(new ByteArrayInputStream(bytes));
+            boolean versioned = p.containsKey("format");
+            if ((versioned && !"2".equals(p.getProperty("format"))) || versioned != p.containsKey("destination"))
+                throw new StreamCorruptedException("Unknown update status format");
             var job = new UpdateJob(dir, UUID.fromString(p.getProperty("id")), p.getProperty("target"),
                     p.getProperty("oldVersion"), p.getProperty("oldSha"), p.getProperty("newVersion"),
-                    p.getProperty("newSha"), Owner.parse(p.getProperty("parent")));
+                    p.getProperty("newSha"), Owner.parse(p.getProperty("parent")), versioned);
+            if (versioned && !job.destination().equals(p.getProperty("destination")))
+                throw new StreamCorruptedException("Inconsistent update destination");
             Status status = Status.valueOf(p.getProperty("status"));
             if ((status == Status.PENDING) != name.equals(PENDING))
                 throw new StreamCorruptedException("Inconsistent status");
@@ -170,6 +194,20 @@ record UpdateJob(Path dir, UUID id, String target, String oldVersion, String old
     void finish(Status status) throws IOException {
         save(status, null);
         Files.deleteIfExists(dir.resolve(PENDING));
-        if (status == Status.FAILED) Files.deleteIfExists(staged());
+        if (status == Status.FAILED) discardVerifiedStage();
+    }
+
+    /** The stage name is reserved, but its contents may have been replaced during the wait. */
+    void discardVerifiedStage() {
+        try {
+            if (Files.notExists(staged(), NOFOLLOW_LINKS)) return;
+            if (newSha.equalsIgnoreCase(UpdateTransaction.sha256(staged()))) {
+                Files.deleteIfExists(staged());
+                return;
+            }
+        } catch (IOException | RuntimeException unavailable) {
+            // Err towards leaving an inert .part outside mods, not deleting a foreign entry.
+        }
+        log(dir, "cleanup: preserved unverifiable stage id=" + id);
     }
 }

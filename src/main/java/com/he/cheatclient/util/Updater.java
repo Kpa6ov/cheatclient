@@ -40,6 +40,7 @@ public final class Updater {
     // Publish the manifest, its hash and both change lists together, never piecemeal.
     record Release(String source, String version, URI url, String sha, List<String> changes,
                    List<String> pending) {}
+    private record Loaded(Path jar, String version) {}
     private record Prepared(Path game, Path installed, Path staged, String oldVersion,
                             String oldSha, String version, String sha) {}
 
@@ -152,8 +153,9 @@ public final class Updater {
 
     private static String prepare(Release release) throws IOException {
         Path game = gameDir();
-        Path installed = installedJar();
-        String oldVersion = currentVersion();
+        Loaded loaded = loadedMod();
+        Path installed = loaded.jar();
+        String oldVersion = loaded.version();
         String oldSha;
         try {
             UpdateTransaction.checkTarget(game, installed);
@@ -163,6 +165,21 @@ public final class Updater {
             throw new Rejected("Установленный JAR не прошёл проверку");
         }
 
+        // Reject an ambiguous profile before downloading. The launcher and the helper
+        // independently repeat this check because the user may keep playing for hours.
+        Path destination = UpdateTransaction.destination(installed, release.version);
+        try {
+            UpdateTransaction.checkPlan(game, installed, destination);
+        } catch (IOException conflict) {
+            String reason = UpdateTransaction.reason(conflict);
+            UpdateLauncher.appendLog(game, "prepare: " + reason + " source=[" + installed.getFileName()
+                    + "] destination=[" + destination.getFileName() + "]");
+            throw new Rejected(switch (reason) {
+                case "destination-conflict" -> "Имя нового JAR уже занято";
+                case "duplicate-mod" -> "В mods найден второй JAR cheatclient";
+                default -> "Не удалось безопасно проверить папку mods";
+            });
+        }
         Path stage = UpdateLauncher.createStage(game);
         boolean accepted = false;
         try {
@@ -208,7 +225,8 @@ public final class Updater {
         Thread.ofPlatform().daemon().name("cheatclient-update-result").start(() -> {
             Optional<String> result = Optional.empty();
             try {
-                result = UpdateLauncher.consumeResult(gameDir(), currentVersion(), installedJar());
+                Loaded loaded = loadedMod();
+                result = UpdateLauncher.consumeResult(gameDir(), loaded.version(), loaded.jar());
             } catch (IOException | RuntimeException ex) {
                 CheatClient.LOGGER.warn("Could not read updater result ({})", ex.getClass().getSimpleName());
             }
@@ -220,13 +238,15 @@ public final class Updater {
         return FabricLoader.getInstance().getGameDir().toAbsolutePath().normalize();
     }
 
-    private static Path installedJar() throws IOException {
+    private static Loaded loadedMod() throws IOException {
         var container = FabricLoader.getInstance().getModContainer(CheatClient.MOD_ID).orElseThrow();
         ModOrigin origin = container.getOrigin();
-        if (origin.getKind() != ModOrigin.Kind.PATH || origin.getPaths().size() != 1) {
+        if (!CheatClient.MOD_ID.equals(container.getMetadata().getId())
+                || origin.getKind() != ModOrigin.Kind.PATH || origin.getPaths().size() != 1) {
             throw new Rejected("Не удалось определить установленный JAR");
         }
-        return origin.getPaths().getFirst().toAbsolutePath().normalize();
+        return new Loaded(origin.getPaths().getFirst().toAbsolutePath().normalize(),
+                container.getMetadata().getVersion().getFriendlyString());
     }
 
     static Release readRelease(String manifest, String current) throws IOException {
