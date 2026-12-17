@@ -62,7 +62,8 @@ record CenterShellLayout(boolean compact, int w, int h, float scale, int ox, int
                 : new Rect(16, 110 + 47 * i, 184, 42);
     }
     Rect export() { return compact ? new Rect(794, 15, 113, 36) : new Rect(16, h - 187, 184, 42); }
-    Rect profile() { return compact ? new Rect(925, 15, 189, 36) : new Rect(21, h - 57, 175, 36); }
+    Rect profile() { return compact ? new Rect(925, 15, 155, 36) : new Rect(21, h - 57, 175, 36); }
+    Rect closeButton() { return compact ? new Rect(w - 42, 20, 26, 26) : new Rect(w - 40, 5, 26, 26); }
     Rect segment() { return new Rect(bodyX() + BODY_WIDTH - 227, bodyY() - 66, 227, 37); }
     Rect period(int i) {
         Rect b = segment();

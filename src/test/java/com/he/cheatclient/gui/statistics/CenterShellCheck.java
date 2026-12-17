@@ -34,6 +34,7 @@ public final class CenterShellCheck {
         for (int i=0; i<5; i++) controls.add(l.nav(i));
         for (int i=0; i<3; i++) controls.add(l.period(i));
         controls.add(l.profile());
+        controls.add(l.closeButton());
         controls.add(l.export());
         controls.add(l.server());
         controls.add(l.body());

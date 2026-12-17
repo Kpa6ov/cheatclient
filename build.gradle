@@ -277,3 +277,19 @@ galleryChecks.each { name, entryPoint ->
     }
     tasks.named('check') { dependsOn(task) }
 }
+
+
+def hotfix97Checks = [
+    clickGuiTabBarCheck    : 'com.he.cheatclient.gui.ClickGuiTabBarCheck',
+    duelServerMessageCheck : 'com.he.cheatclient.statistics.DuelServerMessageCheck',
+    duelOutcomeCheck       : 'com.he.cheatclient.statistics.DuelOutcomeCheck',
+]
+hotfix97Checks.each { name, entryPoint ->
+    def task = tasks.register(name, JavaExec) {
+        dependsOn testClasses
+        classpath = sourceSets.test.runtimeClasspath
+        mainClass = entryPoint
+        enableAssertions = true
+    }
+    tasks.named('check') { dependsOn(task) }
+}

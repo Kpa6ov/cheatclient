@@ -46,7 +46,7 @@ public final class StatisticsCenterScreen extends Screen implements CenterUi.Hos
     private final CenterExport export = new CenterExport();
     private final List<Hit> hits = new ArrayList<>();
     private final Map<String, CenterShellField> fields = new HashMap<>();
-    private final float[] hover = new float[10], active = new float[5];
+    private final float[] hover = new float[11], active = new float[5];
     private CenterShellField focus;
     private CenterShellLayout layout;
     private CenterData.View view;
@@ -190,13 +190,15 @@ public final class StatisticsCenterScreen extends Screen implements CenterUi.Hos
         UiFont.setScale(layout.scale());
         try {
             c.fill(0, 0, width, height, Theme.alpha(Theme.BACKGROUND, 250));
+            Rect panel = new Rect(0, 0, layout.w(), layout.h());
             if (layout.scale() * client.getWindow().getScaleFactor() < .7999f) {
+                if (drawn == Layer.PAGE)
+                    closeButton(canvas(c, mouseX, mouseY, panel, true));
                 blurField();
                 UiFont.setScale(Math.min(1, width / 140f));
                 UiFont.NAME.drawCenteredY(c, textRenderer, "Увеличьте окно", width/2, height/2, Theme.TEXT);
                 return;
             }
-            Rect panel = new Rect(0, 0, layout.w(), layout.h());
             CenterUi shell = canvas(c, mouseX, mouseY, panel, drawn == Layer.PAGE);
             chrome(shell);
             int top = state.advance(tab, layout.bodyH(), elapsed);
@@ -280,12 +282,23 @@ public final class StatisticsCenterScreen extends Screen implements CenterUi.Hos
             ui.line(16, h-75, 199, h-75, Theme.BORDER);
         }
         profile(ui, layout.profile());
+        closeButton(ui);
 
         int left = layout.bodyX(), top = layout.bodyY();
         ui.text(left, top-69, tab == 0 ? "Общая статистика" : NAV[tab], 660, 23, Theme.TEXT);
         String subtitle = tab == 4 ? "Параметры статистики и виджетов" : selection.dates();
         ui.text(left, top-37, subtitle, 700, 12, Theme.TEXT_DIM);
         if (tab != 4) filters(ui);
+    }
+
+    private void closeButton(CenterUi ui) {
+        Rect r = layout.closeButton();
+        boolean hot = ui.hover(r.x(), r.y(), r.w(), r.h());
+        float intensity = transition(hover, 10, hot, 120);
+        if (intensity > 0) ui.box(r.x(), r.y(), r.w(), r.h(), 7, Theme.alpha(Theme.TEXT, Math.round(12 * intensity)));
+        icon(ui, "\ue5cd", r.cx(), r.cy(), Theme.mix(Theme.TEXT_DIM, Theme.TEXT, intensity));
+        ui.hit(r.x(), r.y(), r.w(), r.h(), this::close);
+        if (hot) tooltip("Закрыть");
     }
 
     private void profile(CenterUi ui, Rect r) {

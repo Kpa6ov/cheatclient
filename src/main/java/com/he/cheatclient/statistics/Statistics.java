@@ -21,6 +21,9 @@ import net.minecraft.network.packet.s2c.play.EntityDamageS2CPacket;
 import net.minecraft.network.packet.s2c.play.EntityStatusS2CPacket;
 import net.minecraft.network.packet.s2c.play.GameMessageS2CPacket;
 import net.minecraft.network.packet.s2c.play.HealthUpdateS2CPacket;
+import net.minecraft.network.packet.s2c.play.TitleS2CPacket;
+import net.minecraft.network.packet.s2c.play.SubtitleS2CPacket;
+import net.minecraft.world.GameMode;
 import net.minecraft.text.HoverEvent;
 import net.minecraft.text.Text;
 import net.minecraft.text.TranslatableTextContent;
@@ -56,6 +59,8 @@ public final class Statistics {
         default void after(Signal event) {}
         default void ended(Fight fight,String reason) {}
         default void reset() {}
+        default void clock() {}
+        default void revised(Fight fight) {}
     }
     private static final Listener NONE=new Listener(){};
     private static final Snapshot EMPTY=new Snapshot("","",false,0,List.of(),List.of(),List.of(),Map.of(),null);
@@ -77,6 +82,10 @@ public final class Statistics {
     private String account="",name="";
     private ClientPlayNetworkHandler handler;
     private Object world;
+    private net.minecraft.network.ClientConnection connection;
+    private java.lang.ref.WeakReference<PlayerEntity> lifeEntity=new java.lang.ref.WeakReference<>(null);
+    private long lifeStamp, suspendedAt;
+    private boolean nonCombat;
     private net.minecraft.client.network.ClientPlayerEntity player;
     private long sequence, lastPlayNs, lastSave;
     private boolean dead,eligible;
@@ -86,7 +95,18 @@ public final class Statistics {
     private final IdentityHashMap<Object,Boolean> seen=new IdentityHashMap<>();
     private final ArrayDeque<Object> recent=new ArrayDeque<>();
     private final Map<Integer,Pending> estimates=new HashMap<>();
-    private final Map<UUID,Long> dealt=new HashMap<>();
+    private final Map<UUID,NativeProof> dealt=new HashMap<>();
+    private record NativeProof(long at,String fightId,long otherUntil) {
+        static NativeProof next(long now,String id,NativeProof prior) {
+            long until=Long.MIN_VALUE;
+            if(prior!=null && now>=prior.at && now-prior.at<=4_000) {
+                until=prior.otherUntil;
+                if(!java.util.Objects.equals(id,prior.fightId))until=Math.max(until,prior.at+4_000);
+            }
+            return new NativeProof(now,id,until);
+        }
+        boolean usable(long now) { return now>=at && now-at<=4_000 && now>otherUntil; }
+    }
 
     private record Pending(PlayerEntity victim,double health,long expires,StatisticsLedger.Sample sample) {}
     private record Identity(String id,String name) {}
@@ -134,6 +154,8 @@ public final class Statistics {
             long now=System.currentTimeMillis();
             s.sync(client,now);
             if(s.ledger==null)return;
+            s.ledger.expireDuel(now);
+            if(s.player!=null)notifyListener(Listener::clock);
             long nanos=System.nanoTime();
             if(s.player!=null) {
                 if(s.lastPlayNs!=0 && !client.isPaused()) {
@@ -142,13 +164,16 @@ public final class Statistics {
                 }
                 s.lastPlayNs=nanos;
                 s.attempts.expire(now);
-                s.dealt.values().removeIf(t->now-t>4000L || now<t);
+                s.dealt.values().removeIf(p->now-p.at>4000L || now<p.at);
                 s.estimates.values().removeIf(p->now>p.expires || p.victim.isRemoved());
-                if(s.player.getHealth()<=0 && !s.dead)s.localDeath(now,null);
+                if(!s.nonCombat && s.player.getHealth()<=0 && !s.dead)s.localDeath(now,null);
                 if(s.player.isAlive() && s.player.getHealth()>0 && !s.player.isDead()) {
                     // A positive health value in a late packet from the same dying player
                     // must not reopen that life. Vanilla replaces the entity on respawn.
-                    if(s.dead && s.player.deathTime==0 && now-s.deathAt>1500)s.dead=false;
+                    if(s.dead && s.player.deathTime==0 && now-s.deathAt>1500) {
+                        s.dead=false;
+                        s.ledger.life(++s.lifeStamp);
+                    }
                 }
             }
             s.publish();
@@ -156,6 +181,14 @@ public final class Statistics {
         });
     }
 
+    /** joinWorld HEAD: drop previous-world entity references, retaining only an
+     * account/original-server/physical-connection-bound late-result window. */
+    public static void worldChanging() {
+        if(MultiSessionManager.isBackground())return;
+        observe(s->{if(s.player!=null)s.leave(System.currentTimeMillis(),true);});
+    }
+
+    /** Explicit account/client detach is a hard boundary even when the host is identical. */
     public static void invalidate() {
         if(MultiSessionManager.isBackground())return;
         published=EMPTY;
@@ -204,7 +237,7 @@ public final class Statistics {
         if(s==null || MultiSessionManager.isBackground() || s.ledger==null || s.player==null || s.dead)return false;
         try {
             MinecraftClient client=MinecraftClient.getInstance();
-            if(!s.matches(client) || !s.player.isAlive() || s.player.isSpectator())return false;
+            if(!s.matches(client) || !s.player.isAlive() || inactive(client))return false;
             return s.ledger.begin(System.currentTimeMillis());
         } catch(RuntimeException e) { warn(e);return false; }
     }
@@ -212,9 +245,19 @@ public final class Statistics {
         observe(s->{ if(s.ledger!=null) s.finish(s.ledger.stop(System.currentTimeMillis(),"manual-or-timeout")); });
     }
     private void finish(StatisticsLedger.Row row) {
-        if(row==null)return;
-        publish();
-        notifyEnded(row);
+        if(row!=null) {
+            publish();
+            notifyEnded(row);
+        }
+        String id=ledger.takeRevisedId();
+        if(id!=null) {
+            publish();
+            Fight updated=ledger.recentView(id);
+            if(updated!=null)notifyListener(l->l.revised(updated));
+        }
+    }
+    public static CenterData.Side revisedSide(String id) {
+        return instance==null || instance.ledger==null?null:instance.ledger.recentSide(id);
     }
     private void notifyEnded(StatisticsLedger.Row row) {
         attempts.clear();
@@ -235,12 +278,12 @@ public final class Statistics {
         if(uuid==null)uuid=UUID.nameUUIDFromBytes(("OfflinePlayer:"+username).getBytes(StandardCharsets.UTF_8));
         return new Identity(uuid.toString(),username);
     }
-    private String original(MinecraftClient client) {
+    private String original(MinecraftClient client,ClientPlayNetworkHandler active) {
         if(client.isInSingleplayer())return "Локальный мир";
         GameSession session=MultiSessionManager.INSTANCE==null?null:MultiSessionManager.INSTANCE.active();
         String address=AutoReconnect.originalServer();
         if((address==null || address.isBlank()) && session!=null &&
-                (session.handler==handler || session.connection==handler.getConnection()))address=session.address;
+                (session.handler==active || session.connection==active.getConnection()))address=session.address;
         if(address!=null && !address.isBlank() && address.length()<=512 &&
                 address.chars().noneMatch(c->Character.isISOControl(c) || c=='/' || c=='\\' || c=='@' || c=='?' || c=='#'))
             return address.trim();
@@ -281,7 +324,10 @@ public final class Statistics {
         lastSave=now;
         if(ledger!=null && files!=null && files.dirty(ledger.revision()))files.offer(ledger.book());
     }
-    private void leave(long now) {
+    private void leave(long now) { leave(now,false); }
+    private void leave(long now,boolean sameConnection) {
+        if(!sameConnection)connection=null;
+        suspendedAt=now;
         player=null;
         world=null;
         handler=null;
@@ -296,8 +342,8 @@ public final class Statistics {
         estimates.clear();
         dealt.clear();
         if(ledger!=null && ledger.server()!=null) {
-            var row=ledger.stop(now,"context-change");
-            ledger.enter(null);
+            var row=ledger.suspend(now);
+            if(!sameConnection)ledger.enter(null);
             flush(now);
             if(row!=null)notifyEnded(row);
         }
@@ -313,20 +359,48 @@ public final class Statistics {
         ClientPlayNetworkHandler active=client.getNetworkHandler();
         if(client.player==null || client.world==null || active==null ||
                 active!=client.player.networkHandler || client.player.getEntityWorld()!=client.world) {
-            if(player!=null)leave(now);
+            boolean potentiallySame=connection!=null && connection.isOpen() &&
+                    (active==null || connection==clientConnection(active));
+            if(player!=null)leave(now,potentiallySame);
+            else if(connection!=null && (!potentiallySame || now<suspendedAt ||
+                    now-suspendedAt>StatisticsLedger.DUEL_GRACE_MS))leave(now);
             return;
         }
-        if(!matches(client)) {
-            leave(now);
+        String origin=original(client,active);
+        if(!matches(client) || !origin.equals(ledger.server())) {
+            boolean same=connection!=null && connection==clientConnection(active) && origin.equals(ledger.server());
+            if(!same || player!=null)leave(now,same);
             player=client.player;
             handler=active;
+            connection=clientConnection(active);
             world=client.world;
-            ledger.enter(original(client));
+            if(!same)ledger.enter(origin);
+            if(lifeEntity.get()!=player || !same) {
+                lifeEntity=new java.lang.ref.WeakReference<>(player);
+                ledger.life(++lifeStamp);
+            }
             // Do not infer a death just because collection began on the death screen.
             dead=player.getHealth()<=0;
+            nonCombat=inactive(client);
             deathAt=now;
             lastPlayNs=System.nanoTime();
+        } else {
+            boolean blocked=inactive(client);
+            if(blocked && !nonCombat) {
+                finish(ledger.suspend(now));
+                armed=null; eligible=false; attempts.clear(); estimates.clear(); dealt.clear();
+            }
+            if(!blocked && nonCombat)ledger.life(++lifeStamp);
+            nonCombat=blocked;
         }
+    }
+    private static net.minecraft.network.ClientConnection clientConnection(ClientPlayNetworkHandler handler) {
+        return handler==null?null:handler.getConnection();
+    }
+    private static boolean inactive(MinecraftClient client) {
+        return client.player==null || client.player.isSpectator() || client.player.isCreative()
+                || client.interactionManager!=null && (client.interactionManager.getCurrentGameMode()==GameMode.CREATIVE
+                || client.interactionManager.getCurrentGameMode()==GameMode.SPECTATOR);
     }
     private boolean matches(MinecraftClient client) {
         return client!=null && client.isOnThread() && player!=null && client.player==player && world==client.world
@@ -335,7 +409,7 @@ public final class Statistics {
     private boolean ready(MinecraftClient client,ClientPlayNetworkHandler source,long now) {
         if(client==null || !client.isOnThread() || client.getNetworkHandler()!=source || source==null)return false;
         if(!matches(client))sync(client,now);
-        return ledger!=null && matches(client) && !player.isSpectator();
+        return ledger!=null && matches(client) && !inactive(client);
     }
 
     public static void manual(MinecraftClient client,boolean noMiss,boolean fullCharge) {
@@ -393,7 +467,42 @@ public final class Statistics {
         observe(s->{
             var client=MinecraftClient.getInstance();
             long now=System.currentTimeMillis();
-            if(!s.ready(client,source,now))return;
+            if(client==null || !client.isOnThread() || source==null || client.getNetworkHandler()!=source)return;
+            // A mode switch or player replacement may be followed by the result in
+            // the same tick. The vanilla handler is authoritative before the next tick.
+            if(packet instanceof GameMessageS2CPacket || packet instanceof TitleS2CPacket
+                    || packet instanceof SubtitleS2CPacket) {
+                s.sync(client,now);
+                if(s.ledger==null || !s.matches(client) || s.handler!=source)return;
+                Text text=null;
+                if(packet instanceof GameMessageS2CPacket game && !game.overlay())text=game.content();
+                if(packet instanceof TitleS2CPacket title)text=title.text();
+                if(packet instanceof SubtitleS2CPacket subtitle)text=subtitle.text();
+                if(text==null)return;
+                // The exact plugin grammar is applied only to system/title packets,
+                // never signed/disguised player chat or fragments spliced across packets.
+                var event=serverAnnouncement(text);
+                if(event!=null) {
+                    s.finish(s.ledger.serverEvent(now,s.name,event));
+                    return;
+                }
+                if(packet instanceof GameMessageS2CPacket && !s.nonCombat)s.gameMessage(text,now);
+                return;
+            }
+            if(!s.ready(client,source,now)) {
+                // In the lobby we never start fights/count hits. Unambiguous survival
+                // or third-party damage can still invalidate a pending frag link.
+                if(s.ledger!=null && s.matches(client) && s.handler==source) {
+                    Entity target=null;
+                    if(packet instanceof EntityStatusS2CPacket st && st.getStatus()==EntityStatuses.USE_TOTEM_OF_UNDYING)
+                        target=st.getEntity(client.world);
+                    if(packet instanceof EntityDamageS2CPacket dmg && dmg.sourceCauseId()!=s.player.getId())
+                        target=client.world.getEntityById(dmg.entityId());
+                    if(target instanceof PlayerEntity peer && peer!=s.player)
+                        s.ledger.invalidateAttribution(peer.getUuidAsString());
+                }
+                return;
+            }
             // Keep no chat, death text, health state or arbitrary packets in the dedup cache.
             if(packet instanceof EntityDamageS2CPacket || packet instanceof EntityStatusS2CPacket) {
                 if(s.seen.put(packet,Boolean.TRUE)!=null)return;
@@ -404,7 +513,6 @@ public final class Statistics {
             else if(packet instanceof EntityStatusS2CPacket status)s.status(client,status,now);
             else if(packet instanceof DeathMessageS2CPacket death && death.playerId()==s.player.getId())
                 s.localDeath(now,s.killer(death.message(),s.player.getUuid()));
-            else if(packet instanceof GameMessageS2CPacket message && !message.overlay())s.gameMessage(message.content(),now);
             else if(packet instanceof HealthUpdateS2CPacket)s.measure(s.player.getId(),now);
         });
     }
@@ -416,7 +524,13 @@ public final class Statistics {
         // Another damage event before the health sync makes attribution ambiguous.
         boolean ambiguous=estimates.remove(target)!=null;
         boolean outgoing=attacker==player.getId();
-        if(attacker==target || (target!=player.getId() && !outgoing)) return;
+        if(attacker==target || (target!=player.getId() && !outgoing)) {
+            if(client.world.getEntityById(target) instanceof PlayerEntity peer && peer!=player) {
+                ledger.invalidateAttribution(peer.getUuidAsString());
+                dealt.remove(peer.getUuid());
+            }
+            return;
+        }
         boolean near=attacker==packet.sourceDirectId() && (packet.sourceType().matchesKey(DamageTypes.PLAYER_ATTACK)
                 || packet.sourceType().matchesKey(DamageTypes.MACE_SMASH) || packet.sourceType().matchesKey(DamageTypes.SPEAR));
         if(!near && !packet.sourceType().matchesKey(DamageTypes.ARROW) && !packet.sourceType().matchesKey(DamageTypes.TRIDENT))return;
@@ -430,7 +544,7 @@ public final class Statistics {
         notifyListener(l->l.before(signal));
         // A timer rollover clears attempts from the expired fight in notifyEnded().
         var proof=outgoing && near?attempts.consume(other.getUuid(),now):null;
-        if(outgoing)dealt.put(other.getUuid(),now);
+        if(outgoing)dealt.put(other.getUuid(),NativeProof.next(now,ledger.currentFightId(),dealt.get(other.getUuid())));
         var sample=ledger.impact(ledger.generation(),++sequence,now,id,label,outgoing,
                 proof!=null,proof!=null && proof.clickBeforeFight(),range);
         if(!ambiguous && sample!=null)
@@ -488,6 +602,35 @@ public final class Statistics {
         attempts.clear();
     }
 
+    static DuelServerMessage.Event serverAnnouncement(Text text) {
+        // The observed plugin uses literal components with optional colors/formatting.
+        // Never translate a nested chat wrapper, resolve a selector/score, inspect
+        // hover contents, or treat an obfuscated/clickable name as a trusted identity.
+        StringBuilder out=new StringBuilder();
+        return literal(text,out,0,new int[1])?DuelServerMessage.parse(out.toString()):null;
+    }
+    private static boolean literal(Text text,StringBuilder out,int depth,int[] nodes) {
+        if(text==null || depth>24 || ++nodes[0]>256
+                || !(text.getContent() instanceof net.minecraft.text.PlainTextContent value))return false;
+        var style=text.getStyle();
+        if(style.isObfuscated() || style.getClickEvent()!=null || style.getHoverEvent()!=null
+                || style.getInsertion()!=null)return false;
+        String next=value.string();
+        if(next.length()>DuelServerMessage.MAX_CHARS-out.length())return false;
+        out.append(next);
+        for(Text sibling:text.getSiblings())if(!literal(sibling,out,depth+1,nodes))return false;
+        return true;
+    }
+
+    /** Vanilla has already applied this mode packet on its client thread. */
+    public static void modeChanged(ClientPlayNetworkHandler source) {
+        observe(s->{
+            var client=MinecraftClient.getInstance();
+            if(client!=null && client.isOnThread() && source!=null && client.getNetworkHandler()==source)
+                s.sync(client,System.currentTimeMillis());
+        });
+    }
+
     private void gameMessage(Text content,long now) {
         if(!(content.getContent() instanceof TranslatableTextContent message))return;
         Object[] args=message.getArgs();
@@ -498,10 +641,10 @@ public final class Statistics {
         if(attacker==null)return;
         // A server announcement alone does not establish a local death.
         if(victim.equals(player.getUuid()))return;
-        Long proof=dealt.get(victim);
-        if(!attacker.equals(player.getUuid()) || proof==null || now<proof || now-proof>4000L)return;
+        NativeProof proof=dealt.get(victim);
+        if(!attacker.equals(player.getUuid()) || proof==null || !proof.usable(now))return;
         dealt.remove(victim);
-        finish(ledger.killed(ledger.generation(),++sequence,now,victim.toString()));
+        finish(ledger.killed(ledger.generation(),++sequence,now,victim.toString(),proof.fightId));
     }
 
     /** Do not infer identity or outcomes from visible nicknames, chat, scoreboard or timeout. */

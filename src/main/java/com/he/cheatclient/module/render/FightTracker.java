@@ -37,6 +37,8 @@ public final class FightTracker extends HudWidget implements Statistics.Listener
     });
     private final FightHudRenderer panel = new FightHudRenderer(this);
     private boolean notified;
+    private String displayedId;
+    private CenterData.Outcome displayedOutcome;
 
     public FightTracker() {
         super("Fight Tracker", "Записывает PvP-бой и сравнивает показатели с текущим соперником");
@@ -86,16 +88,9 @@ public final class FightTracker extends HudWidget implements Statistics.Listener
         return new CenterData.Style(swapped.get(), selfColor.get(), opponentColor.get(), totemColor.get());
     }
 
-    @Override public void onEnable() {
-        reset();
-        Statistics.keepHistory(history.get());
-    }
-
-    @Override public void onDisable() {
-        Statistics.keepHistory(history.get());
-        if (Statistics.recording()) Statistics.end();
-        reset();
-    }
+    // Toggling the visible widget must neither stop the shared recording nor restart its clock.
+    @Override public void onEnable() { Statistics.keepHistory(history.get()); }
+    @Override public void onDisable() { dismissResult(); panel.display(Duel.EMPTY); }
 
     private void dismissResult() {
         if (notified) Notifications.dismiss("Бой:");
@@ -105,13 +100,13 @@ public final class FightTracker extends HudWidget implements Statistics.Listener
     @Override public void reset() {
         dismissResult();
         timer.reset();
+        displayedId=null;
         panel.display(Duel.EMPTY);
     }
 
     @Override public void before(Statistics.Signal e) {
-        if (!isEnabled()) return;
         Statistics.keepHistory(history.get());
-        if (timer.before(now(), mode.index(), seconds(), e.kind())) dismissResult();
+        if (timer.before(now(), mode.index(), seconds(), e.kind()) && isEnabled()) dismissResult();
     }
 
     @Override public void after(Statistics.Signal e) {
@@ -128,6 +123,8 @@ public final class FightTracker extends HudWidget implements Statistics.Listener
             return;
         }
         if (!timer.finish(now(), fight.id())) return;
+        displayedId=fight.id();
+        displayedOutcome=fight.outcome();
         Duel result = Duel.read(fight, true, Statistics::selfAgainst);
         panel.display(result);
         if (notifyResult.get()) {
@@ -136,11 +133,28 @@ public final class FightTracker extends HudWidget implements Statistics.Listener
         }
     }
 
+    @Override public void clock() {
+        // Statistics invokes the same timer whether the widget is drawn or hidden.
+        Statistics.keepHistory(history.get());
+        timer.advance(now(), mode.index(), seconds());
+    }
+
+    @Override public void revised(CenterData.Fight fight) {
+        if(!isEnabled() || Statistics.recording() || !fight.id().equals(displayedId) || timer.summaryAlpha(now())==0)return;
+        Duel result=Duel.read(fight,true,Statistics::revisedSide);
+        panel.display(result);
+        if(notified && displayedOutcome!=fight.outcome()) {
+            long left=Math.round(FightTimer.RESULT_MS*timer.remaining(now(),mode.index(),seconds()));
+            if(left>=1000 && notifyResult.get())
+                Notifications.push("Бой: "+result.title(true)+" · "+FightHudLayout.clock(result.seconds()),left);
+            else dismissResult();
+        }
+        displayedOutcome=fight.outcome();
+    }
+
     @Override public void onTick() {
         long now = now();
         if (!notifyResult.get()) dismissResult();
-        Statistics.keepHistory(history.get());
-        timer.advance(now, mode.index(), seconds());
         if (Statistics.recording()) refresh();
         else if (timer.summaryAlpha(now) == 0) panel.display(Duel.EMPTY);
     }

@@ -1,6 +1,9 @@
 package com.he.cheatclient.gui;
 
 import com.he.cheatclient.CheatClient;
+import com.he.cheatclient.gallery.GalleryRuntime;
+import com.he.cheatclient.gui.ClickGuiTabBar.Tab;
+import com.he.cheatclient.gui.statistics.StatisticsCenterEntry;
 import com.he.cheatclient.config.ProfileService;
 import com.he.cheatclient.multi.GameSession;
 import com.he.cheatclient.module.Category;
@@ -63,8 +66,10 @@ public class ClickGuiScreen extends Screen {
     private final List<Module> shown = new ArrayList<>();
     private final Anim[] navHover = new Anim[Category.values().length];
     private final Anim[] navActive = new Anim[Category.values().length];
-    private final Anim[] tabHover = new Anim[Tab.values().length];
-    private final Anim[] tabActive = new Anim[Tab.values().length];
+    private final ClickGuiTabBar tabBar = new ClickGuiTabBar();
+    private final int[] tabAdvances = new int[ClickGuiTabBar.COUNT];
+    private final Anim[] tabHover = new Anim[ClickGuiTabBar.COUNT];
+    private final Anim[] tabActive = new Anim[ClickGuiTabBar.COUNT];
 
     private Tab tab = Tab.MODULES;
     private Category category = Category.COMBAT;
@@ -160,6 +165,9 @@ public class ClickGuiScreen extends Screen {
 
     @Override
     protected void init() {
+        // Old hit regions belong to the previous size or screen.
+        hits.clear();
+        searchRect = new Rect(0, 0, 0, 0);
         searchFocused = false;
         resetTooltip();
         resetProfileOverlays();
@@ -478,21 +486,6 @@ public class ClickGuiScreen extends Screen {
         int chipX = wx + sidePad;
         int chipW = sideW - 2 * sidePad;
         int chipY = lineY - m.dp(10) - chipH;
-        int galleryY = rowY + m.navH + gap;
-        if (galleryY + m.navH <= chipY - gap) {
-            boolean galleryHover = inside(mouseX, mouseY, rowX, galleryY, rowW, m.navH);
-            if (galleryHover) Theme.rounded(context, rowX, galleryY, rowW, m.navH, m.radius(6),
-                    Theme.alpha(Theme.ACCENT, 17));
-            UiFont.ICONS.drawCenteredY(context, textRenderer, "\uE43E", rowX + inset + dot / 2,
-                    galleryY + m.navH / 2, galleryHover ? Theme.ACCENT : Theme.TEXT_DIM);
-            String gallery = UiFont.NAV.trim(textRenderer, "Галерея", Math.max(0, rowX + rowW - inset - textX));
-            UiFont.NAV.drawBaseline(context, textRenderer, gallery, textX,
-                    UiFont.NAV.baselineInBox(galleryY, m.navH), galleryHover ? Theme.TEXT : Theme.TEXT_DIM);
-            hits.add(new Hit(new Rect(rowX, galleryY, rowW, m.navH), () -> {
-                Theme.uiSound();
-                com.he.cheatclient.gallery.GalleryRuntime.open(this, null);
-            }));
-        }
         boolean chipHover = inside(mouseX, mouseY, chipX, chipY, chipW, chipH);
         Theme.rounded(context, chipX, chipY, chipW, chipH, m.radius(Theme.RADIUS - 2),
                 chipHover ? Theme.SURFACE_ALT : Theme.SURFACE);
@@ -547,12 +540,16 @@ public class ClickGuiScreen extends Screen {
 
         int tabY = wy + titleH + (tabsH - m.tabH) / 2;
         int tabBaseline = UiFont.TAB.baselineInBox(tabY, m.tabH);
-        int cursor = contentX + contentPad;
-        for (Tab value : Tab.values()) {
-            int tabW = UiFont.TAB.width(textRenderer, value.label) + m.dp(18);
-            boolean active = value == tab;
-            boolean hovered = inside(mouseX, mouseY, cursor, tabY, tabW, m.tabH);
-            int index = value.ordinal();
+        for (int i = 0; i < tabAdvances.length; i++) {
+            tabAdvances[i] = UiFont.TAB.width(textRenderer, ClickGuiTabBar.entry(i).label);
+        }
+        tabBar.layout(contentX + contentPad, contentX + contentW - contentPad, tabY, m.tabH,
+                m.dp(9), m.dp(4), tabAdvances);
+        for (int index = 0; index < tabAdvances.length; index++) {
+            ClickGuiTabBar.Entry value = ClickGuiTabBar.entry(index);
+            int cursor = tabBar.x(index), tabW = tabBar.width(index);
+            boolean active = value.page == tab;
+            boolean hovered = tabBar.contains(index, mouseX, mouseY);
             tabHover[index].target(hovered ? 1f : 0f);
             tabActive[index].target(active ? 1f : 0f);
             float hv = tabHover[index].value();
@@ -569,19 +566,11 @@ public class ClickGuiScreen extends Screen {
                         Theme.alpha(Theme.MODULE_HOVER,
                                 Math.round(baseAlpha * hv * (1f - av))));
             }
-            UiFont.TAB.drawBaseline(context, textRenderer, value.label,
-                    cursor + m.dp(9), tabBaseline,
+            String label = UiFont.TAB.trim(textRenderer, value.label, tabW);
+            UiFont.TAB.drawCenteredBaseline(context, textRenderer, label,
+                    cursor + tabW / 2, tabBaseline,
                     Theme.mix(Theme.TEXT_DIM, Theme.TEXT, Math.max(av, hv * 0.25f)));
-            Tab picked = value;
-            hits.add(new Hit(new Rect(cursor, tabY, tabW, m.tabH), () -> {
-                tab = picked;
-                rememberSelection();
-                resetScroll();
-                searchFocused = false;
-                resetTooltip();
-                Theme.uiSound();
-            }));
-            cursor += tabW + m.dp(4);
+            hits.add(new Hit(new Rect(cursor, tabY, tabW, m.tabH), () -> activateTab(value)));
         }
 
         String hint = switch (tab) {
@@ -590,15 +579,32 @@ public class ClickGuiScreen extends Screen {
             case CONFIGS -> "ЛКМ — применить · ПКМ — меню";
             case HUD -> "Настройки HUD и превью";
         };
-        if (UiFont.BODY.width(textRenderer, hint) > contentX + contentW - contentPad - cursor - m.dp(8)) {
+        int hintRoom = tabBar.hintRoom(m.dp(8));
+        if (UiFont.BODY.width(textRenderer, hint) > hintRoom) {
             hint = switch (tab) {
                 case MODULES, CONFIGS -> "ЛКМ · ПКМ";
                 default -> "";
             };
         }
-        if (!hint.isEmpty()) {
+        if (!hint.isEmpty() && UiFont.BODY.width(textRenderer, hint) <= hintRoom) {
             UiFont.BODY.drawRightBaseline(context, textRenderer, hint, contentX + contentW - contentPad,
                     tabBaseline, Theme.TEXT_DIM);
+        }
+    }
+
+    private void activateTab(ClickGuiTabBar.Entry entry) {
+        if (client == null || client.currentScreen != this) return;
+        Theme.uiSound();
+        if (entry == ClickGuiTabBar.Entry.STATISTICS) {
+            StatisticsCenterEntry.open(client, this);
+        } else if (entry == ClickGuiTabBar.Entry.GALLERY) {
+            GalleryRuntime.open(this, null);
+        } else {
+            tab = entry.page;
+            rememberSelection();
+            resetScroll();
+            searchFocused = false;
+            resetTooltip();
         }
     }
 
@@ -2435,19 +2441,6 @@ public class ClickGuiScreen extends Screen {
             }
         }
         return Category.COMBAT;
-    }
-
-    private enum Tab {
-        MODULES("Модули"),
-        ACCOUNTS("Аккаунты"),
-        CONFIGS("Конфиги"),
-        HUD("HUD");
-
-        private final String label;
-
-        Tab(String label) {
-            this.label = label;
-        }
     }
 
     private record Rect(int x, int y, int w, int h) {

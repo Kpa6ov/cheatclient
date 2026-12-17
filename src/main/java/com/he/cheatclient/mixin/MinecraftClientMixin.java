@@ -109,7 +109,7 @@ public class MinecraftClientMixin {
             this.world = newWorld;
             info.cancel();
         } else if (this.world != newWorld) {
-            com.he.cheatclient.statistics.Statistics.invalidate();
+            com.he.cheatclient.statistics.Statistics.worldChanging();
         }
     }
 
