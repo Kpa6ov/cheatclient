@@ -70,6 +70,17 @@ final class UiShape {
         draw(context, texture, x, y, width, height, color);
     }
 
+    static void hairline(DrawContext context, int x, int y, int width, int height, int radius,
+                         int strokePixels, int color) {
+        if (width <= 0 || height <= 0) return;
+        int scale=guiScale();
+        int r=Math.clamp(radius,0,Math.min(width,height)/2);
+        int stroke=Math.clamp(strokePixels,1,scale);
+        Texture texture=texture("h:"+scale+':'+width+':'+height+':'+r+':'+stroke,
+                () -> borderImage(width*scale,height*scale,r*scale,stroke));
+        draw(context,texture,x,y,width,height,color);
+    }
+
     static void circle(DrawContext context, float centerX, float centerY, float radius, int color) {
         if (radius <= 0.0f) {
             return;

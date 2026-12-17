@@ -15,7 +15,14 @@ final class HudHistory {
     // change must not send playback commands or rewrite user input settings.
     static List<Setting<?>> fields(Module owner) {
         List<Setting<?>> media = owner instanceof MediaPlayer player ? player.mediaSettings() : List.of();
-        return owner.settings.all().stream().filter(s -> FIELDS.contains(s.name) || media.contains(s)).toList();
+        return owner.settings.all().stream().filter(s -> FIELDS.contains(s.name) || media.contains(s)
+                || owner instanceof com.he.cheatclient.module.render.StatisticsHud stats
+                    && (s == stats.layout || s == stats.currentOnly || Arrays.asList(stats.rows).contains(s))
+                || owner instanceof com.he.cheatclient.module.render.FightTracker fight
+                    && (s == fight.layout || s == fight.swapped || s == fight.heads || s == fight.names
+                        || s == fight.time || s == fight.selfColor || s == fight.opponentColor
+                        || s == fight.totemColor || Arrays.asList(fight.rows).contains(s)))
+                .toList();
     }
 
     private record State(Module owner, boolean enabled, Map<Setting<?>, JsonElement> values) {

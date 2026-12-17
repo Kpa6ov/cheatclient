@@ -3,6 +3,7 @@ package com.he.cheatclient.module.extras;
 import com.he.cheatclient.CheatClient;
 import com.he.cheatclient.module.Category;
 import com.he.cheatclient.module.Module;
+import com.he.cheatclient.multi.MultiSessionManager;
 import com.he.cheatclient.relay.ClientChatAddress;
 import com.he.cheatclient.setting.NumberSetting;
 import net.minecraft.client.gui.screen.ConfirmScreen;
@@ -15,10 +16,13 @@ import net.minecraft.client.gui.screen.multiplayer.MultiplayerScreen;
 import net.minecraft.client.network.ClientCommonNetworkHandler;
 import net.minecraft.client.network.ServerAddress;
 import net.minecraft.client.network.ServerInfo;
+import net.minecraft.network.ClientConnection;
 import net.minecraft.text.TranslatableTextContent;
 
+import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 
 /** Retries the server associated with the current disconnect screen, never a global last host. */
@@ -26,7 +30,11 @@ public class AutoReconnect extends Module {
     private final NumberSetting delay = add(new NumberSetting("Delay", 3, 1, 30, 1));
     private final NumberSetting attempts = add(new NumberSetting("Attempts", 3, 0, 10, 1));
     private final ReconnectFlow<Target> flow = new ReconnectFlow<>(Target::available, Target::retry);
+    private final ReconnectChain<Target> chain = new ReconnectChain<>();
     private Target retryInProgress;
+    private ClientConnection transferFrom;
+
+    private record Account(UUID id, String name) {}
 
     private record Target(ServerAddress address, ServerInfo info, Screen parent) {
         boolean available() {
@@ -47,20 +55,50 @@ public class AutoReconnect extends Module {
         return CheatClient.MODULES == null ? null : CheatClient.MODULES.get(AutoReconnect.class);
     }
 
+    private Account account() {
+        var manager = MultiSessionManager.INSTANCE;
+        var active = manager == null ? null : manager.active();
+        var session = mc.getSession();
+        return active == null ? new Account(session.getUuidOrNull(), session.getUsername())
+                : new Account(active.uuid, active.name);
+    }
+
+    private Target current() {
+        if (MultiSessionManager.isBackground() || mc.isInSingleplayer()) return null;
+        var handler = mc.getNetworkHandler();
+        return chain.current(account(), handler == null ? null : handler.getConnection());
+    }
+
+    /** Read-only foreground identity for statistics, including the originally selected domain and port. */
+    public static String originalServer() {
+        AutoReconnect module = instance();
+        if (module == null || module.mc == null || !module.mc.isOnThread()) return "";
+        Target source = module.current();
+        return source == null ? "" : source.info().address;
+    }
+
     /** Called at the private ConnectScreen entry, after the origin becomes the active screen. */
     public void connectionStarted(ConnectScreen origin, ServerAddress address, ServerInfo info, Screen parent,
-                                  boolean ordinaryLogin) {
-        if (mc.currentScreen != origin) return;
+                                  boolean ordinaryLogin, Supplier<ClientConnection> connection) {
+        if (mc.currentScreen != origin || MultiSessionManager.isBackground()) return;
         // Match only the synchronous vanilla start issued by this module, not a future manual join.
         Target retry = retryInProgress;
         boolean sameSeries = retry != null && retry.address() == address && retry.info() == info;
-        Target target = ordinaryLogin ? snapshot(address, info, parent) : null;
-        flow.begin(origin, target, sameSeries);
+        // A cookie login alone is not authority to reuse an earlier address. Only the exact
+        // server-transfer call from the current socket and original ServerInfo inherits it.
+        Account owner = account();
+        Target target = ordinaryLogin ? snapshot(address, info, parent) : chain.transfer(owner, transferFrom, info);
+        chain.start(owner, info, connection, target);
+        flow.begin(origin, target, sameSeries || (!ordinaryLogin && target != null));
     }
 
     public void screenChanged(Screen previous, Screen next) {
-        flow.screenChanged(previous, next, next instanceof DisconnectedScreen,
-                next != null && connectionDialog(next.getClass()));
+        boolean dialog = next != null && connectionDialog(next.getClass());
+        boolean canceled = previous instanceof ConnectScreen && !(next instanceof DisconnectedScreen)
+                && !dialog && mc.getNetworkHandler() == null;
+        if (previous != next && (canceled || previous instanceof DisconnectedScreen
+                || next instanceof TitleScreen || next instanceof MultiplayerScreen)) leave();
+        flow.screenChanged(previous, next, next instanceof DisconnectedScreen, dialog);
         // Vanilla restores ConnectScreen before disconnecting on an explicit required-pack refusal.
         // Leave the manual button available, but don't immediately prompt the user again.
         if (next instanceof DisconnectedScreen failure && flow.hasTarget(failure)
@@ -77,20 +115,46 @@ public class AutoReconnect extends Module {
                 || ConfirmScreen.class.isAssignableFrom(type) && type.getEnclosingClass() == ClientCommonNetworkHandler.class;
     }
 
-    /** The play handler is still available at MinecraftClient.disconnect HEAD. */
-    public void playDisconnected(DisconnectedScreen screen, ServerInfo info) {
-        Target target = info == null || info.address == null || !ServerAddress.isValid(info.address)
-                ? null : snapshot(ClientChatAddress.playAddress(info), info, null);
-        flow.playFailed(screen, target);
+    /** Captured before vanilla tears down a LOGIN, CONFIGURATION or PLAY handler. */
+    public boolean acceptDisconnect(ClientConnection connection, ServerInfo info, Screen next) {
+        if (!mc.isOnThread() || MultiSessionManager.isBackground()) return true;
+        if (chain.retired(connection)) return false;
+        if (next instanceof DisconnectedScreen failure) {
+            flow.failed(failure, chain.bind(connection, info) ? current() : null);
+        }
+        return true;
+    }
+
+    /** Bound only for vanilla's synchronous ConnectScreen.connect invocation, never persisted. */
+    public void transfer(ClientConnection connection, Runnable connect) {
+        if (!mc.isOnThread() || MultiSessionManager.isBackground()) {
+            connect.run();
+            return;
+        }
+        if (chain.retired(connection)) return;
+        transferFrom = connection;
+        try {
+            connect.run();
+        } finally {
+            transferFrom = null;
+        }
+    }
+
+    public void leave() {
+        if (transferFrom != null || retryInProgress != null) return;
+        chain.clear();
+        flow.joined();
     }
 
     public void joined() {
+        var handler = mc == null ? null : mc.getNetworkHandler();
+        if (handler != null) chain.bind(handler.getConnection(), handler.getServerInfo());
         flow.joined();
     }
 
     private static Target snapshot(ServerAddress address, ServerInfo info, Screen parent) {
         if (address == null || info == null || info.isRealm() || info.isLocal()
-                || address.getAddress().isBlank() || info.address == null || !ServerAddress.isValid(info.address)) {
+                || address.getPort() < 1 || address.getAddress().isBlank() || info.address == null || !ServerAddress.isValid(info.address)) {
             return null;
         }
         // Keep the original validated address and a private copy of settings. Never reparse a mutable list entry.
@@ -101,7 +165,7 @@ public class AutoReconnect extends Module {
     }
 
     public boolean canReconnect(DisconnectedScreen screen) {
-        return mc.currentScreen == screen && mc.isMultiplayerEnabled() && flow.hasTarget(screen);
+        return mc.currentScreen == screen && mc.isMultiplayerEnabled() && current() != null && flow.hasTarget(screen);
     }
 
     public boolean reconnectNow(DisconnectedScreen screen) {
@@ -124,7 +188,7 @@ public class AutoReconnect extends Module {
     }
 
     public int countdownSeconds() {
-        return isEnabled() ? flow.countdown(mc.currentScreen, System.nanoTime(), delayNanos()) : -1;
+        return isEnabled() && current() != null ? flow.countdown(mc.currentScreen, System.nanoTime(), delayNanos()) : -1;
     }
 
     private long delayNanos() {
@@ -149,7 +213,9 @@ public class AutoReconnect extends Module {
 
     @Override
     public void onTick() {
-        if (!(mc.currentScreen instanceof DisconnectedScreen) || !mc.isMultiplayerEnabled()) {
+        var handler = mc.getNetworkHandler();
+        if (handler != null && handler.isLoaded() && current() != null) flow.settled();
+        if (!(mc.currentScreen instanceof DisconnectedScreen failure) || !canReconnect(failure)) {
             flow.cancelTimer();
             return;
         }
@@ -215,12 +281,16 @@ final class ReconnectFlow<T> {
         }
     }
 
-    void playFailed(Object screen, T target) {
+    void failed(Object screen, T target) {
         origin = null;
         dialog = null;
         failure = screen;
         this.target = target;
         waiting = false;
+    }
+
+    // JOIN may only be a forwarding lobby. A failed transfer must not reset the retry limit.
+    void settled() {
         automaticTries = 0;
     }
 
@@ -230,7 +300,6 @@ final class ReconnectFlow<T> {
         failure = null;
         target = null;
         waiting = false;
-        automaticTries = 0;
         suppressed = false;
     }
 

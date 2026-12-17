@@ -31,6 +31,9 @@ import com.he.cheatclient.module.misc.AutoUpdate;
 import com.he.cheatclient.module.misc.Panic;
 import com.he.cheatclient.module.render.AuraWidget;
 import com.he.cheatclient.module.render.HudStats;
+import com.he.cheatclient.module.render.StatisticsHud;
+import com.he.cheatclient.module.render.FightTracker;
+import com.he.cheatclient.gui.statistics.StatisticsCenterEntry;
 import com.he.cheatclient.module.render.HudWidget;
 import com.he.cheatclient.module.render.CombatWidgets;
 import com.he.cheatclient.module.render.SimpleWidgets;
@@ -155,6 +158,8 @@ public final class ModuleManager {
         register(new DeathCoords(), ModuleTag.UTILITY);
         register(new ClientChat(), ModuleTag.UTILITY);
         register(new HudStats(), ModuleTag.VISION);
+        register(new StatisticsHud(), ModuleTag.VISION);
+        register(new FightTracker(), ModuleTag.VISION);
         register(new SimpleWidgets.Coord(), ModuleTag.VISION);
         register(new SimpleWidgets.Fps(), ModuleTag.VISION);
         register(new SimpleWidgets.Tps(), ModuleTag.VISION);
@@ -347,6 +352,10 @@ public final class ModuleManager {
             client.setScreen(new ClientChatScreen());
             return;
         }
+
+        if (StatisticsCenterEntry.handle(client,get(StatisticsHud.class),key)) return;
+        FightTracker fight=get(FightTracker.class);
+        if (fight!=null && fight.recordKey(key)) return;
 
         for (Module module : modules) {
             if (module.bind.isBound() && module.bind.get() == key) {

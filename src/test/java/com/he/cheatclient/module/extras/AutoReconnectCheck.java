@@ -15,6 +15,9 @@ public final class AutoReconnectCheck {
         initialRefusal();
         staleAndCancellation();
         timersAndSuppression();
+        transferAndAccountIsolation();
+        transferRetryBudget();
+        com.he.cheatclient.gui.ReconnectLayoutCheck.run();
         loopbackRefusal();
         System.out.println("AutoReconnectCheck: all scenarios passed");
     }
@@ -95,7 +98,7 @@ public final class AutoReconnectCheck {
         var flow = new ReconnectFlow<String>();
         Object origin = new Object();
         Object failure = new Object();
-        flow.playFailed(failure, "A");
+        flow.failed(failure, "A");
         flow.automatic(failure, 0, DELAY, 3);
         flow.cancelTimer();
         require(flow.countdown(failure, DELAY, DELAY) == -1, "disable cancels countdown");
@@ -104,7 +107,7 @@ public final class AutoReconnectCheck {
         require(flow.automatic(failure, DELAY * 2, DELAY, 3) == null, "manual cancels old timer");
         flow.joined();
         flow.suppress();
-        flow.playFailed(failure, "A");
+        flow.failed(failure, "A");
         flow.cancelTimer();
         require(flow.automatic(failure, 0, DELAY, 0) == null, "AutoLog suppression through toggle");
         require(flow.automatic(failure, DELAY, DELAY, 0) == null, "AutoLog suppression stays");
@@ -117,6 +120,77 @@ public final class AutoReconnectCheck {
         flow.automatic(failure, 0, DELAY, 1);
         require("B".equals(flow.automatic(failure, DELAY, DELAY, 1)), "fresh navigation starts a new series");
         System.out.println("Synthetic countdown, limits 0/1/3, toggle, manual vs timer, and AutoLog passed");
+    }
+
+    private static void transferAndAccountIsolation() {
+        var chain = new ReconnectChain<String>();
+        var flow = new ReconnectFlow<String>();
+        Object entry = new Object(), other = new Object();
+        Object user = new Object(), alternate = new Object();
+        Object socketA = new Object(), socketB = new Object(), socketC = new Object();
+        Object first = new Object(), second = new Object(), failure = new Object();
+        String selected = "a.test:25577";
+        chain.start(user, entry, () -> socketA, selected);
+        flow.begin(first, selected, false);
+        require(selected.equals(chain.current(user, null)), "pre-JOIN must keep the original domain");
+        require(chain.transfer(alternate, socketA, entry) == null, "foreign owner");
+        require(chain.transfer(user, socketB, entry) == null, "foreign connection");
+        require(chain.transfer(user, socketA, other) == null, "foreign server entry");
+        require(chain.transfer(user, null, entry) == null, "cookie login without a transfer");
+        require(chain.bind(socketA, entry), "JOIN through A");
+        flow.joined();
+        require(selected.equals(chain.current(user, socketA)), "JOIN erased the original address");
+        require(chain.current(alternate, socketA) == null && chain.current(user, socketB) == null,
+                "a background or switched account inherited A");
+
+        String forwarded = chain.transfer(user, socketA, entry);
+        require(selected.equals(forwarded), "a legitimate A -> B transfer must keep A");
+        chain.start(user, entry, () -> socketB, forwarded);
+        flow.begin(second, forwarded, true);
+        require(chain.retired(socketA) && !chain.matches(socketA, entry), "late callback from A");
+        require(chain.matches(socketB, entry), "B not bound");
+        require(chain.bind(socketB, entry), "JOIN through B");
+        flow.joined();
+        require(selected.equals(chain.current(user, socketB)), "PLAY on B retargeted the origin");
+        require(selected.equals(chain.current(user, null)), "reconfiguration lost A without PLAY");
+        flow.failed(failure, chain.current(user, null));
+        require(selected.equals(flow.manual(failure)) && flow.manual(failure) == null,
+                "manual retry from reconfiguration must consume exactly one A");
+
+        chain.start(user, other, () -> socketC, "c.test:25578");
+        flow.begin(first, chain.current(user, null), false);
+        flow.screenChanged(first, failure, true, false);
+        require(chain.retired(socketB) && chain.transfer(user, socketB, entry) == null, "late B transfer revived A");
+        require("c.test:25578".equals(flow.manual(failure)), "manual entry C must replace A before JOIN");
+        chain.clear();
+        require(chain.current(user, null) == null && chain.retired(socketC), "voluntary exit kept C");
+        chain.start(user, entry, () -> socketA, selected);
+        chain.start(user, other, () -> socketB, null);
+        require(chain.current(user, null) == null, "unsupported LAN/Realm login reused A");
+        System.out.println("ReconnectChain: A -> B -> CONFIGURATION -> A, C replaces A, stale/foreign/unsupported blocked");
+    }
+
+    private static void transferRetryBudget() {
+        var flow = new ReconnectFlow<String>();
+        Object attempt = new Object(), failure = new Object();
+        flow.begin(attempt, "A", false);
+        flow.screenChanged(attempt, failure, true, false);
+        for (int i = 0; i < 2; i++) {
+            require(flow.automatic(failure, 0, DELAY, 2) == null, "timer started prematurely");
+            require("A".equals(flow.automatic(failure, DELAY, DELAY, 2)), "missing retry before cap");
+            flow.begin(attempt, "A", true);
+            flow.joined(); // short-lived forwarding lobby
+            flow.begin(attempt, "A", true);
+            flow.failed(failure, "A");
+        }
+        require(flow.automatic(failure, 0, DELAY, 2) == null
+                && flow.automatic(failure, DELAY, DELAY, 2) == null, "A -> B loop bypassed limit");
+        flow.joined();
+        flow.settled(); // ordinary successful game
+        flow.failed(failure, "A");
+        require(flow.automatic(failure, 0, DELAY, 2) == null
+                && "A".equals(flow.automatic(failure, DELAY, DELAY, 2)), "loaded game must restore budget");
+        System.out.println("Transfer countdown: 2 attempts, cap retained across forwarded joins, loaded game resets");
     }
 
     private static void loopbackRefusal() throws Exception {

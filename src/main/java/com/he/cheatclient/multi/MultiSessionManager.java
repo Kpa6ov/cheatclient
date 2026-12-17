@@ -432,6 +432,7 @@ public final class MultiSessionManager {
                 active.player.input = active.idleInput;
             }
         }
+        com.he.cheatclient.statistics.Statistics.invalidate();
         active = target;
         long joinStart = System.nanoTime();
         client.joinWorld(target.world);

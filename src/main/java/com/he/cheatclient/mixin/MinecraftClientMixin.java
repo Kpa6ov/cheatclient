@@ -79,6 +79,7 @@ public class MinecraftClientMixin {
         FullCharge fullCharge = CheatClient.MODULES.get(FullCharge.class);
         boolean noMissVeto = noMiss != null && noMiss.shouldBlock(client);
         boolean chargeVeto = fullCharge != null && fullCharge.shouldBlock(client);
+        com.he.cheatclient.statistics.Statistics.manual(client,noMissVeto,chargeVeto);
         var decision = ManualAttackGate.decide(noMissVeto, noMissVeto && noMiss.wantsSwing(),
                 chargeVeto, chargeVeto && fullCharge.wantsSwing());
         if (decision == ManualAttackGate.Result.PASS) return;
@@ -107,6 +108,8 @@ public class MinecraftClientMixin {
         if (MultiSessionManager.isBackground()) {
             this.world = newWorld;
             info.cancel();
+        } else if (this.world != newWorld) {
+            com.he.cheatclient.statistics.Statistics.invalidate();
         }
     }
 

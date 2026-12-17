@@ -154,6 +154,11 @@ public final class Theme {
         UiShape.border(context, x, y, width, height, radius, color);
     }
 
+    public static void hairline(DrawContext context,int x,int y,int width,int height,int radius,
+                                int physicalWidth,int color) {
+        UiShape.hairline(context,x,y,width,height,radius,physicalWidth,color);
+    }
+
     /** Rounded fill with Java2D antialiasing; radius is in GUI pixels. */
     public static void rounded(DrawContext context, int x, int y, int width, int height, int radius, int color) {
         UiShape.rounded(context, x, y, width, height, radius, color);

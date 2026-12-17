@@ -32,6 +32,10 @@ public class Notifications extends HudWidget {
 
     /** Adds a toast; safe to call from any thread. */
     public static void push(String text) {
+        push(text,LIFETIME_MS);
+    }
+
+    public static void push(String text,long durationMs) {
         if (text == null || text.isBlank()) {
             return;
         }
@@ -40,10 +44,18 @@ public class Notifications extends HudWidget {
             // of stacking two contradictory toasts.
             String key = text.split(" ")[0];
             ENTRIES.removeIf(entry -> entry.text.split(" ")[0].equals(key));
-            ENTRIES.add(new Entry(text, System.currentTimeMillis()));
+            ENTRIES.add(new Entry(text, System.currentTimeMillis(), Math.clamp(durationMs,1000,10000)));
             while (ENTRIES.size() > 4) {
                 ENTRIES.remove(0);
             }
+        }
+    }
+
+    /** Removes one producer's group without disturbing other toasts. */
+    public static void dismiss(String key) {
+        if (key == null || key.isBlank()) return;
+        synchronized (ENTRIES) {
+            ENTRIES.removeIf(entry -> entry.text.split(" ")[0].equals(key));
         }
     }
 
@@ -67,7 +79,7 @@ public class Notifications extends HudWidget {
         long now = System.currentTimeMillis();
         List<Entry> snapshot;
         synchronized (ENTRIES) {
-            ENTRIES.removeIf(entry -> now - entry.at > LIFETIME_MS);
+            ENTRIES.removeIf(entry -> now - entry.at > entry.lifetime);
             snapshot = new ArrayList<>(ENTRIES);
         }
         setRows(snapshot.size());
@@ -76,10 +88,10 @@ public class Notifications extends HudWidget {
         int x = screenX(), rowY = screenY();
         for (Entry entry : snapshot) {
             long age = now - entry.at;
-            float fade = 1.0f - Math.max(0.0f, (age - (LIFETIME_MS - FADE_MS)) / (float) FADE_MS);
+            float fade = 1.0f - Math.max(0.0f, (age - (entry.lifetime - FADE_MS)) / (float) FADE_MS);
             fade *= Math.min(1f, age / 160f);
             int alpha = Math.round(255 * Math.max(0.0f, Math.min(1.0f, fade)));
-            pill(context, x, rowY, entry.text, alpha, Math.clamp(1f - age / (float)LIFETIME_MS, 0f, 1f));
+            pill(context, x, rowY, entry.text, alpha, Math.clamp(1f - age / (float)entry.lifetime, 0f, 1f));
             rowY += HudStyle.HEIGHT + ROW_GAP;
         }
     }
@@ -115,6 +127,43 @@ public class Notifications extends HudWidget {
         return (scaled << 24) | (color & 0xFFFFFF);
     }
 
-    private record Entry(String text, long at) {
+    // The rich screenshot toast has its own layout, but shares this module's policy and lifetime.
+    private static com.he.cheatclient.gallery.GalleryCapture.Toast screenshot;
+
+    public static boolean screenshot(com.he.cheatclient.gallery.GalleryLibrary library,
+                                     com.he.cheatclient.gallery.GalleryLibrary.Entry entry) {
+        if (!com.he.cheatclient.gallery.GalleryCapture.canNotify()) return false;
+        clearScreenshot();
+        screenshot = new com.he.cheatclient.gallery.GalleryCapture.Toast(library, entry);
+        return true;
+    }
+
+    public static void clearScreenshot() {
+        var old = screenshot;
+        screenshot = null;
+        if (old != null) old.close();
+    }
+
+    public static void tickScreenshot() {
+        if (screenshot != null && (screenshot.expired() || !com.he.cheatclient.gallery.GalleryCapture.canNotify()))
+            clearScreenshot();
+    }
+
+    public static void renderScreenshot(DrawContext context) {
+        tickScreenshot();
+        if (screenshot != null) screenshot.render(context);
+    }
+
+    public static boolean clickScreenshot(double x, double y, int button) {
+        tickScreenshot();
+        return screenshot != null && screenshot.click(x, y, button);
+    }
+
+    @Override public void onDisable() {
+        clearScreenshot();
+        super.onDisable();
+    }
+
+    private record Entry(String text, long at,long lifetime) {
     }
 }

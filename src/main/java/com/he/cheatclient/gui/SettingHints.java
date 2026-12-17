@@ -121,7 +121,8 @@ final class SettingHints {
     }
 
     static String of(String name) {
-        return HINTS.get(name);
+        String shared=HINTS.get(name);
+        return shared!=null?shared:com.he.cheatclient.module.render.StatisticsHud.hint(name);
     }
 
     record Hint(String name, String text) {

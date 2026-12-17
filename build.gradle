@@ -19,6 +19,15 @@ dependencies {
     mappings "net.fabricmc:yarn:${project.yarn_mappings}:v2"
     modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
     modImplementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"
+    // Pinned, bundled WebP decoder; no platform codec, executable or network at runtime.
+    def webpVersion = '3.15.3'
+    implementation "com.twelvemonkeys.imageio:imageio-webp:${webpVersion}"
+    ['imageio-webp', 'imageio-core', 'imageio-metadata'].each {
+        include "com.twelvemonkeys.imageio:${it}:${webpVersion}"
+    }
+    ['common-image', 'common-io', 'common-lang'].each {
+        include "com.twelvemonkeys.common:${it}:${webpVersion}"
+    }
 }
 
 // Standalone installer: the child JVM must not open the mod JAR it replaces.
@@ -224,3 +233,47 @@ tasks.register('hudPanelCheck', JavaExec) {
 }
 
 tasks.named('check') { dependsOn(tasks.named('hudPanelCheck')) }
+
+def statisticsChecks = [
+        autoReconnectCheck     : 'com.he.cheatclient.module.extras.AutoReconnectCheck',
+        statisticsSettingsCheck: 'com.he.cheatclient.config.StatisticsSettingsCheck',
+        fightTrackerCheck    : 'com.he.cheatclient.module.render.FightTrackerCheck',
+        statisticsHudCheck   : 'com.he.cheatclient.module.render.StatisticsHudCheck',
+        statisticsCheck      : 'com.he.cheatclient.statistics.StatisticsCheck',
+        centerShellCheck     : 'com.he.cheatclient.gui.statistics.CenterShellCheck',
+        centerDataCheck      : 'com.he.cheatclient.gui.statistics.CenterDataCheck',
+        centerAnalyticsCheck : 'com.he.cheatclient.gui.statistics.CenterAnalyticsCheck',
+        centerHistoryCheck   : 'com.he.cheatclient.gui.statistics.CenterHistoryCheck',
+        centerExportCheck    : 'com.he.cheatclient.gui.statistics.CenterExportCheck',
+]
+statisticsChecks.each { name, entryPoint ->
+    def statisticsCheckTask = tasks.register(name, JavaExec) {
+        dependsOn testClasses
+        classpath = sourceSets.test.runtimeClasspath
+        mainClass = entryPoint
+        enableAssertions = true
+    }
+    tasks.named('check') { dependsOn(statisticsCheckTask) }
+}
+
+def galleryChecks = [
+    galleryLibraryCheck: 'com.he.cheatclient.gallery.GalleryLibraryCheck',
+    galleryThumbnailCheck: 'com.he.cheatclient.gallery.GalleryThumbnailCheck',
+    galleryScreenCheck: 'com.he.cheatclient.gui.gallery.GalleryScreenCheck',
+    galleryViewerCheck: 'com.he.cheatclient.gui.gallery.GalleryViewerCheck',
+    galleryViewerTextureCheck: 'com.he.cheatclient.gallery.GalleryViewerTextureCheck',
+    galleryActionsCheck: 'com.he.cheatclient.gallery.GalleryActionsCheck',
+    galleryCaptureCheck: 'com.he.cheatclient.gallery.GalleryCaptureCheck',
+    galleryShotFileCheck: 'com.he.cheatclient.gallery.GalleryShotFileCheck',
+    galleryCaptureUiCheck: 'com.he.cheatclient.gallery.GalleryCaptureUiCheck',
+    galleryLinksCheck: 'com.he.cheatclient.gui.gallery.GalleryLinksCheck',
+]
+galleryChecks.each { name, entryPoint ->
+    def task = tasks.register(name, JavaExec) {
+        dependsOn testClasses
+        classpath = sourceSets.test.runtimeClasspath
+        mainClass = entryPoint
+        enableAssertions = true
+    }
+    tasks.named('check') { dependsOn(task) }
+}

@@ -14,6 +14,7 @@ public abstract class CrosshairAttackMixin {
     /** Observation only. This is not a hit until the server confirms the exact victim. */
     @Inject(method = "attackEntity", at = @At("RETURN"))
     private void cheatclient$crosshairAttempt(PlayerEntity player, Entity target, CallbackInfo info) {
+        com.he.cheatclient.statistics.Statistics.attempt(player, target);
         Crosshair module = Crosshair.active();
         if (module != null) module.attempt(player, target);
     }

@@ -478,6 +478,21 @@ public class ClickGuiScreen extends Screen {
         int chipX = wx + sidePad;
         int chipW = sideW - 2 * sidePad;
         int chipY = lineY - m.dp(10) - chipH;
+        int galleryY = rowY + m.navH + gap;
+        if (galleryY + m.navH <= chipY - gap) {
+            boolean galleryHover = inside(mouseX, mouseY, rowX, galleryY, rowW, m.navH);
+            if (galleryHover) Theme.rounded(context, rowX, galleryY, rowW, m.navH, m.radius(6),
+                    Theme.alpha(Theme.ACCENT, 17));
+            UiFont.ICONS.drawCenteredY(context, textRenderer, "\uE43E", rowX + inset + dot / 2,
+                    galleryY + m.navH / 2, galleryHover ? Theme.ACCENT : Theme.TEXT_DIM);
+            String gallery = UiFont.NAV.trim(textRenderer, "Галерея", Math.max(0, rowX + rowW - inset - textX));
+            UiFont.NAV.drawBaseline(context, textRenderer, gallery, textX,
+                    UiFont.NAV.baselineInBox(galleryY, m.navH), galleryHover ? Theme.TEXT : Theme.TEXT_DIM);
+            hits.add(new Hit(new Rect(rowX, galleryY, rowW, m.navH), () -> {
+                Theme.uiSound();
+                com.he.cheatclient.gallery.GalleryRuntime.open(this, null);
+            }));
+        }
         boolean chipHover = inside(mouseX, mouseY, chipX, chipY, chipW, chipH);
         Theme.rounded(context, chipX, chipY, chipW, chipH, m.radius(Theme.RADIUS - 2),
                 chipHover ? Theme.SURFACE_ALT : Theme.SURFACE);

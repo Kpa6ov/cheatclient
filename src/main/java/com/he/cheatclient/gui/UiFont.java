@@ -49,7 +49,15 @@ public enum UiFont {
     FA("fa", 8.5f),
     CROSS_TITLE("semibold", 23f),
     CROSS_LOGO("icons", 27f),
-    CROSS_ICON("icons", 18f);
+    CROSS_ICON("icons", 18f),
+    CENTER_12("medium", 12f),
+    CENTER_13("medium", 13f),
+    CENTER_13_BOLD("semibold", 13f),
+    CENTER_16("semibold", 16f),
+    CENTER_18("semibold", 18f),
+    CENTER_20("semibold", 20f),
+    CENTER_28("semibold", 28f),
+    CENTER_34("semibold", 34f);
 
     private static final int CACHE_LIMIT = 192;
     private static final long DESTROY_DELAY_NS = 200_000_000L;

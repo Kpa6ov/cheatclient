@@ -161,7 +161,9 @@ public final class HudEditor {
     static boolean visible(Module module) {
         // Audition the selected player without starting its Windows media helper.
         return module.isEnabled() || (selected.contains(module)
-                && (!previewOnly || module instanceof MediaPlayer));
+                && (!previewOnly || module instanceof MediaPlayer
+                    || module instanceof com.he.cheatclient.module.render.StatisticsHud
+                    || module instanceof com.he.cheatclient.module.render.FightTracker));
     }
 
     static List<HudBox> boxes() {

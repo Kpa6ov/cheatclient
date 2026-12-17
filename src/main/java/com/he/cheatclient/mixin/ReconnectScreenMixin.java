@@ -20,12 +20,10 @@ public abstract class ReconnectScreenMixin {
     }
 
     @Inject(method = "disconnect(Lnet/minecraft/client/gui/screen/Screen;ZZ)V", at = @At("HEAD"))
-    private void cheatclient$trackPlayFailure(Screen next, boolean transferring, boolean stopSounds, CallbackInfo ci) {
+    private void cheatclient$leave(Screen next, boolean transferring, boolean stopSounds, CallbackInfo ci) {
         MinecraftClient client = (MinecraftClient) (Object) this;
         AutoReconnect module = AutoReconnect.instance();
-        if (module != null && !transferring && client.isOnThread() && !MultiSessionManager.isBackground() && next instanceof DisconnectedScreen failure
-                && client.getNetworkHandler() != null) {
-            module.playDisconnected(failure, client.getCurrentServerEntry());
-        }
+        if (module != null && client.isOnThread() && !MultiSessionManager.isBackground()
+                && !transferring && !(next instanceof DisconnectedScreen)) module.leave();
     }
 }

@@ -20,6 +20,8 @@ public final class HudAppearance {
         this.owner = owner;
         Settings s = owner.settings;
         boolean media = owner instanceof MediaPlayer;
+        boolean stats = owner instanceof com.he.cheatclient.module.render.StatisticsHud
+                || owner instanceof com.he.cheatclient.module.render.FightTracker;
         anchor = s.add(new ModeSetting(HudAnchor.SETTING,
                 media ? HudAnchor.CENTER.label() : HudAnchor.LEGACY,
                 HudAnchor.modes()));
@@ -29,8 +31,8 @@ public final class HudAppearance {
         if (zoom != null) zoom.visibleWhen(() -> false);
         locked = s.add(new BoolSetting("Position Lock", false));
         opacity = s.get("Opacity") instanceof NumberSetting n ? n :
-                s.add(new NumberSetting("Panel Opacity", media ? 94 : 54, 0, 100, 1));
-        radius = s.add(new NumberSetting("Panel Radius", media ? 11 : 4, 0, media ? 16 : 8, 1));
+                s.add(new NumberSetting("Panel Opacity", media ? 94 : stats ? 92 : 54, 0, 100, 1));
+        radius = s.add(new NumberSetting("Panel Radius", media || stats ? 11 : 4, 0, media ? 16 : stats ? 11 : 8, 1));
         border = s.add(new NumberSetting("Panel Border", 1, 0, 3, 1));
         tint = s.add(new ColorSetting("Panel Color", 0));
         locked.visibleWhen(() -> false);
@@ -50,7 +52,12 @@ public final class HudAppearance {
 
     int baseY(int screen, int height) {
         HudAnchor point = point();
-        if (point != null) return point.baseY(screen, height);
+        if (point != null) {
+            int reserve = point==HudAnchor.BOTTOM_CENTER
+                    && owner instanceof com.he.cheatclient.module.render.FightTracker tracker
+                    ? tracker.bottomReserve() : 0;
+            return point.baseY(screen, height)-reserve;
+        }
         return screen / 2 + (owner instanceof TargetHUD ? TargetHUD.CENTER_OFFSET_Y : 0);
     }
 

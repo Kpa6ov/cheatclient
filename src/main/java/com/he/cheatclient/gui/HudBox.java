@@ -63,10 +63,13 @@ record HudBox(Module owner, int x, int y, int w, int h, int dx, int dy, HudAppea
         var window = MinecraftClient.getInstance().getWindow();
         HudAnchor point = style.point();
         HudAnchor next = (point == null ? HudAnchor.CENTER : point).centered(horizontal, vertical);
+        int oldBaseY=style.baseY(window.getScaledHeight(),h);
         style.anchor.set(next.label());
-        // Unchanged axes keep their origin and offsets; convert old origins only once.
+        // Preserve the saved value of an untouched axis. Fight Tracker's automatic
+        // bottom-center reserve can change even on an otherwise horizontal operation.
+        int nextBaseY=style.baseY(window.getScaledHeight(),h);
         offset(horizontal ? 0 : point == null ? x - next.baseX(window.getScaledWidth(), w) : dx,
-                vertical ? 0 : point == null ? y - next.baseY(window.getScaledHeight(), h) : dy);
+                vertical ? 0 : point == null ? y - nextBaseY : dy + oldBaseY - nextBaseY);
         HudEditor.flashCenter(horizontal, vertical);
     }
 

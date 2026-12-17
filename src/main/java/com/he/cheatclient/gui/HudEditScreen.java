@@ -34,6 +34,10 @@ public class HudEditScreen extends Screen {
     private final List<Button> buttons = new ArrayList<>();
     private boolean typing, inspecting, additive, dragging;
     private int scroll, maxScroll, mx, my;
+    private String widgetHelp="";
+    private Module restoreStatisticsOwner;
+    private com.he.cheatclient.setting.ColorSetting fightColorEdit;
+    private com.he.cheatclient.setting.KeybindSetting widgetKeyCapture;
     private int inspectScroll, inspectMax, fixedContentHeight, clipTop, clipBottom = Integer.MAX_VALUE;
     private Module inspectOwner;
     private int inspectCount;
@@ -62,6 +66,11 @@ public class HudEditScreen extends Screen {
         buttons.clear();
         if (!HudEditor.isOpen()) {
             HudEditor.setOpen(true);
+            if (restoreStatisticsOwner!=null) {
+                HudEditor.selected.add(restoreStatisticsOwner);
+                restoreStatisticsOwner=null;
+                inspecting=true;
+            }
             // Nametags returns here on key-down. Don't treat its held Esc as another exit.
             if (InputUtil.isKeyPressed(client.getWindow(),GLFW_KEY_ESCAPE)) escape.blockUntilRelease();
         }
@@ -97,6 +106,7 @@ public class HudEditScreen extends Screen {
 
     @Override public void render(DrawContext c,int mouseX,int mouseY,float delta) {
         HudPanel.Frame frame=panel.frame(width,height,collapsed);
+        widgetHelp="";
         mx=mouseX-frame.x();
         my=mouseY-frame.y();
         buttons.clear();
@@ -127,6 +137,7 @@ public class HudEditScreen extends Screen {
             else if (frame.grip(mouseX,mouseY)) hint="Перетащи панель за шапку";
             else if (mx>=110) hint="Свернуть панель · H";
         }
+        if (hint.isEmpty()) hint=widgetHelp;
         if (!hint.isEmpty()) drawHint(c,frame,hint);
     }
 
@@ -285,6 +296,17 @@ public class HudEditScreen extends Screen {
         HudAppearance style=b.style();
         title(c,y,owner.name.replace("Widget",""));
         y+=ROW;
+        var centerKey=com.he.cheatclient.gui.statistics.StatisticsCenterEntry.binding(owner);
+        if (centerKey!=null) {
+            widgetHelp(y,"Открывает экран статистики, не включая виджет.");
+            button(c,8,y,136,"Подробная статистика",false,() -> {
+                restoreStatisticsOwner=owner;
+                com.he.cheatclient.gui.statistics.StatisticsCenterEntry.open(client,this);
+            });
+            y+=ROW;
+            keyOption(c,y,"Центр",centerKey);
+            y+=ROW;
+        }
         if (owner instanceof MediaPlayer player) {
             y=mediaOptions(c,y,player,b,media);
             y+=4;
@@ -299,6 +321,37 @@ public class HudEditScreen extends Screen {
                         v -> b.resize(() -> scale.set(v/(double)factor)));
                 y+=ROW;
             }
+        }
+        if (owner instanceof com.he.cheatclient.module.render.StatisticsHud stats) {
+            widgetHelp(y,SettingHints.of(stats.layout.name));
+            button(c,8,y,136,"Вид: "+stats.layout.get(),false,() -> history.edit(() -> b.resize(stats.layout::cycle)));
+            y+=ROW;
+            widgetHelp(y,SettingHints.of(stats.currentOnly.name));
+            toggle(c,y,"Текущий сервер",stats.currentOnly);
+            y+=ROW;
+            for (int i=0;i<stats.rows.length;i++) {
+                widgetHelp(y,SettingHints.of(stats.rows[i].name));
+                toggle(c,y,com.he.cheatclient.module.render.StatisticsHud.label(i),stats.rows[i]);
+                y+=ROW;
+            }
+        }
+        if (owner instanceof com.he.cheatclient.module.render.FightTracker fight) {
+            button(c,8,y,136,"Вид: "+fight.layout.get(),false,() -> history.edit(() -> b.resize(fight.layout::cycle)));
+            y+=ROW;
+            keyOption(c,y,"Запись боя",fight.recordBind);
+            y+=ROW;
+            toggle(c,y,"Поменять стороны",fight.swapped);
+            toggle(c,y+ROW,"Головы",fight.heads);
+            toggle(c,y+2*ROW,"Ники",fight.names);
+            toggle(c,y+3*ROW,"Время",fight.time);
+            y+=4*ROW;
+            for (int i=0;i<fight.rows.length;i++) {
+                toggle(c,y,com.he.cheatclient.module.render.FightTracker.label(i),fight.rows[i]);
+                y+=ROW;
+            }
+            y=fightColor(c,y,"Цвет игрока",fight.selfColor);
+            y=fightColor(c,y,"Цвет противника",fight.opponentColor);
+            y=fightColor(c,y,"Цвет тотемов",fight.totemColor);
         }
         title(c,y,"Карточка");
         y+=ROW;
@@ -320,6 +373,33 @@ public class HudEditScreen extends Screen {
         button(c,8,y+5*ROW,136,owner.isEnabled()?"Выключить":"Включить", owner.isEnabled(),
                 () -> history.edit(owner::toggle));
         return y+6*ROW;
+    }
+
+    private void widgetHelp(int y,String hint) {
+        if (hint!=null && mx>=8 && mx<144 && my>=Math.max(y,clipTop) && my<Math.min(y+ROW-1,clipBottom))
+            widgetHelp=hint;
+    }
+
+    private void keyOption(DrawContext c,int y,String title,com.he.cheatclient.setting.KeybindSetting key) {
+        widgetHelp(y,"Клик для назначения. Esc отменяет выбор, × снимает привязку.");
+        String label=widgetKeyCapture==key?"Нажмите клавишу":title+": "+(key.isBound()?key.displayValue():"нет");
+        button(c,8,y,112,label,widgetKeyCapture==key,() -> widgetKeyCapture=key);
+        button(c,122,y,22,"×",false,() -> {
+            key.set(GLFW_KEY_UNKNOWN);
+            widgetKeyCapture=null;
+        });
+    }
+
+    private int fightColor(DrawContext c,int y,String label,com.he.cheatclient.setting.ColorSetting color) {
+        boolean open=fightColorEdit==color;
+        button(c,8,y,107,(open?"− ":"+ ")+label,open,() -> fightColorEdit=open?null:color);
+        if (y+ROW-1>clipTop && y<clipBottom) Theme.rounded(c,119,y+4,25,11,3,Theme.alpha(color.get(),255));
+        y+=ROW;
+        if (!open) return y;
+        number(c,y,"Красный",color.red(),5,v -> color.setChannel(0,v));
+        number(c,y+ROW,"Зелёный",color.green(),5,v -> color.setChannel(1,v));
+        number(c,y+2*ROW,"Синий",color.blue(),5,v -> color.setChannel(2,v));
+        return y+3*ROW;
     }
 
     private int mediaOptions(DrawContext c,int y,MediaPlayer player,HudBox b,MediaRows rows) {
@@ -454,6 +534,7 @@ public class HudEditScreen extends Screen {
     @Override public boolean mouseClicked(Click click,boolean doubled) {
         if (escape.closing() || panelDrag!=null || canvasButton>=0) return true;
         if (HudEditor.previewOnly) { preview(); return true; }
+        widgetKeyCapture=null;
         typing=false;
         additive=(click.modifiers() & GLFW_MOD_SHIFT)!=0;
         // Recompute the footprint before consulting last frame's buttons: H or resize
@@ -524,6 +605,16 @@ public class HudEditScreen extends Screen {
 
     @Override public boolean keyPressed(KeyInput input) {
         int key=input.key();
+        if (widgetKeyCapture!=null) {
+            if (key==GLFW_KEY_ESCAPE) {
+                widgetKeyCapture=null;
+                escape.blockUntilRelease();
+            } else if (com.he.cheatclient.gui.statistics.StatisticsCenterEntry.validKey(key) && held.add(key)) {
+                widgetKeyCapture.set(key);
+                widgetKeyCapture=null;
+            }
+            return true;
+        }
         if (key==GLFW_KEY_ESCAPE) {
             switch (escape.press(typing,HudEditor.previewOnly,inspecting)) {
                 case BLUR -> typing=false;
@@ -574,6 +665,7 @@ public class HudEditScreen extends Screen {
         buttons.clear();
         held.clear();
         escape.release();
+        widgetKeyCapture=null;
         HudEditor.setOpen(false);
         if (CheatClient.CONFIG!=null) CheatClient.CONFIG.save();
     }

@@ -51,6 +51,9 @@ public class CheatClient implements ClientModInitializer {
 
         CONFIG = new ConfigManager();
         CONFIG.load();
+        com.he.cheatclient.statistics.Statistics.init();
+        com.he.cheatclient.gui.statistics.StatisticsCenterRuntime.install();
+        com.he.cheatclient.gallery.GalleryCapture.install();
 
         CrosshairStore.get().start();
         ResourceManagerHelper.get(ResourceType.CLIENT_RESOURCES).registerReloadListener(
@@ -63,6 +66,12 @@ public class CheatClient implements ClientModInitializer {
                         CrosshairRenderer.clear();
                         CrosshairStore.get().reload();
                     }
+                });
+
+        ResourceManagerHelper.get(ResourceType.CLIENT_RESOURCES).registerReloadListener(
+                new SimpleSynchronousResourceReloadListener() {
+                    @Override public Identifier getFabricId() { return Identifier.of(MOD_ID, "gallery_textures"); }
+                    @Override public void reload(ResourceManager manager) { com.he.cheatclient.gallery.GalleryRuntime.reload(); }
                 });
 
         // Created after the config so the active profile is known.
@@ -92,7 +101,9 @@ public class CheatClient implements ClientModInitializer {
             com.he.cheatclient.relay.ClientChatPresence.setVisible(
                     chat != null && chat.isEnabled() && chat.showServer.get());
             com.he.cheatclient.relay.ClientChatPresence.tick();
+            com.he.cheatclient.statistics.Statistics.tick(client);
             MODULES.onTick();
+            com.he.cheatclient.gui.statistics.StatisticsCenterRuntime.tick();
             CrosshairRenderer.trim();
             if (chat != null) com.he.cheatclient.gui.ClientChatNotifications.tick(chat);
         });
@@ -107,8 +118,17 @@ public class CheatClient implements ClientModInitializer {
                 CONFIG.save();
             } finally {
                 try {
-                    CrosshairStore.get().close();
-                    CrosshairRenderer.clear();
+                    try {
+                        try {
+                            com.he.cheatclient.module.render.Notifications.clearScreenshot();
+                            com.he.cheatclient.gallery.GalleryRuntime.close();
+                        } finally {
+                            com.he.cheatclient.statistics.Statistics.close();
+                        }
+                    } finally {
+                        CrosshairStore.get().close();
+                        CrosshairRenderer.clear();
+                    }
                 } finally {
                     Updater.applyOnExit();
                 }

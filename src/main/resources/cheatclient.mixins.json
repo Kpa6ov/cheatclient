@@ -38,6 +38,8 @@
     "ClientChatAddressMixin",
     "ReconnectStartMixin",
     "ReconnectStartMixin$Connector",
+    "ReconnectCommonMixin",
+    "ReconnectLoginMixin",
     "RenderTickCounterMixin",
     "ScreenAccessor",
     "ChatHudAccessor",
@@ -46,7 +48,12 @@
     "InGameHudFoodMixin",
     "CrosshairHudMixin",
     "CrosshairAttackMixin",
-    "CrosshairDamageMixin"
+    "CrosshairDamageMixin",
+    "StatisticsPacketMixin",
+    "StatisticsClickMixin",
+    "GalleryScreenshotKeyMixin",
+    "GalleryScreenshotWriteMixin",
+    "GalleryNativeImageInvoker"
   ],
   "injectors": {
     "defaultRequire": 1
