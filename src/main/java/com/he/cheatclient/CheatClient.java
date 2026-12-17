@@ -107,7 +107,10 @@ public class CheatClient implements ClientModInitializer {
             CrosshairRenderer.trim();
             if (chat != null) com.he.cheatclient.gui.ClientChatNotifications.tick(chat);
         });
-        ClientTickEvents.START_CLIENT_TICK.register(client -> MODULES.onTickStart());
+        ClientTickEvents.START_CLIENT_TICK.register(client -> {
+            com.he.cheatclient.module.combat.MaceKiller.observeFallBoundary();
+            MODULES.onTickStart();
+        });
         WorldRenderEvents.AFTER_ENTITIES.register(MODULES::onRender);
         HudRenderCallback.EVENT.register((context, tickCounter) -> HudRenderer.render(context));
         ClientLifecycleEvents.CLIENT_STOPPING.register(client -> {

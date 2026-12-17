@@ -300,6 +300,12 @@ final class StatisticsLedger {
     private static boolean freshHit(Peer p,long now) {
         return p!=null && p.attributableHit && now>=p.hitAt && now-p.hitAt<=4_000;
     }
+    /** Only this most recently closed row can accept a native receipt after a soft transition.
+     * A time/name match is not an owner: id is captured at the original confirmed damage. */
+    boolean retainsNative(String id, String victim, long now) {
+        return id!=null && recentDuel!=null && id.equals(recentDuel.id) && fresh(now,recentDuel.closedAt)
+                && freshHit(recentDuel.peers.get(victim),now);
+    }
     /** For isolated ledger clients that received a known native attribution directly. */
     Row killed(long scope,long seq,long now,String victim) {
         Peer current=fight==null?null:fight.peers.get(victim);
@@ -318,11 +324,16 @@ final class StatisticsLedger {
             return null;
         }
         if(recentDuel!=null && proofFight.equals(recentDuel.id)) {
+            Peer current=fight==null?null:fight.peers.get(victim);
             if(!freshHit(prior,now) || prior.nativeConsumed)return null;
+            if(freshHit(current,now) && !current.nativeConsumed) { invalidateAttribution(victim); return null; }
             prior.nativeConsumed=true;
             if(prior.killCredited) { prior.inferredKill=false; return null; }
             creditKill(recentDuel,prior,now,false);
+            // The frag can be proved even when both participants died. Such a possible
+            // trade has no inferred winner; an explicit unambiguous server result still works.
             if(fight==null && recentDuel.outcome==Outcome.UNKNOWN && !recentDuel.conflictingResult &&
+                    !recentDuel.selfDeath && !recentDuel.unboundNativeDeath &&
                     recentDuel.peers.size()==1 && !recentDuel.truncated)
                 resolve(recentDuel,Outcome.WIN,now,"confirmed-duel-kill");
             revise(recentDuel);
@@ -333,7 +344,7 @@ final class StatisticsLedger {
         if(!freshHit(peer,now) || peer.nativeConsumed)return null;
         // A server-side message identifies the two people, not a match. If both
         // sessions have an unconsumed qualifying hit on the same UUID, it proves neither.
-        if(freshHit(prior,now) && !prior.nativeConsumed)return null;
+        if(freshHit(prior,now) && !prior.nativeConsumed) { invalidateAttribution(victim); return null; }
         peer.nativeConsumed=true;
         if(peer.killCredited) { peer.inferredKill=false; return null; }
         update(now,m->m.kills++);
@@ -453,11 +464,27 @@ final class StatisticsLedger {
         String self=key(selfName);
         if(self==null)return null;
         expireDuel(now);
-        if(now<=blockedUntil || guards.stream().anyMatch(g->couldMatch(g.names,self,e)))return null;
-        boolean live=fight!=null && now>=fight.start && couldMatch(names(fight),self,e);
-        boolean late=recentDuel!=null && couldMatch(names(recentDuel),self,e);
-        if(live==late)return null; // absent or ambiguous (including an immediate rematch)
+        Set<String> active=fight==null?Set.of():names(fight), prior=recentDuel==null?Set.of():names(recentDuel);
+        boolean live=fight!=null && now>=fight.start && couldMatch(active,self,e);
+        boolean late=couldMatch(prior,self,e);
+        if(!live && !late)return null;
+        // Remember the competing rosters, not the text. Their expiry cannot turn an identical
+        // or complementary announcement into fresh evidence. An unrelated roster can still win.
+        if(now<=blockedUntil) {
+            if(live)fight.anyAlternative=true;
+            if(late)recentDuel.anyAlternative=true;
+            return null;
+        }
+        boolean ambiguous=live && late;
+        if(ambiguous) { fight.rememberOther(prior); recentDuel.rememberOther(active); }
+        for(Guard g:guards)if(couldMatch(g.names,self,e)) {
+            ambiguous=true;
+            if(live)fight.rememberOther(g.names);
+            if(late)recentDuel.rememberOther(g.names);
+        }
+        if(ambiguous)return null;
         Session f=live?fight:recentDuel;
+        if(f.anyAlternative || couldMatch(f.alternativeNames,self,e))return null;
         if(f.truncated || names(f).size()!=f.peers.size() || names(f).contains(self))return null;
         if(e instanceof DuelServerMessage.Death d) {
             if(d.player().equals(self)) {
@@ -614,6 +641,18 @@ final class StatisticsLedger {
         final LinkedHashMap<String,Peer> peers=new LinkedHashMap<>();
         final List<Event> events=new ArrayList<>();
         boolean truncated,closed,stored,selfDeath,awaitVanillaDeath,unboundNativeDeath,serverResult,strictDuel,conflictingResult,rosterConflict;
+        Set<String> alternativeNames=Set.of(); // ephemeral, at most MAX_OPPONENTS folded names
+        boolean anyAlternative;
+        void rememberOther(Set<String> names) {
+            if(anyAlternative || names.isEmpty() || alternativeNames.containsAll(names))return;
+            if(alternativeNames.isEmpty())alternativeNames=new HashSet<>();
+            for(String name:names) {
+                if(!alternativeNames.contains(name) && alternativeNames.size()==MAX_OPPONENTS) {
+                    anyAlternative=true; alternativeNames=Set.of(); return;
+                }
+                alternativeNames.add(name);
+            }
+        }
         DuelServerMessage.Result firstResult;
         // Only four pre-result meter snapshots; never persisted, not a second store.
         final Map<Meter,Streak> prior=new java.util.IdentityHashMap<>();

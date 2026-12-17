@@ -96,15 +96,19 @@ public final class Statistics {
     private final ArrayDeque<Object> recent=new ArrayDeque<>();
     private final Map<Integer,Pending> estimates=new HashMap<>();
     private final Map<UUID,NativeProof> dealt=new HashMap<>();
-    private record NativeProof(long at,String fightId,long otherUntil) {
+    private record NativeProof(long at,String fightId,long otherUntil,boolean parked) {
         static NativeProof next(long now,String id,NativeProof prior) {
             long until=Long.MIN_VALUE;
             if(prior!=null && now>=prior.at && now-prior.at<=4_000) {
                 until=prior.otherUntil;
                 if(!java.util.Objects.equals(id,prior.fightId))until=Math.max(until,prior.at+4_000);
             }
-            return new NativeProof(now,id,until);
+            return new NativeProof(now,id,until,false);
         }
+        NativeProof parkedCopy() { return parked?this:new NativeProof(at,fightId,otherUntil,true); }
+        // Keep only a replay guard on returning to play. A fresh hit on a new owner still
+        // sees this previous deadline, but no late text alone can redeem this receipt.
+        NativeProof disarm() { return new NativeProof(at,fightId,at+4_000,true); }
         boolean usable(long now) { return now>=at && now-at<=4_000 && now>otherUntil; }
     }
 
@@ -241,8 +245,10 @@ public final class Statistics {
             return s.ledger.begin(System.currentTimeMillis());
         } catch(RuntimeException e) { warn(e);return false; }
     }
-    public static void end() {
-        observe(s->{ if(s.ledger!=null) s.finish(s.ledger.stop(System.currentTimeMillis(),"manual-or-timeout")); });
+    public static void end() { endRecording("manual-stop"); }
+    public static void timeout() { endRecording("inactivity-timeout"); }
+    private static void endRecording(String reason) {
+        observe(s->{ if(s.ledger!=null)s.finish(s.ledger.stop(System.currentTimeMillis(),reason)); });
     }
     private void finish(StatisticsLedger.Row row) {
         if(row!=null) {
@@ -340,15 +346,23 @@ public final class Statistics {
         recent.clear();
         seen.clear();
         estimates.clear();
-        dealt.clear();
+        if(!sameConnection || ledger==null || ledger.server()==null)dealt.clear();
         if(ledger!=null && ledger.server()!=null) {
             var row=ledger.suspend(now);
+            if(sameConnection)parkClosedProofs(now);
             if(!sameConnection)ledger.enter(null);
             flush(now);
             if(row!=null)notifyEnded(row);
         }
         notifyListener(Listener::reset);
     }
+    /** The retained information is bounded by the closed ledger row's peer cap, with
+     * its original 4 s expiry. No client, entity, world, new deadline or chat is retained. */
+    private void parkClosedProofs(long now) {
+        dealt.entrySet().removeIf(e->!ledger.retainsNative(e.getValue().fightId,e.getKey().toString(),now));
+        dealt.replaceAll((id,proof)->proof.parkedCopy());
+    }
+    private void returnFromLobby() { dealt.replaceAll((id,p)->p.parked?p.disarm():p); }
     private void sync(MinecraftClient client,long now) {
         Identity selected=identity(client);
         if(!account.equals(selected==null?"":selected.id)) swap(selected,now);
@@ -381,16 +395,18 @@ public final class Statistics {
             }
             // Do not infer a death just because collection began on the death screen.
             dead=player.getHealth()<=0;
-            nonCombat=inactive(client);
+            boolean blocked=inactive(client);
+            if(same && nonCombat && !blocked)returnFromLobby();
+            nonCombat=blocked;
             deathAt=now;
             lastPlayNs=System.nanoTime();
         } else {
             boolean blocked=inactive(client);
             if(blocked && !nonCombat) {
                 finish(ledger.suspend(now));
-                armed=null; eligible=false; attempts.clear(); estimates.clear(); dealt.clear();
+                armed=null; eligible=false; attempts.clear(); estimates.clear(); parkClosedProofs(now);
             }
-            if(!blocked && nonCombat)ledger.life(++lifeStamp);
+            if(!blocked && nonCombat) { returnFromLobby(); ledger.life(++lifeStamp); }
             nonCombat=blocked;
         }
     }
@@ -486,7 +502,7 @@ public final class Statistics {
                     s.finish(s.ledger.serverEvent(now,s.name,event));
                     return;
                 }
-                if(packet instanceof GameMessageS2CPacket && !s.nonCombat)s.gameMessage(text,now);
+                if(packet instanceof GameMessageS2CPacket)s.gameMessage(text,now);
                 return;
             }
             if(!s.ready(client,source,now)) {
@@ -496,10 +512,14 @@ public final class Statistics {
                     Entity target=null;
                     if(packet instanceof EntityStatusS2CPacket st && st.getStatus()==EntityStatuses.USE_TOTEM_OF_UNDYING)
                         target=st.getEntity(client.world);
-                    if(packet instanceof EntityDamageS2CPacket dmg && dmg.sourceCauseId()!=s.player.getId())
+                    // Any new damage to the retained opponent while collection is paused breaks
+                    // the old causal chain, including a new, unrecorded hit from us in the lobby.
+                    if(packet instanceof EntityDamageS2CPacket dmg)
                         target=client.world.getEntityById(dmg.entityId());
-                    if(target instanceof PlayerEntity peer && peer!=s.player)
+                    if(target instanceof PlayerEntity peer && peer!=s.player) {
+                        s.dealt.remove(peer.getUuid());
                         s.ledger.invalidateAttribution(peer.getUuidAsString());
+                    }
                 }
                 return;
             }
@@ -642,7 +662,22 @@ public final class Statistics {
         // A server announcement alone does not establish a local death.
         if(victim.equals(player.getUuid()))return;
         NativeProof proof=dealt.get(victim);
-        if(!attacker.equals(player.getUuid()) || proof==null || !proof.usable(now))return;
+        // A trusted foreign terminal receipt breaks the lethal chain even without a separate
+        // damage packet. A previously ambiguous native death cannot become ours on replay
+        // just because the older of two outgoing hits has crossed the four-second threshold.
+        if(!attacker.equals(player.getUuid()) || proof!=null && !proof.usable(now)) {
+            if(proof!=null)dealt.put(victim,proof.disarm());
+            ledger.invalidateAttribution(victim.toString());
+            return;
+        }
+        if(proof==null)return;
+        // In a lobby we may complete a previously recorded fight, never charge an unscoped
+        // kill. Once play starts again an old receipt cannot decide a new engagement.
+        if((nonCombat || proof.parked) && (!proof.parked || ledger.recording()
+                || !ledger.retainsNative(proof.fightId,victim.toString(),now))) {
+            dealt.put(victim,proof.disarm());
+            return;
+        }
         dealt.remove(victim);
         finish(ledger.killed(ledger.generation(),++sequence,now,victim.toString(),proof.fightId));
     }

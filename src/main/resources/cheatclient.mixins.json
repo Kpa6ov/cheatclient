@@ -27,6 +27,8 @@
     "GameRendererMixin",
     "HeldItemRendererMixin",
     "KeyboardMixin",
+    "PerfectDelayUseKeyMixin",
+    "SpearSlotChangeMixin",
     "LightmapTextureManagerMixin",
     "MinecraftClientAccessor",
     "MinecraftClientMixin",

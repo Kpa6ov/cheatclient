@@ -197,6 +197,10 @@ tasks.named('check') { dependsOn(tasks.named('updateHandoffCheck')) }
 def manualCombatChecks = [
         noMissCheck          : 'com.he.cheatclient.module.combat.NoMissCheck',
         fullChargeCheck      : 'com.he.cheatclient.module.combat.FullChargeCheck',
+        autoArmorCheck       : 'com.he.cheatclient.config.AutoArmorCheck',
+        middleClickGestureCheck: 'com.he.cheatclient.module.extras.MiddleClickGestureCheck',
+        spearItemsCheck      : 'com.he.cheatclient.module.combat.SpearItemsCheck',
+        perfectDelayCheck    : 'com.he.cheatclient.module.combat.PerfectDelayCheck',
         manualAttackGateCheck: 'com.he.cheatclient.module.combat.ManualAttackGateCheck',
 ]
 manualCombatChecks.each { name, entryPoint ->

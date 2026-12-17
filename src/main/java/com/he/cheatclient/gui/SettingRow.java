@@ -6,6 +6,7 @@ import com.he.cheatclient.setting.KeybindSetting;
 import com.he.cheatclient.setting.ModeSetting;
 import com.he.cheatclient.setting.NumberSetting;
 import com.he.cheatclient.setting.Setting;
+import com.he.cheatclient.setting.SpearItemsSetting;
 import com.he.cheatclient.setting.StringListSetting;
 import com.he.cheatclient.setting.TextSetting;
 import net.minecraft.client.MinecraftClient;
@@ -200,6 +201,8 @@ final class SettingRow {
 
         UiFont.BODY.drawBaseline(context, textRenderer, label, x, textBaseline, Theme.TEXT_DIM);
         String value = chat != null && setting == chat.soundFile ? "WAV / OGG…"
+                : setting instanceof SpearItemsSetting items
+                ? "Выбрано: " + items.get().size()
                 : setting instanceof StringListSetting list
                 ? list.get().size() + " записей"
                 : chat != null && setting == chat.key ? "••••••" : setting.displayValue();
@@ -249,7 +252,9 @@ final class SettingRow {
         if (setting instanceof StringListSetting list) {
             if (button == 0 && list.editable()) {
                 MinecraftClient client = MinecraftClient.getInstance();
-                client.setScreen(new StringListScreen(client.currentScreen, list));
+                client.setScreen(list instanceof SpearItemsSetting items
+                        ? new ItemPickerScreen(client.currentScreen, items)
+                        : new StringListScreen(client.currentScreen, list));
                 Theme.uiSound();
             }
             return true;

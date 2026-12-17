@@ -10,6 +10,7 @@ import com.he.cheatclient.CheatClient;
 import com.he.cheatclient.gui.HudLayouts;
 import com.he.cheatclient.gui.Theme;
 import com.he.cheatclient.module.Module;
+import com.he.cheatclient.module.extras.AutoArmor;
 import com.he.cheatclient.module.extras.Nametags;
 import com.he.cheatclient.module.extras.TargetHUD;
 import com.he.cheatclient.module.misc.Panic;
@@ -565,6 +566,17 @@ public final class ConfigManager {
                 // not bring back modules remembered from a different profile.
                 if (paused && panic.resumeModules().contains(module)) nextResume.add(module);
                 continue;
+            }
+            if (module instanceof AutoArmor armor) {
+                // Older combat snapshots did not know about the safety toggle. Do
+                // not inherit a previous profile's opt-out; HUD profiles skip this.
+                JsonElement savedArmor = modules.get(module.name);
+                JsonElement savedSettings = savedArmor != null && savedArmor.isJsonObject()
+                        ? savedArmor.getAsJsonObject().get("settings") : null;
+                if (savedSettings == null || !savedSettings.isJsonObject()
+                        || !savedSettings.getAsJsonObject().has("Keep Elytra")) {
+                    armor.restoreLegacyKeepElytraDefault();
+                }
             }
             if (!modules.has(module.name)) {
                 continue;

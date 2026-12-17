@@ -101,8 +101,117 @@ public final class DuelOutcomeCheck {
             r.row(id,CenterData.Outcome.UNKNOWN);
             require(r.l.snapshot("Player").fights().getFirst().metrics().deaths()==1,"second life attached to old row");
         }
+        pauseAndLobby();
+        replayEdges();
         batch();
         System.out.printf("DuelOutcomeCheck PASS assertions=%d expected/actual rows=%d; no user files or historical logs accessed%n",assertions,rows);
+    }
+    /** Identical first two segments can arise from pause or silent rematch. Use only a
+     * bound physical death to distinguish evidence for B, never its position in history. */
+    private static void pauseAndLobby()throws Exception {
+        final long aEnd=T+86457,bStart=T+87566,last=T+93517,bEnd=T+97038;
+        for(boolean beforeHit:new boolean[]{false,true})for(boolean deathFirst:new boolean[]{false,true})
+            for(boolean nativeDeath:new boolean[]{false,true}) {
+                Run r=new Run(); String a=r.start(T);
+                for(int i=0;i<21;i++)r.hit("Rival",true,T+56410L*i/20);
+                r.l.totem(r.l.generation(),++r.seq,T+56411,null);
+                require(r.l.stop(aEnd,"inactivity-timeout").source().equals("inactivity-timeout"),"timeout provenance");
+                String b=r.start(bStart);require(!a.equals(b),"distinct gallery links");
+                for(int i=0;i<6;i++)r.hit("Rival",true,bStart+700L*i);
+                r.hit("Rival",false,last-2300);r.hit("Rival",false,last-1800);
+                long e=last+(beforeHit?-100:100);
+                if(!beforeHit)r.hit("Rival",true,last);
+                if(deathFirst)r.death("Rival",e);
+                r.r("Player","Rival",e+1);
+                if(!deathFirst)r.death("Rival",e+2);
+                require(r.l.recording(),"unbound server result cannot finish the current fight");
+                if(beforeHit)r.hit("Rival",true,last);
+                r.l.suspend(bEnd);
+                require(r.l.retainsNative(b,uuid("Rival"),bEnd+1),"recent B proof belongs to B");
+                require(!r.l.retainsNative(a,uuid("Rival"),bEnd+1),"no native proof for older row A");
+                // By now A is >8s old. A repeated pair still cannot become unambiguous.
+                r.r("Player","Rival",bEnd+1);r.death("Rival",bEnd+2);
+                if(nativeDeath) {
+                    r.l.killed(r.l.generation(),++r.seq,bEnd+3,uuid("Rival"),b);
+                    r.l.killed(r.l.generation(),++r.seq,bEnd+4,uuid("Rival"),b);
+                }
+                r.counts("pause / lobby beforeHit="+beforeHit+" deathFirst="+deathFirst+" native="+nativeDeath,
+                        nativeDeath?1:0,0,nativeDeath?1:2,nativeDeath?1:0,0,nativeDeath?1:0);
+                r.row(a,CenterData.Outcome.UNKNOWN);r.row(b,nativeDeath?CenterData.Outcome.WIN:CenterData.Outcome.UNKNOWN);
+                var fights=r.l.snapshot("Player").fights();var old=fights.get(1);var lastFight=fights.getFirst();
+                require(old.metrics().hits()==21&&old.metrics().totems()==1&&old.durationMs()==86457,
+                        "A details kept");
+                require(lastFight.metrics().hits()==7&&lastFight.metrics().receivedHits()==2&&lastFight.durationMs()==9472,
+                        "B details kept");
+                require(r.l.summary(false).counts().hits()==28&&r.l.summary(false).counts().receivedHits()==2,
+                        "never flatten or re-count hits");
+                Path dir=Files.createTempDirectory("duel-pause-restart-");
+                try {
+                    var disk=new StatisticsStore(dir,ACCOUNT);disk.load();disk.save(r.l.book());
+                    StatisticsLedger cold=new StatisticsLedger(ACCOUNT,ZoneOffset.UTC,new StatisticsStore(dir,ACCOUNT).load());
+                    cold.enter(HOST);require(cold.book().history().equals(r.l.book().history()),"persist rows and both gallery IDs");
+                    require(cold.summary(false).equals(r.l.summary(false)),"persist all/server/day counters");
+                    require(!cold.retainsNative(b,uuid("Rival"),bEnd+3),"never restore ephemeral proof from disk");
+                } finally {
+                    for(String suffix:new String[]{".stats",".lck",".bak"})Files.deleteIfExists(dir.resolve(ACCOUNT+suffix));
+                    Files.deleteIfExists(dir);
+                }
+            }
+    }
+    private static void replayEdges(){
+        for(boolean archived:new boolean[]{false,true})for(String stop:new String[]{"manual-stop","inactivity-timeout"})
+            for(boolean resultFirst:new boolean[]{true,false}) {
+                Run r=new Run();String a=r.start(T);r.hit("Rival",true,T+10);
+                require(r.l.stop(T+100,stop).source().equals(stop),"separate closing cause");
+                String b=r.start(T+200);r.hit("Rival",true,T+7999);
+                if(archived)r.l.suspend(T+8000);
+                // The old A is eligible through 8100, but not at 8101. A complementary
+                // message on the far side of the expiry is not a new match-ID signal.
+                if(resultFirst)r.r("Rival","Player",T+8100);else r.death("Player",T+8100);
+                if(resultFirst)r.death("Player",T+8101);else r.r("Rival","Player",T+8101);
+                r.r("Rival","Player",T+8102);r.death("Player",T+8103);
+                if(r.l.recording())r.l.suspend(T+8110);
+                r.counts("split replay archived="+archived+" stop="+stop+" resultFirst="+resultFirst,0,0,2,0,0,0);
+                r.row(a,CenterData.Outcome.UNKNOWN);r.row(b,CenterData.Outcome.UNKNOWN);
+            }
+        // Ambiguous own death does not poison an unrelated opponent's unique team result;
+        // a team containing both competing opponents is still unbound after the old TTL.
+        for(boolean late:new boolean[]{false,true})for(boolean overlap:new boolean[]{false,true}) {
+            Run r=new Run(); String a=r.start(T);r.hit("North",true,T+1);r.l.suspend(T+100);
+            String b=r.start(T+200);r.hit("South",true,T+201);
+            if(late)r.l.suspend(T+8050);
+            r.death("Player",T+8100);
+            r.r("Player",overlap?"North, South":"South",T+8101);
+            if(r.l.recording())r.l.suspend(T+8200);
+            r.counts("roster ambiguity late="+late+" mixed="+overlap,overlap?0:1,0,overlap?2:1,0,0,overlap?0:1);
+            r.row(a,CenterData.Outcome.UNKNOWN);r.row(b,overlap?CenterData.Outcome.UNKNOWN:CenterData.Outcome.WIN);
+        }
+        // Both candidate directions: a stale bound ID in a duplicate native announcement
+        // must not decide the owner while both still have unconsumed fresh contact.
+        for(boolean toOld:new boolean[]{true,false}) {
+            Run r=new Run();String a=r.start(T);r.hit("Rival",true,T+1);r.l.suspend(T+2);
+            String b=r.start(T+3);r.hit("Rival",true,T+4);
+            r.l.killed(r.l.generation(),++r.seq,T+5,uuid("Rival"),toOld?a:b);
+            require(r.l.recording(),"neither owner can claim the duplicate");
+            // Older A's proof has just expired, newer B's would still be fresh.
+            r.l.killed(r.l.generation(),++r.seq,T+4002,uuid("Rival"),b);
+            require(r.l.recording(),"replayed ambiguous native death cannot gain B as its owner");
+            r.l.suspend(T+4003);
+            r.counts("native overlapping evidence toOld="+toOld,0,0,2,0,0,0);
+        }
+        for(boolean alreadyClosed:new boolean[]{false,true}) {
+            Run r=new Run(); String id=r.start(T);r.hit("Rival",true,T+1);
+            if(alreadyClosed)r.l.suspend(T+5);
+            r.l.death(r.l.generation(),++r.seq,T+10,null);
+            r.l.killed(r.l.generation(),++r.seq,T+11,uuid("Rival"),id);
+            r.counts("possible trade / no result alreadyClosed="+alreadyClosed,0,0,1,1,1,0);
+            r.r("Player","Rival",T+12);r.counts("separate authoritative decision after trade",1,0,0,1,1,1);
+        }
+        for(long gap:new long[]{3999,4000,4001}) {
+            Run r=new Run();String id=r.start(T);r.hit("Rival",true,T+1);r.l.suspend(T+2);
+            require(r.l.retainsNative(id,uuid("Rival"),T+1+gap)==(gap<=4000),"native lease inclusive boundary");
+            r.l.invalidateAttribution(uuid("Rival"));require(!r.l.retainsNative(id,uuid("Rival"),T+1+gap),"totem/third party breaks proof");
+        }
     }
     private static void batch()throws Exception{
         Run r=new Run();ArrayList<String> ids=new ArrayList<>();

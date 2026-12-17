@@ -11,6 +11,7 @@ final class FightTimer {
         boolean recording();
         boolean begin();
         void end();
+        void timeout();
     }
 
     private final Recorder recorder;
@@ -25,7 +26,7 @@ final class FightTimer {
         if (priorMode == MANUAL && mode != MANUAL) contactAt = now;
         priorMode = mode;
         if (mode != MANUAL && recorder.recording() && now - contactAt >= seconds * 1000L)
-            recorder.end();
+            recorder.timeout();
     }
 
     boolean before(long now, int mode, int seconds, Kind kind) {

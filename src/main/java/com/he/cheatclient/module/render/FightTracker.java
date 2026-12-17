@@ -34,6 +34,7 @@ public final class FightTracker extends HudWidget implements Statistics.Listener
         public boolean recording() { return Statistics.recording(); }
         public boolean begin() { return Statistics.begin(); }
         public void end() { Statistics.end(); }
+        public void timeout() { Statistics.timeout(); }
     });
     private final FightHudRenderer panel = new FightHudRenderer(this);
     private boolean notified;

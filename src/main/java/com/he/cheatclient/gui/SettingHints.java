@@ -40,7 +40,7 @@ final class SettingHints {
         HINTS.put("Open File", "Открыть список в блокноте. Файл перечитывается каждую секунду.");
         HINTS.put("File", "Имя файла в папке config. Кириллица и пробелы допустимы.");
         HINTS.put("Item", "Предмет-триггер: с него начинается своп на копьё.");
-        HINTS.put("Action", "Что отправлять на копье: удар, использование или оба пакета.");
+        HINTS.put("Action", "Выбрать действие для совпавшего сообщения.");
         HINTS.put("Restore After", "Через сколько тиков вернуть прежний слот. 1 — рано, 2 обычно хватает.");
         HINTS.put("Air Swing", "Срабатывать по воздуху, без цели под прицелом.");
         HINTS.put("Hold", "Сколько тиков держать кнопку использования на копье.");
@@ -57,6 +57,20 @@ final class SettingHints {
     }
 
     static String of(com.he.cheatclient.module.Module owner, String name) {
+        if (owner instanceof com.he.cheatclient.module.extras.AutoArmor && name.equals("Keep Elytra")) {
+            return "Не заменять надетые элитры нагрудником. Остальные части брони подбираются как обычно.";
+        }
+        if (owner instanceof com.he.cheatclient.module.combat.SpearSwap && name.equals("Item")) {
+            return "Предметы, с которыми разрешён свап на копьё. Пустой список отключает срабатывание.";
+        }
+        if (owner instanceof com.he.cheatclient.module.extras.MiddleClickPearl) {
+            return switch (name) {
+                case "Delay" -> "Пауза между использованиями пёрла и ветряного заряда, мс. На клики по игроку не влияет.";
+                case "Double Click" -> "Окно двойного клика по одному игроку. Одиночный клик меняет статус друга после ожидания.";
+                case "On Entity" -> "Клик по игроку: один — добавить или убрать друга, два — выбрать цель ауры.";
+                default -> of(name);
+            };
+        }
         if (owner instanceof com.he.cheatclient.module.extras.Nametags) {
             return switch (name) {
                 case "Range" -> "Дальность подписи. За пределами остаётся ванильное имя.";
@@ -94,6 +108,12 @@ final class SettingHints {
     }
 
     static String label(com.he.cheatclient.module.Module owner, String name) {
+        if (owner instanceof com.he.cheatclient.module.extras.AutoArmor && name.equals("Keep Elytra")) {
+            return "Сохранять элитры";
+        }
+        if (owner instanceof com.he.cheatclient.module.combat.SpearSwap && name.equals("Item")) {
+            return "Предметы";
+        }
         if (owner instanceof com.he.cheatclient.module.combat.FullCharge && name.equals("Charge")) {
             return "Заряд, %";
         }

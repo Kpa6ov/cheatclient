@@ -7,20 +7,18 @@ import com.he.cheatclient.module.combat.KillAura;
 import com.he.cheatclient.setting.BoolSetting;
 import com.he.cheatclient.setting.NumberSetting;
 import com.he.cheatclient.util.Friends;
-import com.he.cheatclient.util.TimerUtil;
-import net.minecraft.entity.LivingEntity;
+import net.minecraft.client.network.ClientPlayerEntity;
+import net.minecraft.client.world.ClientWorld;
 import net.minecraft.entity.player.PlayerEntity;
+import net.minecraft.item.Item;
 import net.minecraft.item.Items;
 import net.minecraft.network.packet.c2s.play.UpdateSelectedSlotC2SPacket;
 import net.minecraft.util.Hand;
+import net.minecraft.util.Util;
 import net.minecraft.util.hit.BlockHitResult;
 import net.minecraft.util.hit.EntityHitResult;
 import net.minecraft.util.hit.HitResult;
 
-/**
- * One middle click, three jobs: a block gives a wind charge, thin air gives a pearl,
- * a body gives either a friend (single) or the aura's priority target (double).
- */
 public class MiddleClickPearl extends Module {
     private final BoolSetting onGround = add(new BoolSetting("On Ground", true));
     private final BoolSetting onAir = add(new BoolSetting("On Air", true));
@@ -28,133 +26,127 @@ public class MiddleClickPearl extends Module {
     private final NumberSetting doubleClickMs = add(new NumberSetting("Double Click", 300, 100, 800, 25));
     private final NumberSetting delay = add(new NumberSetting("Delay", 300, 0, 2000, 10));
 
-    private final TimerUtil timer = new TimerUtil();
-
-    private int restoreSlot = -1;
-    private int usedSlot = -1;
-    private int restoreTicks;
-
-    private LivingEntity pendingFriend;
-    private long pendingFriendAt;
+    private final MiddleClickGesture<PlayerEntity> gesture = new MiddleClickGesture<>();
+    private ClientWorld world;
+    private ClientPlayerEntity owner;
+    private boolean itemUsed;
+    private long lastItemUse;
+    private int restoreSlot = -1, usedSlot = -1, restoreTicks;
 
     public MiddleClickPearl() {
         super("MiddleClick", "Колесо: ветряной заряд, пёрл, друг или цель", Category.COMBAT);
     }
 
-    /** Returns true when the click must not reach vanilla pick-block. */
+    /** Returns true only for actions owned by this module, including a throttled item use. */
     public boolean onMiddleClick() {
-        if (mc.player == null || mc.interactionManager == null || mc.currentScreen != null) {
-            return false;
-        }
-        if (!timer.hasElapsed(delay.get().longValue())) {
-            return true;
-        }
+        syncContext();
+        PlayerEntity target = target();
+        long now = Util.getMeasuringTimeMs();
+        updateGesture(target, now, true);
+        if (target != null) return true;
+        if (!canClick()) return false;
         HitResult hit = mc.crosshairTarget;
-        if (onEntity.get() && hit instanceof EntityHitResult entityHit
-                && entityHit.getEntity() instanceof LivingEntity living) {
-            handleEntity(living);
-            return true;
-        }
-        if (onGround.get() && hit instanceof BlockHitResult block && block.getType() == HitResult.Type.BLOCK) {
-            return useItem(Items.WIND_CHARGE);
-        }
-        if (onAir.get() && (hit == null || hit.getType() == HitResult.Type.MISS)) {
-            return useItem(Items.ENDER_PEARL);
-        }
+        if (onGround.get() && hit instanceof BlockHitResult && hit.getType() == HitResult.Type.BLOCK)
+            return useItem(Items.WIND_CHARGE, now);
+        if (onAir.get() && (hit == null || hit.getType() == HitResult.Type.MISS))
+            return useItem(Items.ENDER_PEARL, now);
         return false;
     }
 
-    /** First click marks a friend, a quick second click makes the entity the target. */
-    private void handleEntity(LivingEntity entity) {
-        long now = System.currentTimeMillis();
-        if (pendingFriend == entity && now - pendingFriendAt < doubleClickMs.get().longValue()) {
-            pendingFriend = null;
-            KillAura.setForcedTarget(entity);
-            ChatCommands.reply("Цель: " + entity.getName().getString());
-            return;
-        }
-        if (entity instanceof PlayerEntity player) {
-            String name = player.getName().getString();
-            if (Friends.contains(name)) {
-                Friends.remove(name);
-                ChatCommands.reply("Убран из друзей: " + name);
-                return;
+    private boolean canClick() {
+        return owner != null && world != null && owner.isAlive() && mc.interactionManager != null
+                && mc.currentScreen == null && mc.getOverlay() == null;
+    }
+
+    private PlayerEntity target() {
+        if (!canClick() || !onEntity.get() || !(mc.crosshairTarget instanceof EntityHitResult hit)
+                || !(hit.getEntity() instanceof PlayerEntity player) || player == owner
+                || player.isRemoved() || !player.isAlive() || world.getEntityById(player.getId()) != player) return null;
+        return player;
+    }
+
+    private void updateGesture(PlayerEntity target, long now, boolean press) {
+        switch (gesture.update(target, now, press, doubleClickMs.get().longValue())) {
+            case DOUBLE -> {
+                KillAura.setForcedTarget(target);
+                ChatCommands.reply("Цель: " + target.getName().getString());
             }
-            pendingFriend = entity;
-            pendingFriendAt = now;
+            case SINGLE -> {
+                String name = target.getName().getString();
+                if (Friends.remove(name)) ChatCommands.reply("Убран из друзей: " + name);
+                else if (Friends.add(name)) ChatCommands.reply("В друзьях: " + name);
+            }
+            default -> { }
         }
     }
 
-    /** Uses the first stack of the given item from the hotbar, then restores the slot. */
-    private boolean useItem(net.minecraft.item.Item item) {
+    private boolean useItem(Item item, long now) {
         int slot = findSlot(item);
-        if (slot < 0) {
-            return false;
-        }
-        int previous = mc.player.getInventory().getSelectedSlot();
+        if (slot < 0) return false;
+        if (itemUsed && now - lastItemUse < delay.get().longValue()) return true;
+        int previous = owner.getInventory().getSelectedSlot();
+        if (previous != usedSlot) clearRestore();
         if (slot != previous) {
+            if (restoreSlot < 0) restoreSlot = previous;
             selectSlot(slot);
-            restoreSlot = previous;
             usedSlot = slot;
-            restoreTicks = 2;
         }
-        mc.interactionManager.interactItem(mc.player, Hand.MAIN_HAND);
-        mc.player.swingHand(Hand.MAIN_HAND);
+        if (restoreSlot >= 0) restoreTicks = 2;
+        itemUsed = true;
+        lastItemUse = now;
+        mc.interactionManager.interactItem(owner, Hand.MAIN_HAND);
+        owner.swingHand(Hand.MAIN_HAND);
         return true;
     }
 
-    @Override
-    public void onTick() {
-        if (pendingFriend != null
-                && System.currentTimeMillis() - pendingFriendAt >= doubleClickMs.get().longValue()) {
-            LivingEntity entity = pendingFriend;
-            pendingFriend = null;
-            if (entity instanceof PlayerEntity player && Friends.add(player.getName().getString())) {
-                ChatCommands.reply("В друзьях: " + player.getName().getString());
-            }
+    @Override public void onTick() {
+        syncContext();
+        updateGesture(target(), Util.getMeasuringTimeMs(), false);
+        if (restoreTicks > 0) {
+            if (owner.getInventory().getSelectedSlot() != usedSlot) clearRestore();
+            else if (--restoreTicks == 0) restore();
         }
-        if (restoreTicks <= 0) {
-            return;
-        }
-        if (--restoreTicks > 0) {
-            return;
-        }
-        // The player may have switched slots manually; do not fight that choice.
-        if (mc.player != null && mc.player.getInventory().getSelectedSlot() == usedSlot) {
-            selectSlot(restoreSlot);
-        }
-        restoreSlot = -1;
-        usedSlot = -1;
     }
 
-    @Override
-    public void onDisable() {
-        if (restoreSlot >= 0 && mc.player != null
-                && mc.player.getInventory().getSelectedSlot() == usedSlot) {
-            selectSlot(restoreSlot);
+    private void syncContext() {
+        if (owner != mc.player || world != mc.world) {
+            gesture.clear();
+            clearRestore();
+            itemUsed = false;
+            owner = mc.player;
+            world = mc.world;
         }
-        restoreSlot = -1;
-        usedSlot = -1;
+    }
+
+    @Override public void onDisable() {
+        syncContext();
+        restore();
+        gesture.clear();
+        owner = null;
+        world = null;
+        itemUsed = false;
+    }
+
+    private void restore() {
+        if (restoreSlot >= 0 && owner != null && owner.getInventory().getSelectedSlot() == usedSlot)
+            selectSlot(restoreSlot);
+        clearRestore();
+    }
+
+    private void clearRestore() {
+        restoreSlot = usedSlot = -1;
         restoreTicks = 0;
-        pendingFriend = null;
     }
 
-    private int findSlot(net.minecraft.item.Item item) {
-        for (int slot = 0; slot < 9; slot++) {
-            if (mc.player.getInventory().getStack(slot).isOf(item)) {
-                return slot;
-            }
-        }
+    private int findSlot(Item item) {
+        for (int slot = 0; slot < 9; slot++)
+            if (owner.getInventory().getStack(slot).isOf(item)) return slot;
         return -1;
     }
 
     private void selectSlot(int slot) {
-        if (slot < 0) {
-            return;
-        }
-        mc.player.getInventory().setSelectedSlot(slot);
-        if (mc.getNetworkHandler() != null) {
+        owner.getInventory().setSelectedSlot(slot);
+        if (mc.getNetworkHandler() != null)
             mc.getNetworkHandler().sendPacket(new UpdateSelectedSlotC2SPacket(slot));
-        }
     }
 }

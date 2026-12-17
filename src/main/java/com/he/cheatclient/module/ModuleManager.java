@@ -15,6 +15,7 @@ import com.he.cheatclient.module.combat.Hitboxes;
 import com.he.cheatclient.module.combat.KillAura;
 import com.he.cheatclient.module.combat.MaceKiller;
 import com.he.cheatclient.module.combat.NoMiss;
+import com.he.cheatclient.module.combat.PerfectDelay;
 import com.he.cheatclient.module.combat.Reach;
 import com.he.cheatclient.module.combat.SpearSwap;
 import com.he.cheatclient.module.combat.Velocity;
@@ -102,6 +103,7 @@ public final class ModuleManager {
         register(new FullCharge(), ModuleTag.ATTACK);
         register(new Reach(), ModuleTag.ATTACK);
         register(new SpearSwap(), ModuleTag.ATTACK);
+        register(new PerfectDelay(), ModuleTag.ATTACK);
         register(new Criticals(), ModuleTag.ATTACK);
         register(new Velocity(), ModuleTag.DEFENSE);
 

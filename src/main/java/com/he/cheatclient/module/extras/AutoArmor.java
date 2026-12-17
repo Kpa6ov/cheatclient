@@ -2,6 +2,7 @@ package com.he.cheatclient.module.extras;
 
 import com.he.cheatclient.module.Category;
 import com.he.cheatclient.module.Module;
+import com.he.cheatclient.setting.BoolSetting;
 import com.he.cheatclient.setting.NumberSetting;
 import com.he.cheatclient.util.TimerUtil;
 import net.minecraft.component.DataComponentTypes;
@@ -10,6 +11,7 @@ import net.minecraft.component.type.EquippableComponent;
 import net.minecraft.entity.EquipmentSlot;
 import net.minecraft.entity.attribute.EntityAttributes;
 import net.minecraft.item.ItemStack;
+import net.minecraft.item.Items;
 import net.minecraft.screen.PlayerScreenHandler;
 import net.minecraft.screen.slot.SlotActionType;
 
@@ -25,11 +27,17 @@ public class AutoArmor extends Module {
     };
 
     private final NumberSetting delay = add(new NumberSetting("Delay", 250, 50, 2000, 10));
+    private final BoolSetting keepElytra = add(new BoolSetting("Keep Elytra", true));
 
     private final TimerUtil timer = new TimerUtil();
 
     public AutoArmor() {
-        super("AutoArmor", "Equips the best armor from the inventory", Category.COMBAT);
+        super("AutoArmor", "Подбирает лучшую броню, по умолчанию сохраняет элитры", Category.COMBAT);
+    }
+
+    /** A pre-toggle combat profile must not inherit another profile's opt-out. */
+    public void restoreLegacyKeepElytraDefault() {
+        keepElytra.set(true);
     }
 
     @Override
@@ -39,8 +47,14 @@ public class AutoArmor extends Module {
         }
 
         PlayerScreenHandler handler = mc.player.playerScreenHandler;
+        if (mc.player.currentScreenHandler != handler || !handler.getCursorStack().isEmpty()) {
+            return;
+        }
         for (EquipmentSlot armorSlot : ARMOR_SLOTS) {
             ItemStack equipped = mc.player.getEquippedStack(armorSlot);
+            if (armorSlot == EquipmentSlot.CHEST && keepElytra.get() && equipped.isOf(Items.ELYTRA)) {
+                continue;
+            }
             double bestScore = score(equipped, armorSlot);
             int bestSlot = -1;
 

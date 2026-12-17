@@ -17,7 +17,7 @@ public final class FightTrackerCheck {
     private static void check(boolean ok, String why) { if (!ok) throw new AssertionError(why); }
 
     private static final class Recorder implements FightTimer.Recorder {
-        int starts, ends;
+        int starts, ends, manualStops, expirations;
         boolean active, accept = true;
         public boolean recording() { return active; }
         public boolean begin() {
@@ -27,6 +27,14 @@ public final class FightTrackerCheck {
             return active = true;
         }
         public void end() {
+            manualStops++;
+            close();
+        }
+        public void timeout() {
+            expirations++;
+            close();
+        }
+        private void close() {
             check(active, "duplicate end");
             active = false;
             ends++;
@@ -43,7 +51,8 @@ public final class FightTrackerCheck {
         check(r.ends == 0 && timer.remaining(29_900, HYBRID, 30) > 0, "29.9 seconds");
         timer.advance(30_000, HYBRID, 30);
         timer.advance(30_050, HYBRID, 30);
-        check(!r.active && r.ends == 1, "inclusive 30 seconds; end once");
+        check(!r.active && r.ends == 1 && r.expirations == 1 && r.manualStops == 0,
+                "inclusive 30 seconds; timeout once, never a manual stop");
         check(timer.finish(30_000,"one") && !timer.finish(31_000,"one"), "completion idempotent");
         check(timer.summaryAlpha(30_000) == 255 && timer.summaryAlpha(34_721) <= 255, "visible");
         int last=255;
@@ -61,6 +70,7 @@ public final class FightTrackerCheck {
         timer.before(95_999, HYBRID, 30, Kind.RECEIVED);
         check(r.active && r.starts == 3 && r.ends == 2, "boundary hit starts fresh, totem not a hit");
         timer.toggle(96_000, HYBRID, 30);
+        check(r.manualStops == 1 && r.expirations == 2, "explicit stop before deadline");
         timer.finish(96_000,"two");
         check(timer.summaryAlpha(96_001) > 0, "result visible");
         timer.toggle(96_010, HYBRID, 30);
@@ -80,13 +90,23 @@ public final class FightTrackerCheck {
         timer.advance(9_089_999, HYBRID, 90);
         check(r.active, "mode change and maximum timeout");
         timer.advance(9_090_000, HYBRID, 90);
-        check(!r.active && r.starts == r.ends, "complete at maximum timeout");
+        check(!r.active && r.starts == r.ends && r.expirations == 4 && r.manualStops == 2,
+                "complete at maximum timeout; distinguish all stop causes");
         timer.finish(9_090_000, "final");
         timer.reset();
         r.accept = false;
         check(timer.summaryAlpha(9_090_001) == 0 && !timer.before(9_090_002, AUTO, 30, Kind.DEALT),
                 "scope reset, rejected start");
         check(!r.active, "rejected start must not become live");
+        r.accept = true;
+        timer.before(10_000_000, HYBRID, 30, Kind.DEALT);
+        timer.advance(10_029_999, HYBRID, 30);
+        check(r.active, "last millisecond before deadline is still live");
+        timer.toggle(10_030_000, HYBRID, 30);
+        check(r.active && r.expirations == 5 && r.manualStops == 2,
+                "key at the deadline starts a new fight after a timeout, not a second stop");
+        timer.toggle(10_030_001, HYBRID, 30);
+        check(!r.active && r.expirations == 5 && r.manualStops == 3, "new fight stops manually");
     }
 
     private static void players() {

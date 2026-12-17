@@ -4,17 +4,23 @@ import com.he.cheatclient.CheatClient;
 import com.he.cheatclient.module.combat.AutoClicker;
 import com.he.cheatclient.module.combat.FullCharge;
 import com.he.cheatclient.module.combat.KillAura;
+import com.he.cheatclient.module.combat.MaceKiller;
 import com.he.cheatclient.module.combat.ManualAttackGate;
 import com.he.cheatclient.module.combat.NoMiss;
+import com.he.cheatclient.module.combat.PerfectDelay;
 import com.he.cheatclient.multi.MultiSessionManager;
 import com.he.cheatclient.util.StallLogger;
+import com.llamalad7.mixinextras.injector.v2.WrapWithCondition;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.network.ClientPlayerInteractionManager;
+import net.minecraft.client.render.item.HeldItemRenderer;
 import net.minecraft.client.world.ClientWorld;
 import net.minecraft.entity.Entity;
+import net.minecraft.entity.player.PlayerEntity;
+import net.minecraft.util.ActionResult;
 import net.minecraft.util.Hand;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Direction;
@@ -102,6 +108,63 @@ public class MinecraftClientMixin {
         return original.call(manager, pos, side);
     }
 
+    @Inject(method = "handleInputEvents", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/client/network/ClientPlayerEntity;isUsingItem()Z", ordinal = 0))
+    private void cheatclient$perfectDelayBeforeUse(CallbackInfo info) {
+        if (!MultiSessionManager.isBackground()) {
+            PerfectDelay.beforeUseInputs();
+        }
+    }
+
+    @WrapOperation(method = "handleInputEvents", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/client/MinecraftClient;doItemUse()V", ordinal = 0))
+    private void cheatclient$perfectDelayFreshPress(MinecraftClient client, Operation<Void> original) {
+        if (MultiSessionManager.isBackground()) {
+            original.call(client);
+            return;
+        }
+        PerfectDelay.freshPress();
+        original.call(client);
+        PerfectDelay.afterFreshUse();
+    }
+
+    @WrapOperation(method = "handleInputEvents", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/client/MinecraftClient;doItemUse()V", ordinal = 1))
+    private void cheatclient$perfectDelayHeldRepeat(MinecraftClient client, Operation<Void> original) {
+        if (MultiSessionManager.isBackground()) {
+            original.call(client);
+            return;
+        }
+        PerfectDelay.beginHeldRepeat();
+        try {
+            original.call(client);
+        } finally {
+            PerfectDelay.endHeldRepeat();
+        }
+    }
+
+    @WrapOperation(method = "doItemUse", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/client/network/ClientPlayerInteractionManager;interactItem(Lnet/minecraft/entity/player/PlayerEntity;Lnet/minecraft/util/Hand;)Lnet/minecraft/util/ActionResult;"))
+    private ActionResult cheatclient$perfectDelayHeldCrossbow(ClientPlayerInteractionManager manager,
+            PlayerEntity player, Hand hand, Operation<ActionResult> original) {
+        ActionResult veto = PerfectDelay.heldCrossbowResult(player, hand);
+        return veto != null ? veto : original.call(manager, player, hand);
+    }
+
+    // A held-repeat veto consumes the use loop but did not use the item.
+    @WrapWithCondition(method = "doItemUse", at = @At(value = "INVOKE", ordinal = 1,
+            target = "Lnet/minecraft/client/render/item/HeldItemRenderer;resetEquipProgress(Lnet/minecraft/util/Hand;)V"))
+    private boolean cheatclient$perfectDelayEquipProgress(HeldItemRenderer renderer, Hand hand) {
+        return !PerfectDelay.vetoEquipReset(hand);
+    }
+
+    @Inject(method = "onWindowFocusChanged", at = @At("HEAD"))
+    private void cheatclient$perfectDelayFocus(boolean focused, CallbackInfo info) {
+        if (!focused && !MultiSessionManager.isBackground()) {
+            PerfectDelay.cancelCycle();
+        }
+    }
+
     /** A background join must not replace the renderer's, particles' or camera's world. */
     @Inject(method = "joinWorld", at = @At("HEAD"), cancellable = true)
     private void cheatclient$joinWorld(ClientWorld newWorld, CallbackInfo info) {
@@ -109,7 +172,19 @@ public class MinecraftClientMixin {
             this.world = newWorld;
             info.cancel();
         } else if (this.world != newWorld) {
+            KillAura.worldChanged();
+            MaceKiller.worldChanged();
+            PerfectDelay.cancelCycle();
             com.he.cheatclient.statistics.Statistics.worldChanging();
+        }
+    }
+
+    @Inject(method = "disconnect(Lnet/minecraft/client/gui/screen/Screen;ZZ)V", at = @At("HEAD"))
+    private void cheatclient$clearCombatOnDisconnect(Screen screen, boolean transferring, boolean stopSounds, CallbackInfo info) {
+        if (!MultiSessionManager.isBackground()) {
+            KillAura.worldChanged();
+            MaceKiller.worldChanged();
+            PerfectDelay.cancelCycle();
         }
     }
 
@@ -117,6 +192,9 @@ public class MinecraftClientMixin {
     private void cheatclient$setScreen(Screen screen, CallbackInfo info) {
         if (MultiSessionManager.isBackground()) {
             info.cancel();
+        } else if (screen != null) {
+            KillAura.screenOpening(screen);
+            PerfectDelay.cancelCycle();
         }
     }
 

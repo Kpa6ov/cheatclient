@@ -9,7 +9,10 @@ import com.he.cheatclient.setting.NumberSetting;
 import com.he.cheatclient.util.Friends;
 import com.he.cheatclient.util.RotationUtil;
 import com.he.cheatclient.util.SilentAim;
+import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.screen.ingame.InventoryScreen;
+import net.minecraft.client.network.ClientPlayerEntity;
+import net.minecraft.client.world.ClientWorld;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EquipmentSlot;
 import net.minecraft.entity.LivingEntity;
@@ -46,6 +49,7 @@ public class KillAura extends Module {
     private static LivingEntity forcedTarget;
 
     public static void setForcedTarget(LivingEntity entity) {
+        if (INSTANCE != null) INSTANCE.observeOwner();
         forcedTarget = entity;
     }
     public static KillAura INSTANCE;
@@ -97,6 +101,8 @@ public class KillAura extends Module {
     private final BoolSetting ignoreVanished = add(new BoolSetting("Ignore Vanished", true));
 
     private LivingEntity target;
+    private ClientPlayerEntity owner;
+    private ClientWorld ownerWorld;
     private long clickClickedAt;
     private long lastAuraHit;
     /** Ring of recent hit intervals for the Aura HUD widget. */
@@ -185,7 +191,33 @@ public class KillAura extends Module {
 
     /** Current selection; AimAssist uses the same entity instead of picking its own. */
     public LivingEntity currentTarget() {
-        return target;
+        return mc != null && mc.player == owner && mc.world == ownerWorld ? target : null;
+    }
+
+    /** Invalidate before a real foreground transition; do not touch controls or send anything. */
+    public static void worldChanged() {
+        if (INSTANCE != null) {
+            INSTANCE.clear();
+            INSTANCE.owner = null;
+            INSTANCE.ownerWorld = null;
+        }
+    }
+
+    /** Screen changes can occur between ticks. Preserve the existing inventory exception. */
+    public static void screenOpening(Screen screen) {
+        if (INSTANCE != null && INSTANCE.pausesFor(screen)) INSTANCE.clear();
+    }
+
+    private boolean pausesFor(Screen screen) {
+        return screen != null && !(screen instanceof InventoryScreen && !pauseInInventory.get());
+    }
+
+    private void observeOwner() {
+        if (mc != null && (owner != mc.player || ownerWorld != mc.world)) {
+            clear();
+            owner = mc.player;
+            ownerWorld = mc.world;
+        }
     }
 
     @Override
@@ -201,6 +233,7 @@ public class KillAura extends Module {
             }
         }
 
+        observeOwner();
         tickCounter = 0;
         attackDelayTicks = 0;
         attemptDelayTicks = 0;
@@ -210,6 +243,7 @@ public class KillAura extends Module {
     /** Target selection and the click edge. The camera is never touched. */
     @Override
     public void onTickStart() {
+        observeOwner();
         tickCounter++;
 
         if (disableOnDeath.get() && mc.player != null && !mc.player.isAlive()) {
@@ -266,8 +300,7 @@ public class KillAura extends Module {
     public void onDisable() {
         CheatClient.LOGGER.info("[aura] disabled (alive={})",
                 mc.player != null && mc.player.isAlive());
-        SilentAim.clear();
-        clear();
+        worldChanged();
     }
 
     /**
@@ -282,7 +315,12 @@ public class KillAura extends Module {
      *         nothing to hit, so the caller must let the vanilla click through.
      */
     public boolean onClick() {
-        if (!trigger.is("Click") || !canRun()) {
+        observeOwner();
+        if (!canRun()) {
+            clear();
+            return false;
+        }
+        if (!trigger.is("Click")) {
             return false;
         }
         // A click is a fresh look: reselect here so the FOV test uses the
@@ -311,8 +349,12 @@ public class KillAura extends Module {
      * so the check must read the type, never the result class.
      */
     public boolean ownsClick() {
-        if (!trigger.is("Click") || mc.player == null || mc.interactionManager == null
-                || mc.currentScreen != null) {
+        observeOwner();
+        if (!canRun()) {
+            clear();
+            return false;
+        }
+        if (!trigger.is("Click") || mc.currentScreen != null) {
             return false;
         }
         if (mc.crosshairTarget != null && mc.crosshairTarget.getType() == HitResult.Type.BLOCK) {
@@ -323,7 +365,13 @@ public class KillAura extends Module {
     }
 
     private void clear() {
+        SilentAim.clear();
         target = null;
+        forcedTarget = null;
+        triggerMode = false;
+        critWaitTicks = 0;
+        clickClickedAt = 0L;
+        lastAuraHit = 0L;
         attackDelayTicks = 0;
         attemptDelayTicks = 0;
         cooldownExtraPending = true;
@@ -341,8 +389,7 @@ public class KillAura extends Module {
         if (pauseInCreative.get() && mc.player.isCreative()) {
             return false;
         }
-        if (mc.currentScreen != null
-                && !(mc.currentScreen instanceof InventoryScreen && !pauseInInventory.get())) {
+        if (pausesFor(mc.currentScreen)) {
             return false;
         }
         if (pauseWhileEating.get() && mc.player.isUsingItem() && !mc.player.isBlocking()) {
@@ -738,7 +785,7 @@ public class KillAura extends Module {
     }
 
     private boolean isValid(LivingEntity entity) {
-        if (entity == mc.player || entity instanceof ArmorStandEntity
+        if (entity.getEntityWorld() != mc.world || entity == mc.player || entity instanceof ArmorStandEntity
                 || !entity.isAlive() || entity.isRemoved() || entity.isSpectator()) {
             return false;
         }

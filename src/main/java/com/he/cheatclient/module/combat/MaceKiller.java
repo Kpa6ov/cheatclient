@@ -7,6 +7,7 @@ import com.he.cheatclient.setting.ModeSetting;
 import com.he.cheatclient.setting.NumberSetting;
 import com.he.cheatclient.util.Friends;
 import net.minecraft.client.network.ClientPlayerEntity;
+import net.minecraft.client.world.ClientWorld;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.decoration.ArmorStandEntity;
@@ -41,6 +42,31 @@ public class MaceKiller extends Module {
 
     /** One smash per fall; without it the swing repeats every tick of the drop. */
     private boolean swungThisFall;
+    private ClientPlayerEntity spentPlayer;
+    private ClientWorld spentWorld;
+
+    public static void worldChanged() {
+        if (INSTANCE != null) INSTANCE.forgetSpentFall();
+    }
+
+    private void forgetSpentFall() {
+        swungThisFall = false;
+        spentPlayer = null;
+        spentWorld = null;
+    }
+
+    /**
+     * A spent fall is a veto, not a queued action. Keep it through a same-fall pause,
+     * but observe grounding even when disabled so it cannot veto a later fall.
+     */
+    public static void observeFallBoundary() {
+        MaceKiller m = INSTANCE;
+        if (m == null || !m.swungThisFall) return;
+        if (m.mc == null || m.mc.player != m.spentPlayer || m.mc.world != m.spentWorld
+                || m.spentPlayer == null || !m.spentPlayer.isAlive() || m.spentPlayer.isOnGround()) {
+            m.forgetSpentFall();
+        }
+    }
 
     public MaceKiller() {
         super("MaceKiller", "Mace smash from real or faked fall distance", Category.COMBAT);
@@ -49,6 +75,7 @@ public class MaceKiller extends Module {
 
     @Override
     public void onTickStart() {
+        observeFallBoundary();
         if (!mode.is("Legit")) {
             return;
         }
@@ -61,7 +88,6 @@ public class MaceKiller extends Module {
             return;
         }
         if (player.isOnGround()) {
-            swungThisFall = false;
             return;
         }
         if (swungThisFall) {
@@ -98,6 +124,8 @@ public class MaceKiller extends Module {
         sendLook(target);
         mc.interactionManager.attackEntity(player, target);
         player.swingHand(Hand.MAIN_HAND);
+        spentPlayer = player;
+        spentWorld = mc.world;
         swungThisFall = true;
     }
 
